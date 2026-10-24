@@ -168,6 +168,17 @@ Apple Silicon and Intel Macs both work. `podman build` targets the architecture 
 - Datacenter IP addresses are often blocked by Instagram. On a Mac, the Podman machine uses your normal network connection, which is what you want. Running this image on a cloud server will often fail even with valid cookies.
 - `downloads/` and `secrets/cookies.txt` are gitignored. Don't commit them, and don't paste a cookie file into a chat.
 
+## Publish to GitHub
+
+This tree is ready to publish to [github.com/rbe/reelbox](https://github.com/rbe/reelbox). The `github` remote already points there. Publishing needs a GitHub login on the machine that runs the push:
+
+```bash
+gh auth login
+./scripts/push-github.sh
+```
+
+Pass `--public` to create a public repository. The default is private. The script does not force-push. If GitHub already has unrelated commits, the push stops so that history can be rebased first.
+
 ## Commands
 
 ```text
