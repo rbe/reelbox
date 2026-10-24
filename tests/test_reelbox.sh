@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Host-side checks for the wrapper. No Podman and no network.
+set -euo pipefail
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+REELBOX="$ROOT/reelbox"
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
+
+write_cookies() {
+  local mode="$1"
+  local extra_domain="${2:-}"
+  local file="$TMP/cookies.txt"
+  {
+    printf '%s\n' '# Netscape HTTP Cookie File'
+    printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tsuper-secret-session'
+    printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tcsrftoken\tsuper-secret-csrf'
+    printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tds_user_id\t123456'
+    if [[ -n "$extra_domain" ]]; then
+      printf '.%s.example\tTRUE\t/\tTRUE\t0\tsid\tother-secret\n' "$extra_domain"
+      printf '.google.com\tTRUE\t/\tTRUE\t0\tSID\tgoogle-secret\n'
+      printf '.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tyoutube-secret\n'
+    fi
+  } > "$file"
+  chmod "$mode" "$file"
+  printf '%s\n' "$file"
+}
+
+echo "missing cookies file"
+if COOKIES="$TMP/nope.txt" "$REELBOX" check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "missing cookies should fail"
+fi
+
+echo "valid cookies"
+file=$(write_cookies 600)
+COOKIES="$file" "$REELBOX" check-cookies >/tmp/reelbox-out
+grep -q 'sessionid, csrftoken, ds_user_id present' /tmp/reelbox-out
+if grep -q 'super-secret-session' /tmp/reelbox-out /tmp/reelbox-err 2>/dev/null; then
+  fail "cookie value leaked"
+fi
+
+echo "world-readable cookies"
+file=$(write_cookies 644)
+if COOKIES="$file" "$REELBOX" check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "mode 644 should fail"
+fi
+grep -q 'chmod 600' /tmp/reelbox-err
+
+echo "missing sessionid"
+printf '%s\n' '# Netscape HTTP Cookie File' > "$TMP/incomplete.txt"
+printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tcsrftoken\tcsrf-value' >> "$TMP/incomplete.txt"
+chmod 600 "$TMP/incomplete.txt"
+if COOKIES="$TMP/incomplete.txt" "$REELBOX" check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "incomplete cookies should fail"
+fi
+grep -q 'sessionid:MISSING' /tmp/reelbox-err
+if grep -q 'csrf-value' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "csrf value leaked"
+fi
+
+echo "too many domains"
+file=$(write_cookies 600 extra)
+if COOKIES="$file" "$REELBOX" check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "multi-domain jar should fail"
+fi
+grep -q 'Export only instagram.com' /tmp/reelbox-err
+
+echo "dry-run saved command"
+file=$(write_cookies 600)
+DOWNLOADS="$TMP/downloads" COOKIES="$file" INCLUDE=reels \
+  "$REELBOX" --dry-run saved ada --playlist-end 2 >/tmp/reelbox-out
+grep -q 'dry-run: not executing' /tmp/reelbox-out
+grep -q 'instagramsaved:include=reels' /tmp/reelbox-out
+grep -q 'https://www.instagram.com/ada/saved/' /tmp/reelbox-out
+grep -q -- '--playlist-end' /tmp/reelbox-out
+grep -q -- '--merge-output-format' /tmp/reelbox-out
+grep -q -- '--pull=never' /tmp/reelbox-out
+grep -q -- '--userns=keep-id' /tmp/reelbox-out
+if grep -q 'super-secret-session' /tmp/reelbox-out; then
+  fail "dry-run printed the session cookie"
+fi
+
+echo "dry-run include=all skips mp4 remux"
+DOWNLOADS="$TMP/downloads" COOKIES="$file" INCLUDE=all \
+  "$REELBOX" saved ada --dry-run >/tmp/reelbox-out
+if grep -q -- '--merge-output-format' /tmp/reelbox-out; then
+  fail "include=all should not force mp4"
+fi
+grep -q 'instagramsaved:include=all' /tmp/reelbox-out
+
+echo "dry-run collection url is passed through"
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" saved 'https://www.instagram.com/ada/saved/My-Reels/1819/' --dry-run >/tmp/reelbox-out
+grep -q 'https://www.instagram.com/ada/saved/My-Reels/1819/' /tmp/reelbox-out
+
+echo "dry-run collections"
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" collections ada --dry-run >/tmp/reelbox-out
+grep -q '/ada/saved/collections/' /tmp/reelbox-out
+grep -q -- '--flat-playlist' /tmp/reelbox-out
+
+echo "dry-run download without cookies does not mount a jar"
+DOWNLOADS="$TMP/downloads" COOKIES="$TMP/missing-cookies.txt" \
+  "$REELBOX" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
+if grep -q -- '--cookies' /tmp/reelbox-out; then
+  fail "download without a cookies file should not pass --cookies"
+fi
+grep -q 'https://example.com/video.mp4' /tmp/reelbox-out
+
+echo "rejects a bad include value"
+if INCLUDE=memes COOKIES="$file" "$REELBOX" saved ada --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "bad INCLUDE should fail"
+fi
+
+echo "rejects someone else's path-like username"
+if COOKIES="$file" "$REELBOX" saved '../etc/passwd' --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "path username should fail"
+fi
+
+echo "dry-run build nightly"
+"$REELBOX" build --nightly --dry-run >/tmp/reelbox-out
+grep -q 'YT_DLP_CHANNEL=nightly' /tmp/reelbox-out
+
+echo "reelbox script tests passed"

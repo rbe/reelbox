@@ -1,0 +1,56 @@
+# Runtime image for yt-dlp. The Dockerfiles under yt-dlp's bundle/docker
+# directory build the upstream executable. They are not an image you run
+# to download anything. There is no official download image.
+#
+# Pinned to a stable yt-dlp release so a rebuild is repeatable. Instagram
+# changes often; pass --build-arg YT_DLP_CHANNEL=nightly when a reel that
+# you can open in a browser fails in this image.
+#
+#   podman build -f Containerfile -t reelbox:local .
+#   podman build -f Containerfile -t reelbox:local --build-arg YT_DLP_CHANNEL=nightly .
+
+FROM python:3.13-slim-bookworm
+
+ARG YT_DLP_CHANNEL=stable
+ARG YT_DLP_VERSION=2026.10.21
+
+# ffmpeg merges separate video and audio. ca-certificates is required for
+# HTTPS. deno runs yt-dlp-ejs, which YouTube needs. curl-cffi is the
+# impersonation library yt-dlp uses when a site fingerprints TLS (Instagram).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        ffmpeg \
+        tzdata \
+    && rm -rf /var/lib/apt/lists/* \
+    && if [ "$YT_DLP_CHANNEL" = "nightly" ]; then \
+         pip install --no-cache-dir --pre "yt-dlp[default,curl-cffi,deno]"; \
+       else \
+         pip install --no-cache-dir "yt-dlp[default,curl-cffi,deno]==${YT_DLP_VERSION}"; \
+       fi
+
+COPY plugins/instagram-saved/yt_dlp_plugins /etc/yt-dlp/plugins/instagram-saved/yt_dlp_plugins
+COPY config/yt-dlp.conf /etc/yt-dlp/config
+COPY image/entrypoint.py /usr/local/bin/reelbox-entrypoint
+
+# Fail the build if a recommended dependency is missing, or if the
+# saved-posts plugin was not discovered the way a real download loads it.
+# `yt-dlp --list-extractors` prints before plugins are loaded, so it cannot
+# be used for this check. See yt-dlp README, DEPENDENCIES.
+RUN chmod 755 /usr/local/bin/reelbox-entrypoint \
+    && yt-dlp --version \
+    && command -v ffmpeg \
+    && command -v ffprobe \
+    && deno --version \
+    && python -c 'from yt_dlp import YoutubeDL; ydl = YoutubeDL({"quiet": True, "no_warnings": True}); assert any(ie.IE_NAME == "instagram:saved" for ie in ydl._ies.values()); print("instagram:saved")'
+
+WORKDIR /downloads
+VOLUME ["/downloads"]
+
+ENV HOME=/tmp \
+    XDG_CACHE_HOME=/tmp/cache \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+ENTRYPOINT ["/usr/local/bin/reelbox-entrypoint"]
+CMD ["--help"]
