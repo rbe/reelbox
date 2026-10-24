@@ -1,1 +1,211 @@
-# reelbox
+# Reelbox
+
+Download video, audio, and images with [yt-dlp](https://github.com/yt-dlp/yt-dlp) inside Podman. The worked example is **your own Instagram saved reels**.
+
+yt-dlp already downloads a single reel (`instagram.com/reel/SHORTCODE/`) and a single post. It does **not** download `instagram.com/<you>/saved/`. That extractor is still an open proposal ([yt-dlp/yt-dlp#16720](https://github.com/yt-dlp/yt-dlp/pull/16720), updated 21 Oct 2026). This repo builds a container around the current stable release and adds a plugin for that one gap. The plugin only reads the account that owns the cookies you mount in.
+
+## What you need on a Mac
+
+1. **Podman**, including its Linux VM. Containers do not run on macOS directly.
+2. **This image**, which installs yt-dlp from PyPI plus the dependencies the yt-dlp README calls strongly recommended: `ffmpeg`, `ffprobe`, `yt-dlp-ejs`, and [Deno](https://github.com/yt-dlp/yt-dlp/wiki/EJS). `curl-cffi` is included so Instagram requests can impersonate a browser TLS fingerprint.
+3. **A Netscape `cookies.txt` exported from a browser where you are logged in to instagram.com.** Saved posts are private. The container has no browser and no macOS keychain, so `--cookies-from-browser` cannot work inside it. Chrome's cookies are encrypted with the login keychain; a Linux VM cannot decrypt them.
+
+There is no official yt-dlp download image. The Dockerfiles in [`bundle/docker`](https://github.com/yt-dlp/yt-dlp/tree/master/bundle/docker) build the upstream executable. They are not something you `podman run` to fetch a video.
+
+## Setup
+
+```bash
+brew install podman
+podman machine init
+podman machine start
+```
+
+From this project directory:
+
+```bash
+./reelbox build
+```
+
+`podman machine init` creates the Linux VM. `podman machine start` boots it. You need that pair again after a reboot (`podman machine start` only). Do not use `sudo`. Podman on a Mac is rootless inside the VM, and `./reelbox` passes `--userns=keep-id` so files in `downloads/` belong to you.
+
+Keep the repo, the cookies file, and the download folder under your home directory, `/tmp`, `/private`, or `/var/folders`. Those are the directories a Podman machine shares by default. A folder on an external disk is visible to neither the VM nor the container, and the download looks successful while the Mac folder stays empty.
+
+### Cookies
+
+1. In Chrome, install **Get cookies.txt LOCALLY**. In Firefox, install **cookies.txt**. yt-dlp's [FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp) names these two. Uninstall the older Chrome extension named only "Get cookies.txt"; that FAQ reports it as malware.
+2. Log in at [instagram.com](https://www.instagram.com) and complete any security check Instagram shows.
+3. With that tab open, export cookies for **this site only**. Save the file as `secrets/cookies.txt`.
+4. Lock it down:
+
+```bash
+chmod 600 secrets/cookies.txt
+./reelbox doctor
+```
+
+The file is a live login. `./reelbox` refuses to mount it unless mode `600` (owner read/write, nobody else). It also refuses a jar that contains more than Instagram, because a full browser export is a password for every site in it. `doctor` checks for `sessionid`, `csrftoken`, and `ds_user_id` and does not print their values.
+
+The first line must be `# Netscape HTTP Cookie File` or `# HTTP Cookie File`, fields separated by tabs, line endings LF. A Windows CRLF file often fails later with `HTTP Error 400`.
+
+Do not put your Instagram password on the command line or in the image. yt-dlp can take `--username` and `--password`; Instagram usually answers that with a challenge and may lock the account. Cookies are the path this project supports.
+
+## Download your saved reels
+
+```bash
+./reelbox saved YOUR_USERNAME --playlist-end 2
+```
+
+That is the first run on purpose: two reels, then stop. When those two files look right:
+
+```bash
+./reelbox saved YOUR_USERNAME
+```
+
+Files land in:
+
+```text
+downloads/instagram/YOUR_USERNAME/saved reels/
+```
+
+A second run skips anything already recorded in `downloads/instagram/.archive.txt`. If one reel fails, the command keeps going and exits non-zero. Run it again after fixing cookies or waiting out a rate limit; finished files are not downloaded twice.
+
+The username must be the account that owns the cookies. The saved-feed API does not take a username; it returns whichever account is logged in. If the URL names someone else, the plugin stops instead of saving your media under their name.
+
+### Collections
+
+```bash
+./reelbox collections YOUR_USERNAME
+```
+
+Each line is `name | id | url`. Download one collection by pasting that URL:
+
+```bash
+./reelbox saved 'https://www.instagram.com/YOUR_USERNAME/saved/COLLECTION-NAME/COLLECTION-ID/'
+```
+
+### Reels, other videos, and images
+
+`INCLUDE` filters the saved feed:
+
+| `INCLUDE` | What it keeps |
+| --- | --- |
+| `reels` (default) | Reels (`product_type=clips`) |
+| `videos` | Reels and other videos, including carousel videos |
+| `all` | Those, plus photos. Photo posts are saved as the image file. |
+
+```bash
+INCLUDE=videos ./reelbox saved YOUR_USERNAME
+INCLUDE=all ./reelbox saved YOUR_USERNAME
+```
+
+`reels` and `videos` are merged to `.mp4`. `all` is not, because a photo should stay a photo.
+
+## Any other site
+
+yt-dlp supports the sites listed in [supportedsites.md](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md). The same image downloads them. Cookies are attached when `secrets/cookies.txt` exists and passes the checks.
+
+```bash
+./reelbox download 'https://www.youtube.com/watch?v=VIDEO_ID'
+./reelbox download -x --audio-format mp3 'https://www.youtube.com/watch?v=VIDEO_ID'
+./reelbox download 'https://www.instagram.com/reel/SHORTCODE/'
+./reelbox download 'https://www.reddit.com/r/memes/comments/POST_ID/'
+```
+
+Output goes to `downloads/<site>/...`. Extra arguments are passed through to yt-dlp.
+
+A direct image URL works when the site serves the file. A meme that is a video is a normal media download. Instagram photo posts in your saved feed need `INCLUDE=all`. Stock yt-dlp still has no general "download this Instagram photo" path for a single `/p/` URL; the saved-feed plugin fills formats from the image CDN only for items it lists itself.
+
+## What the wrapper runs
+
+`./reelbox saved YOUR_USERNAME` is this Podman command:
+
+```bash
+podman build -f Containerfile -t reelbox:local .
+
+podman run --rm --pull=never --userns=keep-id \
+  -e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache \
+  -w /downloads \
+  -v "$PWD/downloads:/downloads" \
+  -v "$PWD/config/yt-dlp.conf:/etc/yt-dlp/config:ro" \
+  -v "$PWD/secrets/cookies.txt:/cookies/cookies.txt:ro" \
+  reelbox:local \
+  --cookies /cookies/cookies.txt \
+  --extractor-args 'instagramsaved:include=reels' \
+  --download-archive /downloads/instagram/.archive.txt \
+  --ignore-errors \
+  --sleep-requests 2 \
+  --merge-output-format mp4 \
+  --embed-metadata \
+  -o '/downloads/instagram/%(playlist_id)s/%(playlist_title,saved)s/%(uploader|unknown)s - %(id)s.%(ext)s' \
+  'https://www.instagram.com/YOUR_USERNAME/saved/'
+```
+
+`--pull=never` keeps Podman from looking up `reelbox:local` on a registry. The left side of each `-v` is a Mac path. The right side is a path inside the Linux VM's container. Cookies and the config file are mounted read-only. On startup the image copies `/cookies/cookies.txt` to a writable file under `/tmp`, because yt-dlp saves the jar on exit and must not rewrite the original.
+
+`config/yt-dlp.conf` sets the defaults from the yt-dlp README that matter here: no self-update (rebuild the image instead), Windows-safe filenames, a one-second pause between requests, and an output path under `/downloads`. Flags on the command line override the file.
+
+## When Instagram or YouTube breaks
+
+Stable yt-dlp (pinned at **2026.10.21** in the `Containerfile`) goes stale. The project tells regular users to prefer the nightly channel when a site changes. Rebuild against nightly:
+
+```bash
+./reelbox build --nightly
+```
+
+Or pin another release:
+
+```bash
+podman build -f Containerfile -t reelbox:local --build-arg YT_DLP_VERSION=2026.10.21 .
+```
+
+Apple Silicon and Intel Macs both work. `podman build` targets the architecture of the Podman machine, and the PyPI wheels for `curl-cffi` and `deno` publish both `aarch64` and `x86_64`.
+
+## Account, copyright, and what this will not do
+
+- Saved reels are private to your login. This will not download another account's saved posts, even if you put their username in the URL.
+- Instagram's terms restrict automated collection. yt-dlp's maintainers have said Instagram detects third-party clients and will checkpoint or disable accounts. The saved command waits 2 seconds between requests. Start with `--playlist-end 2`. If Instagram shows a security check, stop, finish it in the browser, export cookies again, and wait before retrying. Do not put this in a tight loop.
+- A saved reel is usually someone else's copyright. A personal copy of something your account can already open is the use this is built for. Saving a reel does not give you a license to republish it.
+- CDN links inside a saved-feed response expire. Run the download now. Don't flatten the playlist and expect yesterday's URLs to work.
+- Datacenter IP addresses are often blocked by Instagram. On a Mac, the Podman machine uses your normal network connection, which is what you want. Running this image on a cloud server will often fail even with valid cookies.
+- `downloads/` and `secrets/cookies.txt` are gitignored. Don't commit them, and don't paste a cookie file into a chat.
+
+## Publish to GitHub
+
+This tree is ready to publish to [github.com/rbe/reelbox](https://github.com/rbe/reelbox). The `github` remote already points there. Publishing needs a GitHub login on the machine that runs the push:
+
+```bash
+gh auth login
+./scripts/push-github.sh
+```
+
+Pass `--public` to create a public repository. The default is private. The script does not force-push. If GitHub already has unrelated commits, the push stops so that history can be rebased first.
+
+## Commands
+
+```text
+./reelbox build [--nightly]          build the image
+./reelbox doctor                     check Podman, cookies, ffmpeg, deno, plugin
+./reelbox saved USERNAME [yt-dlp…]   download your saved reels
+./reelbox collections USERNAME       list saved collections
+./reelbox download [yt-dlp…] URL     any site yt-dlp supports
+./reelbox run [yt-dlp…]              yt-dlp with no extra flags
+```
+
+`INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, and `IMAGE` can be set in the environment or in a `.env` file (see `.env.example`). The environment wins.
+
+## Layout
+
+```text
+Containerfile                  Python 3.13, ffmpeg, yt-dlp, deno, curl-cffi
+reelbox                        host-side Podman wrapper
+config/yt-dlp.conf             mounted over /etc/yt-dlp/config
+plugins/instagram-saved/       yt-dlp extractor plugin for /saved/
+secrets/cookies.txt            your session, not in git
+downloads/                     output, not in git
+```
+
+The plugin is installed to `/etc/yt-dlp/plugins/instagram-saved/`, which is one of the system plugin locations documented in the yt-dlp README. `yt-dlp --list-extractors` runs before plugins are loaded, so it will not print `instagram:saved`. A real download does load it; `./reelbox doctor` checks that path. `instagram:saved` takes `include=reels|videos|all`:
+
+```bash
+./reelbox run --extractor-args 'instagramsaved:include=videos' --cookies /cookies/cookies.txt \
+  'https://www.instagram.com/YOUR_USERNAME/saved/all-posts/'
+```
