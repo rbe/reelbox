@@ -1,0 +1,4 @@
+{
+  "name": "reelbox",
+  "install": "git rev-parse --is-inside-work-tree\ntest -f README.md"
+}
