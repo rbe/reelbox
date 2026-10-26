@@ -21,7 +21,7 @@ load_dotenv() {
       \'*\') val="${val#\'}"; val="${val%\'}" ;;
     esac
     case "$key" in
-      INSTAGRAM_USERNAME|INCLUDE|DOWNLOADS|COOKIES|IMAGE|TZ)
+      INSTAGRAM_USERNAME|INCLUDE|DOWNLOADS|COOKIES|IMAGE|TZ|WHISPER_MODEL|WHISPER_CACHE)
         if [[ -z "${!key+x}" ]]; then
           printf -v "$key" '%s' "$val"
         fi
@@ -36,7 +36,11 @@ DOWNLOADS="${DOWNLOADS:-$ROOT/downloads}"
 IMAGE="${IMAGE:-reelbox:local}"
 INCLUDE="${INCLUDE:-reels}"
 TZ="${TZ:-}"
+WHISPER_MODEL="${WHISPER_MODEL:-base}"
+WHISPER_CACHE="${WHISPER_CACHE:-$ROOT/.cache/whisper}"
 DRY_RUN=0
+EXTRA_ENV_ARGS=()
+EXTRA_VOLUME_ARGS=()
 
 usage() {
   cat <<EOF
@@ -51,6 +55,7 @@ Usage: ./reelbox [--dry-run] <command> [arguments]
   collections [username]
                         List your saved collections and the URL for each
   run [yt-dlp options]  Run yt-dlp in the container with no extra flags
+  transcribe [path...]  Write a speech transcript next to a downloaded video
 
 Setup on macOS:
   brew install podman
@@ -64,6 +69,9 @@ Setup on macOS:
 
 INCLUDE=reels|videos|all selects saved media. reels is the default.
 Cookies are read from $COOKIES and mounted read-only.
+
+./reelbox transcribe writes what is said in a downloaded video to a .txt file
+beside it (and a .vtt file with timings). It does not read cookies.
 EOF
 }
 
@@ -227,9 +235,15 @@ run_podman() {
   if [[ -n "$TZ" ]]; then
     cmd+=(-e "TZ=$TZ")
   fi
+  if [[ ${#EXTRA_ENV_ARGS[@]} -gt 0 ]]; then
+    cmd+=("${EXTRA_ENV_ARGS[@]}")
+  fi
   cmd+=(-w /downloads)
   cmd+=(-v "$DOWNLOADS:/downloads")
   cmd+=(-v "$ROOT/config/yt-dlp.conf:/etc/yt-dlp/config:ro")
+  if [[ ${#EXTRA_VOLUME_ARGS[@]} -gt 0 ]]; then
+    cmd+=("${EXTRA_VOLUME_ARGS[@]}")
+  fi
   if [[ "${MOUNT_COOKIES:-0}" == 1 ]]; then
     cmd+=(-v "$COOKIES:/cookies/cookies.txt:ro")
   fi
@@ -245,6 +259,10 @@ run_podman() {
   need_podman
   need_image
   mkdir -p "$DOWNLOADS"
+  if [[ ${#EXTRA_VOLUME_ARGS[@]} -gt 0 ]]; then
+    mkdir -p "$WHISPER_CACHE"
+    warn_shared_path "$WHISPER_CACHE" "whisper model cache"
+  fi
   warn_shared_path "$DOWNLOADS" "downloads"
   if [[ "${MOUNT_COOKIES:-0}" == 1 ]]; then
     warn_shared_path "$COOKIES" "cookies"
@@ -340,11 +358,16 @@ from yt_dlp import YoutubeDL
 subprocess.check_call(["yt-dlp", "--version"])
 subprocess.check_call(["deno", "--version"])
 subprocess.check_call(["ffprobe", "-version"], stdout=subprocess.DEVNULL)
+try:
+    import faster_whisper
+except ImportError:
+    sys.exit("faster-whisper is missing from the image. Run: ./reelbox build")
 with YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
     ok = any(ie.IE_NAME == "instagram:saved" for ie in ydl._ies.values())
 if not ok:
     sys.exit("instagram:saved plugin was not loaded from /etc/yt-dlp/plugins")
-print("instagram:saved")' \
+print("instagram:saved")
+print("faster-whisper")' \
     || status=$?
   return "$status"
 }
@@ -440,6 +463,172 @@ cmd_run() {
   fi
 }
 
+transcribe_usage() {
+  cat <<EOF
+Usage: ./reelbox transcribe [--model NAME] [--language CODE] [--force] [--no-download] [PATH...]
+
+Write a speech transcript next to each downloaded video. PATH is a file or
+folder under $DOWNLOADS. With no PATH, every video and audio file there is
+transcribed. Photos are skipped.
+
+The transcript is the media file with a .txt extension, in the same folder.
+A .vtt file with timings is written too. An existing .txt is left in place
+unless --force is set.
+
+This command does not read cookies and does not contact Instagram. The first
+run downloads the Whisper model (default: $WHISPER_MODEL) into $WHISPER_CACHE.
+CPU only. No API key.
+EOF
+}
+
+# Collapse . and .. without requiring the path to exist.
+normalize_path() {
+  local path="$1"
+  if [[ "$path" != /* ]]; then
+    path="$PWD/$path"
+  fi
+  local out="" part rest
+  rest="${path#/}"
+  while [[ -n "$rest" ]]; do
+    part="${rest%%/*}"
+    if [[ "$rest" == */* ]]; then
+      rest="${rest#*/}"
+    else
+      rest=""
+    fi
+    case "$part" in
+      ''|.) ;;
+      ..) out="${out%/*}" ;;
+      *) out="$out/$part" ;;
+    esac
+  done
+  if [[ -z "$out" ]]; then
+    out="/"
+  fi
+  printf '%s\n' "$out"
+}
+
+# Map a host path under DOWNLOADS to the container path /downloads/...
+container_media_path() {
+  local input="$1"
+  local downloads norm rel
+  if [[ -z "$input" ]]; then
+    echo "transcribe needs a file or folder under $DOWNLOADS." >&2
+    return 2
+  fi
+  downloads=$(normalize_path "$DOWNLOADS")
+  case "$input" in
+    /downloads|/downloads/*)
+      norm=$(normalize_path "$input")
+      case "$norm" in
+        /downloads|/downloads/*)
+          printf '%s\n' "$norm"
+          return 0
+          ;;
+      esac
+      echo "transcribe only reads files inside the downloads directory (got $input)." >&2
+      return 2
+      ;;
+  esac
+  if [[ "$input" != /* ]]; then
+    norm=$(normalize_path "$PWD/$input")
+    case "$norm" in
+      "$downloads"|"$downloads"/*)
+        rel="${norm#"$downloads"}"
+        printf '/downloads%s\n' "$rel"
+        return 0
+        ;;
+    esac
+    norm=$(normalize_path "$downloads/$input")
+  else
+    norm=$(normalize_path "$input")
+  fi
+  case "$norm" in
+    "$downloads"|"$downloads"/*)
+      rel="${norm#"$downloads"}"
+      printf '/downloads%s\n' "$rel"
+      return 0
+      ;;
+  esac
+  echo "transcribe only reads files inside $DOWNLOADS (got $input)." >&2
+  return 2
+}
+
+cmd_transcribe() {
+  local -a pass=()
+  local taking_paths=0 arg key val mapped allow_download=1
+  while [[ $# -gt 0 ]]; do
+    arg="$1"
+    shift
+    if [[ "$taking_paths" == 1 ]]; then
+      if ! mapped=$(container_media_path "$arg"); then
+        exit 2
+      fi
+      pass+=("$mapped")
+      continue
+    fi
+    case "$arg" in
+      -h|--help)
+        transcribe_usage
+        return 0
+        ;;
+      --force)
+        pass+=("$arg")
+        ;;
+      --no-download)
+        allow_download=0
+        pass+=("$arg")
+        ;;
+      --model|--language)
+        if [[ $# -eq 0 || "$1" == -* ]]; then
+          echo "Missing value for $arg" >&2
+          exit 2
+        fi
+        pass+=("$arg" "$1")
+        shift
+        ;;
+      --model=*|--language=*)
+        key="${arg%%=*}"
+        val="${arg#*=}"
+        if [[ -z "$val" ]]; then
+          echo "Missing value for $key" >&2
+          exit 2
+        fi
+        pass+=("$key" "$val")
+        ;;
+      --)
+        taking_paths=1
+        ;;
+      -*)
+        echo "Unknown transcribe option: $arg" >&2
+        transcribe_usage >&2
+        exit 2
+        ;;
+      *)
+        if ! mapped=$(container_media_path "$arg"); then
+          exit 2
+        fi
+        pass+=("$mapped")
+        ;;
+    esac
+  done
+  # Local files only. Do not mount the cookie jar and do not call Instagram.
+  MOUNT_COOKIES=0
+  EXTRA_ENV_ARGS=(
+    -e "REELBOX_WHISPER_MODEL=$WHISPER_MODEL"
+    -e REELBOX_WHISPER_MODEL_DIR=/var/cache/whisper
+    -e "REELBOX_WHISPER_ALLOW_DOWNLOAD=$allow_download"
+    -e HF_HUB_DISABLE_TELEMETRY=1
+    -e "REELBOX_DOWNLOADS_DISPLAY=$DOWNLOADS"
+  )
+  EXTRA_VOLUME_ARGS=(-v "$WHISPER_CACHE:/var/cache/whisper")
+  if [[ ${#pass[@]} -gt 0 ]]; then
+    run_podman --entrypoint python "$IMAGE" /usr/local/bin/reelbox-transcribe "${pass[@]}"
+  else
+    run_podman --entrypoint python "$IMAGE" /usr/local/bin/reelbox-transcribe
+  fi
+}
+
 main() {
   strip_dry_run "$@"
   if [[ ${#STRIPPED[@]} -eq 0 ]]; then
@@ -457,6 +646,7 @@ main() {
     saved) cmd_saved "$@" ;;
     collections) cmd_collections "$@" ;;
     run) cmd_run "$@" ;;
+    transcribe) cmd_transcribe "$@" ;;
     check-cookies) check_cookies ;;
     *)
       echo "Unknown command: $command" >&2

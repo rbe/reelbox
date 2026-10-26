@@ -1,0 +1,399 @@
+import importlib.util
+import io
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+
+def load_transcribe():
+    path = Path(__file__).resolve().parents[1] / 'image' / 'transcribe.py'
+    spec = importlib.util.spec_from_file_location('reelbox_transcribe', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class FormatTests(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_transcribe()
+
+    def test_timestamp(self):
+        self.assertEqual(self.mod.format_timestamp(0), '00:00:00.000')
+        self.assertEqual(self.mod.format_timestamp(1.5), '00:00:01.500')
+        self.assertEqual(self.mod.format_timestamp(3661.25), '01:01:01.250')
+        self.assertEqual(self.mod.format_timestamp(-2), '00:00:00.000')
+
+    def test_txt_is_the_spoken_words(self):
+        text = self.mod.format_txt([
+            {'start': 0, 'end': 1.2, 'text': '  Hello  there '},
+            SimpleNamespace(start=1.2, end=2, text='from the reel'),
+            {'start': 2, 'end': 3, 'text': '   '},
+        ])
+        self.assertEqual(text, 'Hello there\nfrom the reel\n')
+
+    def test_vtt_has_timings_and_escapes_text(self):
+        vtt = self.mod.format_vtt([
+            {'start': 0, 'end': 1.25, 'text': 'Tom & Jerry <3>'},
+        ])
+        self.assertTrue(vtt.startswith('WEBVTT\n'))
+        self.assertIn('00:00:00.000 --> 00:00:01.250\n', vtt)
+        self.assertIn('Tom &amp; Jerry &lt;3&gt;\n', vtt)
+        self.assertNotIn('<3>', vtt)
+
+    def test_empty_speech_still_has_a_vtt_header(self):
+        self.assertEqual(self.mod.format_txt([]), '')
+        self.assertEqual(self.mod.format_vtt([{'start': 0, 'end': 1, 'text': '  '}]), 'WEBVTT\n')
+
+    def test_zero_length_cue_is_at_least_one_millisecond(self):
+        vtt = self.mod.format_vtt([{'start': 1, 'end': 1, 'text': 'hi'}])
+        self.assertIn('00:00:01.000 --> 00:00:01.001', vtt)
+
+    def test_transcript_sits_beside_the_media_file(self):
+        txt, vtt = self.mod.transcript_paths(Path('/downloads/saved reels/clip.MP4'))
+        self.assertEqual(txt, Path('/downloads/saved reels/clip.txt'))
+        self.assertEqual(vtt, Path('/downloads/saved reels/clip.vtt'))
+
+
+class CollectTests(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_transcribe()
+        import tempfile
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(self.root))
+
+    def test_directory_keeps_video_and_audio_and_skips_photos(self):
+        folder = self.root / 'saved reels'
+        folder.mkdir()
+        (folder / 'clip.mp4').write_bytes(b'video')
+        (folder / 'song.m4a').write_bytes(b'audio')
+        (folder / 'cover.jpg').write_bytes(b'photo')
+        (folder / 'clip.info.json').write_text('{}', encoding='utf-8')
+        nested = folder / 'more'
+        nested.mkdir()
+        (nested / 'other.webm').write_bytes(b'video')
+        found = self.mod.collect_media([folder, nested / 'other.webm'])
+        self.assertEqual(
+            [path.name for path in found],
+            ['clip.mp4', 'other.webm', 'song.m4a'],
+        )
+
+    def test_explicit_photo_is_rejected(self):
+        photo = self.root / 'still.png'
+        photo.write_bytes(b'photo')
+        with self.assertRaises(self.mod.UserError) as caught:
+            self.mod.collect_media([photo])
+        self.assertIn('audio track', str(caught.exception))
+
+    def test_missing_file_is_rejected(self):
+        with self.assertRaises(self.mod.UserError):
+            self.mod.collect_media([self.root / 'missing.mp4'])
+
+
+class ModelGuardTests(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_transcribe()
+        import tempfile
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(self.root))
+
+    def test_import_does_not_load_faster_whisper(self):
+        self.assertNotIn('faster_whisper', sys.modules)
+
+    def test_missing_weights_do_not_call_the_loader(self):
+        def factory(*_args, **_kwargs):
+            raise AssertionError('weights should not be downloaded')
+
+        with self.assertRaises(self.mod.ModelNotAvailable):
+            self.mod.load_model('base', self.root, allow_download=False, factory=factory)
+
+    def test_cached_weights_load_on_cpu_without_download(self):
+        cache = (
+            self.root / 'models--Systran--faster-whisper-base'
+            / 'snapshots' / 'abc123'
+        )
+        cache.mkdir(parents=True)
+        (cache / 'model.bin').write_bytes(b'not-a-real-model')
+        calls = []
+
+        def factory(*args, **kwargs):
+            calls.append((args, kwargs))
+            return 'loaded'
+
+        loaded = self.mod.load_model('base', self.root, allow_download=False, factory=factory)
+        self.assertEqual(loaded, 'loaded')
+        self.assertEqual(calls[0][0], ('base',))
+        self.assertEqual(calls[0][1]['device'], 'cpu')
+        self.assertEqual(calls[0][1]['compute_type'], 'int8')
+        self.assertTrue(calls[0][1]['local_files_only'])
+        self.assertEqual(calls[0][1]['download_root'], str(self.root))
+        self.assertNotIn('cuda', calls[0][1].values())
+
+    def test_local_model_directory_is_used_as_is(self):
+        local = self.root / 'converted'
+        local.mkdir()
+        (local / 'model.bin').write_bytes(b'x')
+        calls = []
+
+        def factory(*args, **kwargs):
+            calls.append((args, kwargs))
+            return 'loaded'
+
+        self.mod.load_model(str(local), self.root / 'empty', allow_download=False, factory=factory)
+        self.assertEqual(calls[0][0], (str(local),))
+        self.assertEqual(calls[0][1]['device'], 'cpu')
+        self.assertTrue(calls[0][1]['local_files_only'])
+        self.assertNotIn('download_root', calls[0][1])
+
+    def test_cached_weights_stay_local_even_if_download_is_allowed(self):
+        cache = (
+            self.root / 'models--Systran--faster-whisper-small'
+            / 'snapshots' / 'abc123'
+        )
+        cache.mkdir(parents=True)
+        (cache / 'model.bin').write_bytes(b'not-a-real-model')
+        calls = []
+
+        def factory(*args, **kwargs):
+            calls.append((args, kwargs))
+            return 'loaded'
+
+        self.mod.load_model('small', self.root, allow_download=True, factory=factory)
+        self.assertTrue(calls[0][1]['local_files_only'])
+        self.assertEqual(calls[0][1]['device'], 'cpu')
+
+    def test_download_is_allowed_only_when_requested(self):
+        calls = []
+
+        def factory(*args, **kwargs):
+            calls.append((args, kwargs))
+            return 'loaded'
+
+        self.mod.load_model('small', self.root, allow_download=True, factory=factory)
+        self.assertEqual(calls[0][0], ('small',))
+        self.assertFalse(calls[0][1]['local_files_only'])
+        self.assertEqual(calls[0][1]['device'], 'cpu')
+
+    def test_unknown_model_name_is_rejected_before_download(self):
+        def factory(*_args, **_kwargs):
+            raise AssertionError('unknown model should not be loaded')
+
+        with self.assertRaises(self.mod.UserError):
+            self.mod.load_model('../weights', self.root, allow_download=True, factory=factory)
+
+    def test_allow_download_env(self):
+        import os
+        key = 'REELBOX_WHISPER_ALLOW_DOWNLOAD'
+        previous = os.environ.get(key)
+        try:
+            os.environ.pop(key, None)
+            self.assertTrue(self.mod.allow_download_from_env())
+            os.environ[key] = '0'
+            self.assertFalse(self.mod.allow_download_from_env())
+            os.environ[key] = 'yes'
+            self.assertTrue(self.mod.allow_download_from_env())
+        finally:
+            if previous is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = previous
+
+
+class RunTests(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_transcribe()
+        import tempfile
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(self.root))
+        self.media = self.root / 'saved reels' / 'clip.mp4'
+        self.media.parent.mkdir()
+        self.media.write_bytes(b'video')
+
+    def _factory(self, segments=None, fail=False):
+        parent = self
+
+        class FakeModel:
+            calls = 0
+
+            def transcribe(self, path, **kwargs):
+                FakeModel.calls += 1
+                parent.assertTrue(kwargs.get('vad_filter'))
+                parent.assertEqual(Path(path), parent.media)
+                if fail:
+                    raise RuntimeError('decode failed')
+                produced = segments
+                if produced is None:
+                    produced = [SimpleNamespace(start=0.0, end=1.25, text=' hello there')]
+                return produced, None
+
+        def factory(*_args, **_kwargs):
+            factory.calls += 1
+            return FakeModel()
+
+        factory.calls = 0
+        factory.model = FakeModel
+        return factory
+
+    def test_writes_txt_and_vtt_beside_the_video(self):
+        factory = self._factory()
+        out = io.StringIO()
+        status = self.mod.run(
+            [self.media],
+            model_name='base',
+            model_dir=self.root / 'models',
+            allow_download=True,
+            force=False,
+            language='en',
+            factory=factory,
+            stdout=out,
+        )
+        self.assertEqual(status, 0)
+        self.assertEqual(factory.calls, 1)
+        txt = self.media.with_suffix('.txt')
+        vtt = self.media.with_suffix('.vtt')
+        self.assertEqual(txt.read_text(encoding='utf-8'), 'hello there\n')
+        self.assertIn('hello there', vtt.read_text(encoding='utf-8'))
+        self.assertIn(str(txt), out.getvalue())
+        self.assertFalse(txt.with_name(txt.name + '.partial').exists())
+
+    def test_existing_transcript_skips_the_model(self):
+        txt = self.media.with_suffix('.txt')
+        txt.write_text('already there\n', encoding='utf-8')
+
+        def factory(*_args, **_kwargs):
+            raise AssertionError('model should not load when the transcript exists')
+
+        out = io.StringIO()
+        status = self.mod.run(
+            [self.media.parent],
+            model_name='base',
+            model_dir=self.root / 'models',
+            allow_download=False,
+            force=False,
+            language=None,
+            factory=factory,
+            stdout=out,
+        )
+        self.assertEqual(status, 0)
+        self.assertIn('transcript exists', out.getvalue())
+        self.assertEqual(txt.read_text(encoding='utf-8'), 'already there\n')
+
+    def test_force_rewrites_an_existing_transcript(self):
+        txt = self.media.with_suffix('.txt')
+        txt.write_text('old\n', encoding='utf-8')
+        factory = self._factory()
+        status = self.mod.run(
+            [self.media],
+            model_name='base',
+            model_dir=self.root / 'models',
+            allow_download=True,
+            force=True,
+            language=None,
+            factory=factory,
+            stdout=io.StringIO(),
+        )
+        self.assertEqual(status, 0)
+        self.assertEqual(txt.read_text(encoding='utf-8'), 'hello there\n')
+
+    def test_a_failure_is_reported_and_the_command_continues(self):
+        other = self.media.with_name('other.mp4')
+        other.write_bytes(b'video')
+        calls = {'n': 0}
+
+        class FakeModel:
+            def transcribe(self, path, **_kwargs):
+                calls['n'] += 1
+                if Path(path).name == 'clip.mp4':
+                    raise RuntimeError('decode failed')
+                return [SimpleNamespace(start=0, end=1, text='second file')], None
+
+        err = io.StringIO()
+        out = io.StringIO()
+        status = self.mod.run(
+            [self.media.parent],
+            model_name='base',
+            model_dir=self.root / 'models',
+            allow_download=True,
+            force=False,
+            language=None,
+            factory=lambda *_args, **_kwargs: FakeModel(),
+            stdout=out,
+            stderr=err,
+        )
+        self.assertEqual(status, 1)
+        self.assertIn('decode failed', err.getvalue())
+        self.assertEqual(other.with_suffix('.txt').read_text(encoding='utf-8'), 'second file\n')
+        self.assertFalse(self.media.with_suffix('.txt').exists())
+
+    def test_no_media_does_not_load_a_model(self):
+        empty = self.root / 'empty'
+        empty.mkdir()
+
+        def factory(*_args, **_kwargs):
+            raise AssertionError('nothing to transcribe')
+
+        out = io.StringIO()
+        status = self.mod.run(
+            [empty],
+            model_name='base',
+            model_dir=self.root / 'models',
+            allow_download=False,
+            force=False,
+            language=None,
+            factory=factory,
+            stdout=out,
+        )
+        self.assertEqual(status, 0)
+        self.assertIn('No video or audio', out.getvalue())
+
+
+class CliTests(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_transcribe()
+
+    def test_parse_options(self):
+        args = self.mod.parse_args([
+            '--model', 'small',
+            '--language', 'en',
+            '--force',
+            '--no-download',
+            '/downloads/clip.mp4',
+        ])
+        self.assertEqual(args.model, 'small')
+        self.assertEqual(args.language, 'en')
+        self.assertTrue(args.force)
+        self.assertTrue(args.no_download)
+        self.assertEqual(args.paths, ['/downloads/clip.mp4'])
+
+    def test_language_must_be_letters(self):
+        with self.assertRaises(self.mod.UserError):
+            self.mod.validate_language('en-US')
+
+    def test_shown_path_uses_the_host_downloads_directory(self):
+        import os
+        import tempfile
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(root))
+        media = root / 'instagram' / 'clip.mp4'
+        media.parent.mkdir()
+        media.write_bytes(b'x')
+        previous_root = self.mod.DOWNLOAD_ROOT
+        previous = os.environ.get('REELBOX_DOWNLOADS_DISPLAY')
+        self.mod.DOWNLOAD_ROOT = root
+        os.environ['REELBOX_DOWNLOADS_DISPLAY'] = '/Users/ada/reelbox/downloads'
+        try:
+            self.assertEqual(
+                self.mod.shown_path(media),
+                '/Users/ada/reelbox/downloads/instagram/clip.mp4',
+            )
+            self.assertEqual(self.mod.shown_path(Path('/tmp/elsewhere.mp4')), '/tmp/elsewhere.mp4')
+        finally:
+            self.mod.DOWNLOAD_ROOT = previous_root
+            if previous is None:
+                os.environ.pop('REELBOX_DOWNLOADS_DISPLAY', None)
+            else:
+                os.environ['REELBOX_DOWNLOADS_DISPLAY'] = previous
+
+
+if __name__ == '__main__':
+    unittest.main()
