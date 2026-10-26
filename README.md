@@ -114,6 +114,36 @@ Output goes to `downloads/<site>/...`. Extra arguments are passed through to yt-
 
 A direct image URL works when the site serves the file. A meme that is a video is a normal media download. Instagram photo posts in your saved feed need `INCLUDE=all`. Stock yt-dlp still has no general "download this Instagram photo" path for a single `/p/` URL; the saved-feed plugin fills formats from the image CDN only for items it lists itself.
 
+## Transcribe speech
+
+`./reelbox transcribe` reads the audio track of videos already in `downloads/` and writes a transcript beside each file. It uses [faster-whisper](https://github.com/SYSTRAN/faster-whisper) on CPU. It does not use a GPU, an API key, your cookies, or Instagram. Photos are skipped; this does not read text that is burned into the picture.
+
+```bash
+./reelbox saved YOUR_USERNAME --playlist-end 2
+./reelbox transcribe
+```
+
+A reel saved as `downloads/instagram/YOUR_USERNAME/saved reels/someone - ABC123.mp4` gets:
+
+```text
+downloads/instagram/YOUR_USERNAME/saved reels/someone - ABC123.txt
+downloads/instagram/YOUR_USERNAME/saved reels/someone - ABC123.vtt
+```
+
+The `.txt` file is what was said. The `.vtt` file is the same words with timings. A file that already has a `.txt` transcript is skipped. Add `--force` to write it again. Pass one file or folder when you do not want the whole downloads directory:
+
+```bash
+./reelbox transcribe 'downloads/instagram/YOUR_USERNAME/saved reels/someone - ABC123.mp4'
+```
+
+The first run downloads the `base` model into `.cache/whisper`. Later runs reuse it. For a more accurate transcript:
+
+```bash
+WHISPER_MODEL=small ./reelbox transcribe
+```
+
+`--language en` skips automatic language detection when you already know the language. `--model` accepts the usual Whisper sizes (`tiny`, `base`, `small`, `medium`, `large-v3`). `--no-download` refuses to fetch weights and only uses a model already in `.cache/whisper`.
+
 ## What the wrapper runs
 
 `./reelbox saved YOUR_USERNAME` is this Podman command:
@@ -188,19 +218,22 @@ Pass `--public` to create a public repository. The default is private. The scrip
 ./reelbox collections USERNAME       list saved collections
 ./reelbox download [yt-dlp…] URL     any site yt-dlp supports
 ./reelbox run [yt-dlp…]              yt-dlp with no extra flags
+./reelbox transcribe [path…]        speech transcript beside each video
 ```
 
-`INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, and `IMAGE` can be set in the environment or in a `.env` file (see `.env.example`). The environment wins.
+`INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, `IMAGE`, and `WHISPER_MODEL` can be set in the environment or in a `.env` file (see `.env.example`). The environment wins.
 
 ## Layout
 
 ```text
-Containerfile                  Python 3.13, ffmpeg, yt-dlp, deno, curl-cffi
+Containerfile                  Python 3.13, ffmpeg, yt-dlp, deno, faster-whisper
 reelbox                        host-side Podman wrapper
+image/transcribe.py            speech-to-text, CPU only
 config/yt-dlp.conf             mounted over /etc/yt-dlp/config
 plugins/instagram-saved/       yt-dlp extractor plugin for /saved/
 secrets/cookies.txt            your session, not in git
 downloads/                     output, not in git
+.cache/whisper/                Whisper weights, not in git
 ```
 
 The plugin is installed to `/etc/yt-dlp/plugins/instagram-saved/`, which is one of the system plugin locations documented in the yt-dlp README. `yt-dlp --list-extractors` runs before plugins are loaded, so it will not print `instagram:saved`. A real download does load it; `./reelbox doctor` checks that path. `instagram:saved` takes `include=reels|videos|all`:

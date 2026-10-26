@@ -1,6 +1,7 @@
 .git
 .venv
 downloads
+.cache
 secrets
 .env
 **/__pycache__

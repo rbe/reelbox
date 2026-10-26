@@ -1,4 +1,5 @@
 downloads/
+.cache/
 secrets/cookies.txt
 .env
 .venv/

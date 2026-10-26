@@ -126,4 +126,76 @@ echo "dry-run build nightly"
 "$REELBOX" build --nightly --dry-run >/tmp/reelbox-out
 grep -q 'YT_DLP_CHANNEL=nightly' /tmp/reelbox-out
 
+echo "dry-run transcribe does not mount cookies or call instagram"
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" transcribe --dry-run "$TMP/downloads/instagram/ada/saved reels/clip.mp4" >/tmp/reelbox-out
+grep -q 'dry-run: not executing' /tmp/reelbox-out
+grep -q 'reelbox-transcribe' /tmp/reelbox-out
+if grep -q 'saved\\ reels/clip.mp4' /tmp/reelbox-out || grep -q 'saved reels/clip.mp4' /tmp/reelbox-out; then
+  :
+else
+  fail "transcribe did not map the file under downloads"
+fi
+grep -q '/var/cache/whisper' /tmp/reelbox-out
+grep -q 'REELBOX_WHISPER_MODEL=base' /tmp/reelbox-out
+grep -q -- '--entrypoint' /tmp/reelbox-out
+grep -q 'python' /tmp/reelbox-out
+if grep -q -- '--cookies' /tmp/reelbox-out; then
+  fail "transcribe should not pass --cookies"
+fi
+if grep -q 'cookies.txt' /tmp/reelbox-out; then
+  fail "transcribe should not mount cookies.txt"
+fi
+if grep -q 'instagram.com' /tmp/reelbox-out; then
+  fail "transcribe should not call Instagram"
+fi
+if grep -q 'super-secret-session' /tmp/reelbox-out; then
+  fail "transcribe dry-run printed the session cookie"
+fi
+
+echo "transcribe with no path still skips cookies"
+DOWNLOADS="$TMP/downloads" COOKIES="$TMP/absent-cookies.txt" \
+  "$REELBOX" --dry-run transcribe >/tmp/reelbox-out
+grep -q 'reelbox-transcribe' /tmp/reelbox-out
+if grep -q 'cookies.txt' /tmp/reelbox-out; then
+  fail "transcribe without a cookies file should not mention cookies"
+fi
+if grep -q 'Missing' /tmp/reelbox-out; then
+  fail "transcribe should not require a cookies file"
+fi
+
+echo "transcribe maps a path relative to the downloads directory"
+DOWNLOADS="$TMP/downloads" \
+  "$REELBOX" transcribe --dry-run instagram/ada/clip.mp4 >/tmp/reelbox-out
+grep -q '/downloads/instagram/ada/clip.mp4' /tmp/reelbox-out
+
+echo "transcribe passes model, language, and force"
+DOWNLOADS="$TMP/downloads" WHISPER_MODEL=small \
+  "$REELBOX" transcribe --dry-run --model small --language en --force --no-download \
+  "$TMP/downloads/a.mp4" >/tmp/reelbox-out
+grep -q 'REELBOX_WHISPER_MODEL=small' /tmp/reelbox-out
+grep -q -- '--model' /tmp/reelbox-out
+grep -q -- '--language' /tmp/reelbox-out
+grep -q -- '--force' /tmp/reelbox-out
+grep -q -- '--no-download' /tmp/reelbox-out
+grep -q 'REELBOX_WHISPER_ALLOW_DOWNLOAD=0' /tmp/reelbox-out
+grep -q '/downloads/a.mp4' /tmp/reelbox-out
+
+echo "transcribe rejects a file outside downloads"
+if DOWNLOADS="$TMP/downloads" \
+  "$REELBOX" transcribe --dry-run "$TMP/downloads/../passwd" >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "path outside downloads should fail"
+fi
+grep -q 'downloads' /tmp/reelbox-err
+
+echo "transcribe rejects an unknown option"
+if "$REELBOX" transcribe --gpu --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "unknown transcribe option should fail"
+fi
+
+echo "transcribe help mentions the transcript file"
+"$REELBOX" transcribe --help >/tmp/reelbox-out
+grep -q '\.txt' /tmp/reelbox-out
+grep -q 'does not read cookies' /tmp/reelbox-out
+
 echo "reelbox script tests passed"

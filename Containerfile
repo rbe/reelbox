@@ -17,6 +17,9 @@ ARG YT_DLP_VERSION=2026.10.21
 # ffmpeg merges separate video and audio. ca-certificates is required for
 # HTTPS. deno runs yt-dlp-ejs, which YouTube needs. curl-cffi is the
 # impersonation library yt-dlp uses when a site fingerprints TLS (Instagram).
+# faster-whisper transcribes speech on CPU. av is pinned because 1.2.1
+# decodes audio with the PyAV 16 API; PyAV 19 changed av.open. The Whisper
+# weights are not in the image: the first transcribe downloads them.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
@@ -27,22 +30,25 @@ RUN apt-get update \
          pip install --no-cache-dir --pre "yt-dlp[default,curl-cffi,deno]"; \
        else \
          pip install --no-cache-dir "yt-dlp[default,curl-cffi,deno]==${YT_DLP_VERSION}"; \
-       fi
+       fi \
+    && pip install --no-cache-dir "faster-whisper==1.2.1" "av==16.1.0"
 
 COPY plugins/instagram-saved/yt_dlp_plugins /etc/yt-dlp/plugins/instagram-saved/yt_dlp_plugins
 COPY config/yt-dlp.conf /etc/yt-dlp/config
 COPY image/entrypoint.py /usr/local/bin/reelbox-entrypoint
+COPY image/transcribe.py /usr/local/bin/reelbox-transcribe
 
 # Fail the build if a recommended dependency is missing, or if the
 # saved-posts plugin was not discovered the way a real download loads it.
 # `yt-dlp --list-extractors` prints before plugins are loaded, so it cannot
 # be used for this check. See yt-dlp README, DEPENDENCIES.
-RUN chmod 755 /usr/local/bin/reelbox-entrypoint \
+RUN chmod 755 /usr/local/bin/reelbox-entrypoint /usr/local/bin/reelbox-transcribe \
     && yt-dlp --version \
     && command -v ffmpeg \
     && command -v ffprobe \
     && deno --version \
-    && python -c 'from yt_dlp import YoutubeDL; ydl = YoutubeDL({"quiet": True, "no_warnings": True}); assert any(ie.IE_NAME == "instagram:saved" for ie in ydl._ies.values()); print("instagram:saved")'
+    && python -c 'from yt_dlp import YoutubeDL; ydl = YoutubeDL({"quiet": True, "no_warnings": True}); assert any(ie.IE_NAME == "instagram:saved" for ie in ydl._ies.values()); print("instagram:saved")' \
+    && python -c 'import inspect, faster_whisper, huggingface_hub; assert hasattr(faster_whisper, "WhisperModel"); needed={"local_files_only", "cache_dir", "allow_patterns"}; missing=needed.difference(inspect.signature(huggingface_hub.snapshot_download).parameters); assert not missing, missing; print("faster-whisper")'
 
 WORKDIR /downloads
 VOLUME ["/downloads"]
