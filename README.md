@@ -23,10 +23,10 @@ podman machine start
 From this project directory:
 
 ```bash
-./reelbox build
+make setup
 ```
 
-`podman machine init` creates the Linux VM. `podman machine start` boots it. You need that pair again after a reboot (`podman machine start` only). Do not use `sudo`. Podman on a Mac is rootless inside the VM, and `./reelbox` passes `--userns=keep-id` so files in `downloads/` belong to you.
+`make setup` starts the Podman machine on macOS when it is not already running, then builds the image. `make build` only builds. `podman machine init` creates the Linux VM the first time. `podman machine start` boots it. You need that pair again after a reboot (`podman machine start` only, or `make setup`). Do not use `sudo`. Podman on a Mac is rootless inside the VM, and `./reelbox` passes `--userns=keep-id` so files in `downloads/` belong to you.
 
 Keep the repo, the cookies file, and the download folder under your home directory, `/tmp`, `/private`, or `/var/folders`. Those are the directories a Podman machine shares by default. A folder on an external disk is visible to neither the VM nor the container, and the download looks successful while the Mac folder stays empty.
 
@@ -120,7 +120,7 @@ A direct image URL works when the site serves the file. A meme that is a video i
 
 ```bash
 ./reelbox saved YOUR_USERNAME --playlist-end 2
-./reelbox transcribe --model medium
+./reelbox transcribe
 ```
 
 A reel saved as `downloads/instagram/YOUR_USERNAME/saved reels/someone - ABC123.mp4` gets:
@@ -130,7 +130,13 @@ downloads/instagram/YOUR_USERNAME/saved reels/someone - ABC123.txt
 downloads/instagram/YOUR_USERNAME/saved reels/someone - ABC123.vtt
 ```
 
-The `.txt` file is what was said. The `.vtt` file is the same words with timings. A file that already has a `.txt` transcript is skipped. Add `--force` to write it again. Pass one file or folder when you do not want the whole downloads directory:
+The `.txt` file is what was said. The `.vtt` file is the same words with timings. A file that already has a `.txt` transcript is skipped. To run it again, including after switching models:
+
+```bash
+./reelbox transcribe --force
+```
+
+That lists every file before the model loads, then downloads the checkpoint into `.cache/whisper` if those weights are not there yet. Pass one file or folder when you do not want the whole downloads directory:
 
 ```bash
 ./reelbox transcribe 'downloads/instagram/YOUR_USERNAME/saved reels/someone - ABC123.mp4'
@@ -147,11 +153,15 @@ WHISPER_MODEL=medium ./reelbox transcribe
 
 ## What the wrapper runs
 
+`make build` is:
+
+```bash
+podman build -f Containerfile -t reelbox:local --build-arg YT_DLP_CHANNEL=stable .
+```
+
 `./reelbox saved YOUR_USERNAME` is this Podman command:
 
 ```bash
-podman build -f Containerfile -t reelbox:local .
-
 podman run --rm --pull=never --userns=keep-id \
   -e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache \
   -w /downloads \
@@ -179,7 +189,7 @@ podman run --rm --pull=never --userns=keep-id \
 Stable yt-dlp (pinned at **2026.10.21** in the `Containerfile`) goes stale. The project tells regular users to prefer the nightly channel when a site changes. Rebuild against nightly:
 
 ```bash
-./reelbox build --nightly
+make build CHANNEL=nightly
 ```
 
 Or pin another release:
@@ -212,15 +222,22 @@ Pass `--public` to create a public repository. The default is private. The scrip
 
 ## Commands
 
+`make` is for setting up a development machine and building the image. Downloads and transcripts stay on `./reelbox`.
+
 ```text
-./reelbox build [--nightly]          build the image
+make setup                           Podman machine on macOS, then build the image
+make build                           build the image (CHANNEL=nightly)
+make test                            unit tests, no model download
+
 ./reelbox doctor                     check Podman, cookies, ffmpeg, deno, plugin
 ./reelbox saved USERNAME [yt-dlp…]   download your saved reels
 ./reelbox collections USERNAME       list saved collections
 ./reelbox download [yt-dlp…] URL     any site yt-dlp supports
 ./reelbox run [yt-dlp…]              yt-dlp with no extra flags
 ./reelbox transcribe [--model medium] [path…]
-                                 speech transcript beside each video
+                                     speech transcript beside each video
+./reelbox transcribe --force         transcribe again, replacing .txt files
+./reelbox check-cookies              check the cookie jar without printing secrets
 ```
 
 `INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, `IMAGE`, and `WHISPER_MODEL` can be set in the environment or in a `.env` file (see `.env.example`). The environment wins.
@@ -229,6 +246,7 @@ Pass `--public` to create a public repository. The default is private. The scrip
 
 ```text
 Containerfile                  Python 3.13, ffmpeg, yt-dlp, deno, faster-whisper
+Makefile                       developer setup and image build
 reelbox                        host-side Podman wrapper
 image/transcribe.py            speech-to-text, CPU only
 config/yt-dlp.conf             mounted over /etc/yt-dlp/config

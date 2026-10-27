@@ -254,6 +254,50 @@ def write_transcripts(media, segments):
     return txt_path, vtt_path
 
 
+def cache_display(model_dir):
+    shown = os.environ.get('REELBOX_WHISPER_CACHE_DISPLAY')
+    if shown:
+        return shown
+    return str(model_dir)
+
+
+def download_spec(model_name, model_dir):
+    """Arguments for a visible Hugging Face download of one checkpoint.
+
+    `medium` is Systran/faster-whisper-medium, the multilingual weights.
+    `medium.en` is a different repo and is not the default.
+    """
+    repo_id = repo_id_for(model_name)
+    if repo_id is None:
+        raise UserError(
+            f"Whisper model '{model_name}' cannot be downloaded. "
+            'Pass --model with a known size or a local model directory.'
+        )
+    return {
+        'repo_id': repo_id,
+        'cache_dir': str(Path(model_dir)),
+        'allow_patterns': [
+            'config.json',
+            'preprocessor_config.json',
+            'model.bin',
+            'tokenizer.json',
+            'vocabulary.*',
+        ],
+    }
+
+
+def download_weights(model_name, model_dir, snapshot_download=None):
+    if snapshot_download is None:
+        from huggingface_hub import snapshot_download as snapshot_download
+    spec = download_spec(model_name, model_dir)
+    print(
+        f'downloading Whisper {model_name} into {cache_display(model_dir)}',
+        flush=True,
+    )
+    Path(model_dir).mkdir(parents=True, exist_ok=True)
+    snapshot_download(**spec)
+
+
 def transcribe_file(media, model, language=None):
     """Transcribe speech. Language is detected when language is omitted.
 
@@ -269,13 +313,22 @@ def transcribe_file(media, model, language=None):
 
 def whisper_factory(model_name, **kwargs):
     from faster_whisper import WhisperModel
+    print(f'loading Whisper {model_name} on CPU', flush=True)
     return WhisperModel(model_name, **kwargs)
 
 
-def load_model(model_name, model_dir, allow_download, factory=None):
-    """Load a CPU int8 model. Does not download when allow_download is false."""
+def load_model(model_name, model_dir, allow_download, factory=None, download=None):
+    """Load a CPU int8 model. Does not download when allow_download is false.
+
+    A real run downloads the checkpoint itself, with a progress line, before
+    constructing WhisperModel. Tests pass factory or download and never touch
+    the network.
+    """
     model_name = validate_model_name(model_name)
     model_dir = Path(model_dir)
+    fetcher = download
+    if fetcher is None and factory is None:
+        fetcher = download_weights
     factory = factory or whisper_factory
     kwargs = {
         'device': 'cpu',
@@ -296,6 +349,9 @@ def load_model(model_name, model_dir, allow_download, factory=None):
             'Run transcribe once so it can be downloaded, '
             'or set WHISPER_MODEL to a local model directory.'
         )
+    if not present and allow_download and fetcher is not None:
+        fetcher(model_name, model_dir)
+        present = weights_present(model_name, model_dir)
     # Weights that are already on disk stay local, including when a later
     # run would otherwise be allowed to download. That keeps an offline
     # re-run from asking the network for the same model.
@@ -329,7 +385,21 @@ def run(paths, model_name, model_dir, allow_download, force, language,
         print('No video or audio files to transcribe.', file=stdout)
         return 0
     if not pending:
+        print(
+            'Nothing to transcribe. Pass --force to replace existing transcripts.',
+            file=stdout,
+        )
         return 0
+    # Say what will happen before the model loads. A medium download is large
+    # and, without this, --force looks idle until the weights finish arriving.
+    action = 're-transcribing' if force else 'transcribing'
+    print(
+        f'{action} {len(pending)} file(s) with Whisper {model_name}',
+        file=stdout,
+        flush=True,
+    )
+    for media in pending:
+        print(f'  {shown_path(media)}', file=stdout, flush=True)
     model = load_model(model_name, model_dir, allow_download, factory=factory)
     status = 0
     for media in pending:
@@ -337,6 +407,8 @@ def run(paths, model_name, model_dir, allow_download, force, language,
         try:
             segments = transcribe_file(media, model, language)
             txt_path, _vtt_path = write_transcripts(media, segments)
+            if not format_txt(segments).strip():
+                print(f'no speech detected in {shown_path(media)}', file=stdout)
         except Exception as exc:
             print(f'failed {shown_path(media)}: {exc}', file=stderr)
             status = 1
