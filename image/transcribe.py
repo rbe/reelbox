@@ -47,7 +47,7 @@ MEDIA_SUFFIXES = {
     '.mp3', '.m4a', '.wav', '.flac', '.ogg', '.opus', '.aac',
 }
 
-DEFAULT_MODEL = 'base'
+DEFAULT_MODEL = 'medium'
 DEFAULT_MODEL_DIR = '/var/cache/whisper'
 DOWNLOAD_ROOT = Path('/downloads')
 
@@ -255,6 +255,11 @@ def write_transcripts(media, segments):
 
 
 def transcribe_file(media, model, language=None):
+    """Transcribe speech. Language is detected when language is omitted.
+
+    No initial prompt and no word list: those bias the decoder toward a
+    vocabulary and are not used here.
+    """
     options = {'vad_filter': True}
     if language:
         options['language'] = language
@@ -348,7 +353,7 @@ def parse_args(argv):
     parser.add_argument(
         '--model',
         default=os.environ.get('REELBOX_WHISPER_MODEL', DEFAULT_MODEL),
-        help='Whisper model size (default: base). CPU int8.',
+        help='Whisper model size (default: medium, multilingual). CPU int8.',
     )
     parser.add_argument(
         '--language',

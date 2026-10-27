@@ -36,7 +36,7 @@ DOWNLOADS="${DOWNLOADS:-$ROOT/downloads}"
 IMAGE="${IMAGE:-reelbox:local}"
 INCLUDE="${INCLUDE:-reels}"
 TZ="${TZ:-}"
-WHISPER_MODEL="${WHISPER_MODEL:-base}"
+WHISPER_MODEL="${WHISPER_MODEL:-medium}"
 WHISPER_CACHE="${WHISPER_CACHE:-$ROOT/.cache/whisper}"
 DRY_RUN=0
 EXTRA_ENV_ARGS=()
@@ -475,9 +475,12 @@ The transcript is the media file with a .txt extension, in the same folder.
 A .vtt file with timings is written too. An existing .txt is left in place
 unless --force is set.
 
+--model selects the Whisper checkpoint. The default is medium, the
+multilingual model, so one download covers English and German. Language is
+detected from the audio. WHISPER_MODEL sets the same default.
+
 This command does not read cookies and does not contact Instagram. The first
-run downloads the Whisper model (default: $WHISPER_MODEL) into $WHISPER_CACHE.
-CPU only. No API key.
+run downloads the weights into $WHISPER_CACHE. CPU only. No API key.
 EOF
 }
 
