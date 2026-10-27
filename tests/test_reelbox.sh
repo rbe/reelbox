@@ -142,7 +142,10 @@ if grep -q 'medium\.en' /tmp/reelbox-out; then
   fail "default model must be multilingual medium, not medium.en"
 fi
 grep -q -- '--entrypoint' /tmp/reelbox-out
-grep -q 'python' /tmp/reelbox-out
+grep -q '/usr/local/bin/reelbox-transcribe' /tmp/reelbox-out
+if grep -q 'reelbox-entrypoint' /tmp/reelbox-out; then
+  fail "transcribe should not go through the yt-dlp entrypoint"
+fi
 if grep -q -- '--cookies' /tmp/reelbox-out; then
   fail "transcribe should not pass --cookies"
 fi
@@ -195,6 +198,21 @@ echo "transcribe rejects an unknown option"
 if "$REELBOX" transcribe --gpu --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "unknown transcribe option should fail"
 fi
+
+echo "transcribe --force on its own is forwarded"
+DOWNLOADS="$TMP/downloads" \
+  "$REELBOX" transcribe --dry-run --force >/tmp/reelbox-out
+grep -q -- '--force' /tmp/reelbox-out
+grep -q '/usr/local/bin/reelbox-transcribe' /tmp/reelbox-out
+if grep -q 'cookies.txt' /tmp/reelbox-out; then
+  fail "transcribe --force should not mount cookies"
+fi
+
+echo "make build and make transcribe forward to reelbox"
+( cd "$ROOT" && make -n build && make -n transcribe ARGS=--force && make -n transcribe ARGS="--model medium --force" ) >/tmp/reelbox-out
+grep -q 'reelbox build' /tmp/reelbox-out
+grep -q 'reelbox transcribe --force' /tmp/reelbox-out
+grep -q 'reelbox transcribe --model medium --force' /tmp/reelbox-out
 
 echo "transcribe help mentions the transcript file"
 "$REELBOX" transcribe --help >/tmp/reelbox-out

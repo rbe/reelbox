@@ -162,6 +162,68 @@ class ModelGuardTests(unittest.TestCase):
         self.assertTrue(calls[0][1]['local_files_only'])
         self.assertEqual(calls[0][1]['device'], 'cpu')
 
+    def test_medium_download_names_the_multilingual_repo(self):
+        spec = self.mod.download_spec('medium', self.root)
+        self.assertEqual(spec['repo_id'], 'Systran/faster-whisper-medium')
+        self.assertNotIn('medium.en', spec['repo_id'])
+        self.assertIn('model.bin', spec['allow_patterns'])
+
+    def test_download_prints_the_cache_without_touching_the_network(self):
+        import contextlib
+        import os
+        calls = []
+
+        def fake_snapshot(**kwargs):
+            calls.append(kwargs)
+            cache = (
+                self.root / 'models--Systran--faster-whisper-medium'
+                / 'snapshots' / 'rev'
+            )
+            cache.mkdir(parents=True)
+            (cache / 'model.bin').write_bytes(b'x')
+
+        previous = os.environ.get('REELBOX_WHISPER_CACHE_DISPLAY')
+        os.environ['REELBOX_WHISPER_CACHE_DISPLAY'] = '/Users/ada/reelbox/.cache/whisper'
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                self.mod.download_weights('medium', self.root, snapshot_download=fake_snapshot)
+        finally:
+            if previous is None:
+                os.environ.pop('REELBOX_WHISPER_CACHE_DISPLAY', None)
+            else:
+                os.environ['REELBOX_WHISPER_CACHE_DISPLAY'] = previous
+        self.assertIn('downloading Whisper medium into /Users/ada/reelbox/.cache/whisper', buf.getvalue())
+        self.assertEqual(calls[0]['repo_id'], 'Systran/faster-whisper-medium')
+        self.assertTrue(self.mod.weights_present('medium', self.root))
+
+    def test_download_runs_before_the_model_is_constructed(self):
+        order = []
+
+        def download(name, directory):
+            order.append('download')
+            self.assertEqual(name, 'medium')
+            cache = (
+                Path(directory) / 'models--Systran--faster-whisper-medium'
+                / 'snapshots' / 'rev'
+            )
+            cache.mkdir(parents=True)
+            (cache / 'model.bin').write_bytes(b'x')
+
+        def factory(*args, **kwargs):
+            order.append('factory')
+            self.assertEqual(args, ('medium',))
+            self.assertEqual(kwargs['device'], 'cpu')
+            self.assertEqual(kwargs['compute_type'], 'int8')
+            self.assertTrue(kwargs['local_files_only'])
+            return 'loaded'
+
+        loaded = self.mod.load_model(
+            'medium', self.root, allow_download=True, factory=factory, download=download,
+        )
+        self.assertEqual(order, ['download', 'factory'])
+        self.assertEqual(loaded, 'loaded')
+
     def test_download_is_allowed_only_when_requested(self):
         calls = []
 
@@ -278,23 +340,46 @@ class RunTests(unittest.TestCase):
         )
         self.assertEqual(status, 0)
         self.assertIn('transcript exists', out.getvalue())
+        self.assertIn('Pass --force', out.getvalue())
         self.assertEqual(txt.read_text(encoding='utf-8'), 'already there\n')
 
     def test_force_rewrites_an_existing_transcript(self):
         txt = self.media.with_suffix('.txt')
         txt.write_text('old\n', encoding='utf-8')
-        factory = self._factory()
+        out = io.StringIO()
+        seen = {}
+
+        class FakeModel:
+            def transcribe(self, path, **kwargs):
+                seen['while_transcribing'] = out.getvalue()
+                seen['kwargs'] = kwargs
+                seen['path'] = path
+                return [SimpleNamespace(start=0.0, end=1.25, text=' hello there')], None
+
+        def factory(*_args, **_kwargs):
+            seen['before_load'] = out.getvalue()
+            return FakeModel()
+
         status = self.mod.run(
             [self.media],
-            model_name='base',
+            model_name='medium',
             model_dir=self.root / 'models',
             allow_download=True,
             force=True,
             language=None,
             factory=factory,
-            stdout=io.StringIO(),
+            stdout=out,
         )
         self.assertEqual(status, 0)
+        self.assertIn(
+            're-transcribing 1 file(s) with Whisper medium',
+            seen['before_load'],
+        )
+        self.assertIn(str(self.media), seen['before_load'])
+        self.assertIn('re-transcribing 1 file(s) with Whisper medium', seen['while_transcribing'])
+        self.assertTrue(seen['kwargs'].get('vad_filter'))
+        self.assertNotIn('initial_prompt', seen['kwargs'])
+        self.assertEqual(Path(seen['path']), self.media)
         self.assertEqual(txt.read_text(encoding='utf-8'), 'hello there\n')
 
     def test_a_failure_is_reported_and_the_command_continues(self):

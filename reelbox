@@ -223,7 +223,7 @@ EOF
 
 need_image() {
   if ! podman image exists "$IMAGE" >/dev/null 2>&1; then
-    echo "Image $IMAGE is not built yet. Run: ./reelbox build" >&2
+    echo "Image $IMAGE is not built yet. Run: make build" >&2
     exit 2
   fi
 }
@@ -231,7 +231,7 @@ need_image() {
 run_podman() {
   local cmd
   cmd=(podman run --rm --pull=never --userns=keep-id)
-  cmd+=(-e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache)
+  cmd+=(-e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache -e PYTHONUNBUFFERED=1)
   if [[ -n "$TZ" ]]; then
     cmd+=(-e "TZ=$TZ")
   fi
@@ -346,7 +346,7 @@ cmd_doctor() {
   fi
   need_podman || status=$?
   if ! podman image exists "$IMAGE" >/dev/null 2>&1; then
-    echo "Image $IMAGE is not built yet. Run: ./reelbox build" >&2
+    echo "Image $IMAGE is not built yet. Run: make build" >&2
     return 2
   fi
   mkdir -p "$DOWNLOADS"
@@ -361,7 +361,7 @@ subprocess.check_call(["ffprobe", "-version"], stdout=subprocess.DEVNULL)
 try:
     import faster_whisper
 except ImportError:
-    sys.exit("faster-whisper is missing from the image. Run: ./reelbox build")
+    sys.exit("faster-whisper is missing from the image. Run: make build")
 with YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
     ok = any(ie.IE_NAME == "instagram:saved" for ie in ydl._ies.values())
 if not ok:
@@ -473,7 +473,8 @@ transcribed. Photos are skipped.
 
 The transcript is the media file with a .txt extension, in the same folder.
 A .vtt file with timings is written too. An existing .txt is left in place
-unless --force is set.
+unless --force is set. --force lists each file, then loads the model,
+so a re-run is visible while the weights download.
 
 --model selects the Whisper checkpoint. The default is medium, the
 multilingual model, so one download covers English and German. Language is
@@ -558,8 +559,9 @@ container_media_path() {
 }
 
 cmd_transcribe() {
-  local -a pass=()
-  local taking_paths=0 arg key val mapped allow_download=1
+  local -a pass
+  pass=()
+  local taking_paths=0 arg key val mapped allow_download=1 replacing=0
   while [[ $# -gt 0 ]]; do
     arg="$1"
     shift
@@ -576,6 +578,7 @@ cmd_transcribe() {
         return 0
         ;;
       --force)
+        replacing=1
         pass+=("$arg")
         ;;
       --no-download)
@@ -623,12 +626,20 @@ cmd_transcribe() {
     -e "REELBOX_WHISPER_ALLOW_DOWNLOAD=$allow_download"
     -e HF_HUB_DISABLE_TELEMETRY=1
     -e "REELBOX_DOWNLOADS_DISPLAY=$DOWNLOADS"
+    -e "REELBOX_WHISPER_CACHE_DISPLAY=$WHISPER_CACHE"
   )
   EXTRA_VOLUME_ARGS=(-v "$WHISPER_CACHE:/var/cache/whisper")
+  if [[ "$DRY_RUN" != 1 ]]; then
+    if [[ "$replacing" == 1 ]]; then
+      echo "re-transcribing with Whisper ${WHISPER_MODEL}" >&2
+    else
+      echo "transcribing with Whisper ${WHISPER_MODEL}" >&2
+    fi
+  fi
   if [[ ${#pass[@]} -gt 0 ]]; then
-    run_podman --entrypoint python "$IMAGE" /usr/local/bin/reelbox-transcribe "${pass[@]}"
+    run_podman --entrypoint /usr/local/bin/reelbox-transcribe "$IMAGE" "${pass[@]}"
   else
-    run_podman --entrypoint python "$IMAGE" /usr/local/bin/reelbox-transcribe
+    run_podman --entrypoint /usr/local/bin/reelbox-transcribe "$IMAGE"
   fi
 }
 
