@@ -1,4 +1,4 @@
-"""Logged-in Instagram saved posts, reels, and collections.
+"""Logged-in Instagram saved videos, photos, and collections.
 
 Stock yt-dlp downloads individual posts and reels. It does not extract
 https://www.instagram.com/<you>/saved/ (open proposal: yt-dlp/yt-dlp#16720).
@@ -27,6 +27,8 @@ from yt_dlp.utils import (
 _MAX_PAGES = 500
 _INCLUDE_MODES = ('reels', 'videos', 'all')
 _IMAGE_EXTS = ('jpeg', 'jpg', 'png', 'webp', 'heic')
+_SAVED_VIDEOS = 'saved videos'
+_SAVED_IMAGES = 'saved images'
 
 
 def media_matches(media, mode):
@@ -54,10 +56,24 @@ def media_matches(media, mode):
     return False
 
 
+def _is_video(media):
+    if not isinstance(media, dict):
+        return False
+    if media.get('media_type') == 2:
+        return True
+    return str(media.get('product_type') or '').lower() == 'clips'
+
+
 def image_formats(media):
-    """Use the largest uploaded image when a saved post has no video."""
+    """Use the uploaded image when a saved post has no video.
+
+    Leave vcodec and acodec unset. The default yt-dlp selector
+    (bestvideo*+bestaudio/best) drops a format when both are 'none',
+    which skipped every saved photo.
+    """
     formats = []
-    candidates = media.get('image_versions2', {}).get('candidates') if isinstance(media, dict) else None
+    versions = media.get('image_versions2') if isinstance(media, dict) else None
+    candidates = versions.get('candidates') if isinstance(versions, dict) else None
     if not isinstance(candidates, list):
         return formats
     for index, candidate in enumerate(candidates):
@@ -73,16 +89,20 @@ def image_formats(media):
             'width': width if isinstance(width, int) else None,
             'height': height if isinstance(height, int) else None,
             'ext': _image_ext(url),
-            'vcodec': 'none',
-            'acodec': 'none',
             'format_id': f'image-{width if isinstance(width, int) else index}',
             'http_headers': {'Referer': 'https://www.instagram.com/'},
         })
     return formats
 
 
-def attach_images(info, media):
-    """Fill empty formats on photo posts and photo slides."""
+def attach_images(info, media, *, images=True, split_folders=False, folder_title=None, playlist_id=None):
+    """Fill empty formats on photo posts and photo slides.
+
+    split_folders sets playlist_title to saved videos or saved images on
+    each file. folder_title sets one playlist title, used for a collection.
+    playlist_id is the logged-in username so a carousel slide stays under
+    that account instead of the carousel id.
+    """
     if not isinstance(info, dict):
         return info
     info = dict(info)
@@ -90,13 +110,44 @@ def attach_images(info, media):
         sources = [item for item in (media.get('carousel_media') or []) if isinstance(item, dict)]
         entries = list(info.get('entries') or [])
         if len(entries) == len(sources):
-            info['entries'] = [attach_images(entry, source) for entry, source in zip(entries, sources)]
+            pairs = zip(entries, sources)
+        else:
+            pairs = ((entry, {}) for entry in entries)
+        info['entries'] = [
+            attach_images(
+                entry,
+                source,
+                images=images,
+                split_folders=split_folders,
+                folder_title=folder_title,
+                playlist_id=playlist_id,
+            )
+            for entry, source in pairs
+        ]
+        if not images:
+            # A clip carousel can include a photo slide. Leave that slide
+            # out unless this run asked for photos.
+            info['entries'] = [
+                entry for entry in info['entries']
+                if isinstance(entry, dict) and entry.get('formats')
+            ]
+        # A nested carousel is its own playlist. yt-dlp reads extractor off
+        # that object; without it the slide is skipped.
+        info.setdefault('extractor', InstagramSavedIE.IE_NAME)
+        info.setdefault('extractor_key', InstagramSavedIE.ie_key())
         return info
-    if info.get('formats'):
-        return info
-    formats = image_formats(media)
-    if formats:
-        info['formats'] = formats
+    had_formats = bool(info.get('formats'))
+    is_video = _is_video(media) or had_formats
+    if images and not is_video:
+        formats = image_formats(media)
+        if formats:
+            info['formats'] = formats
+    if split_folders:
+        info['playlist_title'] = _SAVED_VIDEOS if is_video else _SAVED_IMAGES
+    elif folder_title:
+        info['playlist_title'] = folder_title
+    if playlist_id:
+        info['playlist_id'] = playlist_id
     return info
 
 
@@ -128,7 +179,7 @@ def _image_ext(url):
 
 class InstagramSavedIE(InstagramBaseIE):
     IE_NAME = 'instagram:saved'
-    IE_DESC = 'Saved posts and reels of the logged-in Instagram account'
+    IE_DESC = 'Saved videos and photos of the logged-in Instagram account'
     _VALID_URL = r'''(?x)
         https?://(?:www\.)?instagram\.com/
         (?P<id>[^/?#]+)/saved
@@ -280,7 +331,7 @@ class InstagramSavedIE(InstagramBaseIE):
                 'No named collections. All saved posts are still at '
                 f'https://www.instagram.com/{username}/saved/all-posts/')
 
-    def _saved_entries(self, username, collection_name, collection_id, mode):
+    def _saved_entries(self, username, collection_name, collection_id, mode, *, split_folders, folder_title):
         if collection_id:
             api_url = f'{self._API_BASE_URL}/feed/collection/{collection_id}/posts/'
             label = collection_name or collection_id
@@ -295,7 +346,14 @@ class InstagramSavedIE(InstagramBaseIE):
                 if not media_matches(media, mode):
                     continue
                 matched += 1
-                yield attach_images(self._extract_product(media, get_comments=False), media)
+                yield attach_images(
+                    self._extract_product(media, get_comments=False),
+                    media,
+                    images=(mode == 'all'),
+                    split_folders=split_folders,
+                    folder_title=folder_title,
+                    playlist_id=username,
+                )
             self.to_screen(f'{label}: {matched} matched of {scanned} saved posts so far ({mode})')
         if scanned and not matched:
             raise ExtractorError(
@@ -332,14 +390,23 @@ class InstagramSavedIE(InstagramBaseIE):
         mode = self._include_mode()
         if collection_id:
             title = safe_label(urllib.parse.unquote(collection_name or collection_id))
-        elif mode == 'reels':
-            title = 'saved reels'
-        elif mode == 'videos':
-            title = 'saved videos'
+            split_folders = False
+            folder_title = title
         else:
-            title = 'saved posts'
+            # Fallback folder when an entry has no title of its own.
+            # Photos override this with saved images.
+            title = _SAVED_VIDEOS
+            split_folders = True
+            folder_title = None
         return self.playlist_result(
-            self._saved_entries(username, collection_name, collection_id, mode),
+            self._saved_entries(
+                username,
+                collection_name,
+                collection_id,
+                mode,
+                split_folders=split_folders,
+                folder_title=folder_title,
+            ),
             playlist_id=username,
             playlist_title=title,
         )

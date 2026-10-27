@@ -1,6 +1,6 @@
 # Reelbox
 
-Download video, audio, and images with [yt-dlp](https://github.com/yt-dlp/yt-dlp) inside Podman. The worked example is **your own Instagram saved reels**.
+Download video, audio, and images with [yt-dlp](https://github.com/yt-dlp/yt-dlp) inside Podman. The worked example is **your own Instagram saved videos and photos**.
 
 yt-dlp already downloads a single reel (`instagram.com/reel/SHORTCODE/`) and a single post. It does **not** download `instagram.com/<you>/saved/`. That extractor is still an open proposal ([yt-dlp/yt-dlp#16720](https://github.com/yt-dlp/yt-dlp/pull/16720), updated 21 Oct 2026). This repo builds a container around the current stable release and adds a plugin for that one gap. The plugin only reads the account that owns the cookies you mount in.
 
@@ -48,13 +48,13 @@ The first line must be `# Netscape HTTP Cookie File` or `# HTTP Cookie File`, fi
 
 Do not put your Instagram password on the command line or in the image. yt-dlp can take `--username` and `--password`; Instagram usually answers that with a challenge and may lock the account. Cookies are the path this project supports.
 
-## Download your saved reels
+## Download your saved videos
 
 ```bash
 ./reelbox saved YOUR_USERNAME --playlist-end 2
 ```
 
-That is the first run on purpose: two reels, then stop. When those two files look right:
+That is the first run on purpose: two videos, then stop. When those two files look right:
 
 ```bash
 ./reelbox saved YOUR_USERNAME
@@ -63,10 +63,12 @@ That is the first run on purpose: two reels, then stop. When those two files loo
 Files land in:
 
 ```text
-downloads/instagram/YOUR_USERNAME/saved reels/
+downloads/instagram/YOUR_USERNAME/saved videos/
 ```
 
-A second run skips anything already recorded in `downloads/instagram/.archive.txt`. If one reel fails, the command keeps going and exits non-zero. Run it again after fixing cookies or waiting out a rate limit; finished files are not downloaded twice.
+The saved-feed plugin is part of the image. After you pull a new version, run `./reelbox build` before the next download.
+
+A later run skips anything already recorded in `downloads/instagram/.archive.txt`. A video already listed there is not downloaded again, even when an older copy is still in `saved reels`. New videos go to `saved videos`. If one video fails, the command keeps going and exits non-zero. Run it again after fixing cookies or waiting out a rate limit; finished files are not downloaded twice.
 
 The username must be the account that owns the cookies. The saved-feed API does not take a username; it returns whichever account is logged in. If the URL names someone else, the plugin stops instead of saving your media under their name.
 
@@ -82,22 +84,22 @@ Each line is `name | id | url`. Download one collection by pasting that URL:
 ./reelbox saved 'https://www.instagram.com/YOUR_USERNAME/saved/COLLECTION-NAME/COLLECTION-ID/'
 ```
 
-### Reels, other videos, and images
+### Videos and images
 
-`INCLUDE` filters the saved feed:
+`INCLUDE` filters the saved feed. On `instagram.com/<you>/saved/`, videos and photos go in different folders:
 
-| `INCLUDE` | What it keeps |
-| --- | --- |
-| `reels` (default) | Reels (`product_type=clips`) |
-| `videos` | Reels and other videos, including carousel videos |
-| `all` | Those, plus photos. Photo posts are saved as the image file. |
+| `INCLUDE` | What it keeps | Folder |
+| --- | --- | --- |
+| `reels` (default) | Clips (`product_type=clips`) | `downloads/instagram/<you>/saved videos/` |
+| `videos` | Clips and other videos, including carousel videos | `downloads/instagram/<you>/saved videos/` |
+| `all` | Videos and photos, in one run | Videos in `saved videos`, photos in `saved images` |
 
 ```bash
 INCLUDE=videos ./reelbox saved YOUR_USERNAME
 INCLUDE=all ./reelbox saved YOUR_USERNAME
 ```
 
-`reels` and `videos` are merged to `.mp4`. `all` is not, because a photo should stay a photo.
+`reels` and `videos` are merged to `.mp4`. `all` is not, because a photo should stay a photo. `INCLUDE=all` writes both folders in that same run. A saved collection still uses the collection name as its folder.
 
 ## Any other site
 
@@ -112,7 +114,7 @@ yt-dlp supports the sites listed in [supportedsites.md](https://github.com/yt-dl
 
 Output goes to `downloads/<site>/...`. Extra arguments are passed through to yt-dlp.
 
-A direct image URL works when the site serves the file. A meme that is a video is a normal media download. Instagram photo posts in your saved feed need `INCLUDE=all`. Stock yt-dlp still has no general "download this Instagram photo" path for a single `/p/` URL; the saved-feed plugin fills formats from the image CDN only for items it lists itself.
+A direct image URL works when the site serves the file. A meme that is a video is a normal media download. Instagram photo posts in your saved feed need `INCLUDE=all`, which stores them under `saved images`. Stock yt-dlp still has no general "download this Instagram photo" path for a single `/p/` URL; the saved-feed plugin fills formats from the image CDN only for items it lists itself.
 
 ## Transcribe speech
 
@@ -123,11 +125,11 @@ A direct image URL works when the site serves the file. A meme that is a video i
 ./reelbox transcribe
 ```
 
-A reel saved as `downloads/instagram/YOUR_USERNAME/saved reels/someone - ABC123.mp4` gets:
+A video saved as `downloads/instagram/YOUR_USERNAME/saved videos/someone - ABC123.mp4` gets:
 
 ```text
-downloads/instagram/YOUR_USERNAME/saved reels/someone - ABC123.txt
-downloads/instagram/YOUR_USERNAME/saved reels/someone - ABC123.vtt
+downloads/instagram/YOUR_USERNAME/saved videos/someone - ABC123.txt
+downloads/instagram/YOUR_USERNAME/saved videos/someone - ABC123.vtt
 ```
 
 The `.txt` file is what was said. The `.vtt` file is the same words with timings. A file that already has a `.txt` transcript is skipped. To run it again, including after switching models:
@@ -139,7 +141,7 @@ The `.txt` file is what was said. The `.vtt` file is the same words with timings
 That lists every file before the model loads, then downloads the checkpoint into `.cache/whisper` if those weights are not there yet. Pass one file or folder when you do not want the whole downloads directory:
 
 ```bash
-./reelbox transcribe 'downloads/instagram/YOUR_USERNAME/saved reels/someone - ABC123.mp4'
+./reelbox transcribe 'downloads/instagram/YOUR_USERNAME/saved videos/someone - ABC123.mp4'
 ```
 
 `--model` selects the checkpoint. The default is Whisper `medium`, the multilingual model, so one download covers English and German. The language is detected from the audio. The first run downloads those weights into `.cache/whisper`. Later runs reuse them.
@@ -180,6 +182,8 @@ podman run --rm --pull=never --userns=keep-id \
   'https://www.instagram.com/YOUR_USERNAME/saved/'
 ```
 
+`playlist_title` is `saved videos` for a video and `saved images` for a photo. The command above is the default, so those clips land in `saved videos`.
+
 `--pull=never` keeps Podman from looking up `reelbox:local` on a registry. The left side of each `-v` is a Mac path. The right side is a path inside the Linux VM's container. Cookies and the config file are mounted read-only. On startup the image copies `/cookies/cookies.txt` to a writable file under `/tmp`, because yt-dlp saves the jar on exit and must not rewrite the original.
 
 `config/yt-dlp.conf` sets the defaults from the yt-dlp README that matter here: no self-update (rebuild the image instead), Windows-safe filenames, a one-second pause between requests, and an output path under `/downloads`. Flags on the command line override the file.
@@ -202,9 +206,9 @@ Apple Silicon and Intel Macs both work. `podman build` targets the architecture 
 
 ## Account, copyright, and what this will not do
 
-- Saved reels are private to your login. This will not download another account's saved posts, even if you put their username in the URL.
+- Saved videos and photos are private to your login. This will not download another account's saved posts, even if you put their username in the URL.
 - Instagram's terms restrict automated collection. yt-dlp's maintainers have said Instagram detects third-party clients and will checkpoint or disable accounts. The saved command waits 2 seconds between requests. Start with `--playlist-end 2`. If Instagram shows a security check, stop, finish it in the browser, export cookies again, and wait before retrying. Do not put this in a tight loop.
-- A saved reel is usually someone else's copyright. A personal copy of something your account can already open is the use this is built for. Saving a reel does not give you a license to republish it.
+- A saved video is usually someone else's copyright. A personal copy of something your account can already open is the use this is built for. Saving a video does not give you a license to republish it.
 - CDN links inside a saved-feed response expire. Run the download now. Don't flatten the playlist and expect yesterday's URLs to work.
 - Datacenter IP addresses are often blocked by Instagram. On a Mac, the Podman machine uses your normal network connection, which is what you want. Running this image on a cloud server will often fail even with valid cookies.
 - `downloads/` and `secrets/cookies.txt` are gitignored. Don't commit them, and don't paste a cookie file into a chat.
@@ -230,7 +234,7 @@ make build                           build the image (CHANNEL=nightly)
 make test                            unit tests, no model download
 
 ./reelbox doctor                     check Podman, cookies, ffmpeg, deno, plugin
-./reelbox saved USERNAME [yt-dlp…]   download your saved reels
+./reelbox saved USERNAME [yt-dlp…]   download your saved videos and photos
 ./reelbox collections USERNAME       list saved collections
 ./reelbox download [yt-dlp…] URL     any site yt-dlp supports
 ./reelbox run [yt-dlp…]              yt-dlp with no extra flags
