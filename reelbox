@@ -51,7 +51,7 @@ Usage: ./reelbox [--dry-run] <command> [arguments]
   download [options] URL
                         Download any yt-dlp URL into $DOWNLOADS
   saved [username|URL] [yt-dlp options]
-                        Download your Instagram saved reels
+                        Download your saved Instagram videos and photos
   collections [username]
                         List your saved collections and the URL for each
   run [yt-dlp options]  Run yt-dlp in the container with no extra flags
@@ -68,6 +68,7 @@ Setup on macOS:
   ./reelbox saved YOUR_USERNAME --playlist-end 2
 
 INCLUDE=reels|videos|all selects saved media. reels is the default.
+Videos go to "saved videos". INCLUDE=all also saves photos to "saved images".
 Cookies are read from $COOKIES and mounted read-only.
 
 ./reelbox transcribe writes what is said in a downloaded video to a .txt file
@@ -417,6 +418,7 @@ cmd_saved() {
   cmd+=(--download-archive /downloads/instagram/.archive.txt)
   cmd+=(--ignore-errors)
   cmd+=(--sleep-requests 2)
+  # The plugin sets playlist_title to "saved videos" or "saved images".
   cmd+=(-o "/downloads/instagram/%(playlist_id)s/%(playlist_title,saved)s/%(uploader|unknown)s - %(id)s.%(ext)s")
   if [[ "$INCLUDE" != "all" ]]; then
     cmd+=(--merge-output-format mp4 --embed-metadata)

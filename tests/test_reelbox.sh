@@ -79,8 +79,13 @@ grep -q 'instagramsaved:include=reels' /tmp/reelbox-out
 grep -q 'https://www.instagram.com/ada/saved/' /tmp/reelbox-out
 grep -q -- '--playlist-end' /tmp/reelbox-out
 grep -q -- '--merge-output-format' /tmp/reelbox-out
+grep -q -- '--download-archive' /tmp/reelbox-out
+grep -q 'playlist_title' /tmp/reelbox-out
 grep -q -- '--pull=never' /tmp/reelbox-out
 grep -q -- '--userns=keep-id' /tmp/reelbox-out
+if grep -q 'saved reels' /tmp/reelbox-out || grep -q 'saved posts' /tmp/reelbox-out; then
+  fail "saved download should not use a reels or posts folder"
+fi
 if grep -q 'super-secret-session' /tmp/reelbox-out; then
   fail "dry-run printed the session cookie"
 fi
@@ -92,6 +97,10 @@ if grep -q -- '--merge-output-format' /tmp/reelbox-out; then
   fail "include=all should not force mp4"
 fi
 grep -q 'instagramsaved:include=all' /tmp/reelbox-out
+grep -q -- '--download-archive' /tmp/reelbox-out
+if grep -q 'saved reels' /tmp/reelbox-out || grep -q 'saved posts' /tmp/reelbox-out; then
+  fail "include=all should not use a reels or posts folder"
+fi
 
 echo "dry-run collection url is passed through"
 DOWNLOADS="$TMP/downloads" COOKIES="$file" \
@@ -128,10 +137,10 @@ grep -q 'YT_DLP_CHANNEL=nightly' /tmp/reelbox-out
 
 echo "dry-run transcribe does not mount cookies or call instagram"
 DOWNLOADS="$TMP/downloads" COOKIES="$file" \
-  "$REELBOX" transcribe --dry-run "$TMP/downloads/instagram/ada/saved reels/clip.mp4" >/tmp/reelbox-out
+  "$REELBOX" transcribe --dry-run "$TMP/downloads/instagram/ada/saved videos/clip.mp4" >/tmp/reelbox-out
 grep -q 'dry-run: not executing' /tmp/reelbox-out
 grep -q 'reelbox-transcribe' /tmp/reelbox-out
-if grep -q 'saved\\ reels/clip.mp4' /tmp/reelbox-out || grep -q 'saved reels/clip.mp4' /tmp/reelbox-out; then
+if grep -q 'saved\\ videos/clip.mp4' /tmp/reelbox-out || grep -q 'saved videos/clip.mp4' /tmp/reelbox-out; then
   :
 else
   fail "transcribe did not map the file under downloads"
