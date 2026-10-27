@@ -120,7 +120,7 @@ A direct image URL works when the site serves the file. A meme that is a video i
 
 ```bash
 ./reelbox saved YOUR_USERNAME --playlist-end 2
-./reelbox transcribe
+./reelbox transcribe --model medium
 ```
 
 A reel saved as `downloads/instagram/YOUR_USERNAME/saved reels/someone - ABC123.mp4` gets:
@@ -136,13 +136,14 @@ The `.txt` file is what was said. The `.vtt` file is the same words with timings
 ./reelbox transcribe 'downloads/instagram/YOUR_USERNAME/saved reels/someone - ABC123.mp4'
 ```
 
-The first run downloads the `base` model into `.cache/whisper`. Later runs reuse it. For a more accurate transcript:
+`--model` selects the checkpoint. The default is Whisper `medium`, the multilingual model, so one download covers English and German. The language is detected from the audio. The first run downloads those weights into `.cache/whisper`. Later runs reuse them.
 
 ```bash
-WHISPER_MODEL=small ./reelbox transcribe
+./reelbox transcribe --model medium
+WHISPER_MODEL=medium ./reelbox transcribe
 ```
 
-`--language en` skips automatic language detection when you already know the language. `--model` accepts the usual Whisper sizes (`tiny`, `base`, `small`, `medium`, `large-v3`). `--no-download` refuses to fetch weights and only uses a model already in `.cache/whisper`.
+`WHISPER_MODEL` is the same setting as `--model`, and the flag wins when both are set. Other sizes are `tiny`, `base`, `small`, and `large-v3`. `--no-download` refuses to fetch weights and only uses a model already in `.cache/whisper`.
 
 ## What the wrapper runs
 
@@ -218,7 +219,8 @@ Pass `--public` to create a public repository. The default is private. The scrip
 ./reelbox collections USERNAME       list saved collections
 ./reelbox download [yt-dlp…] URL     any site yt-dlp supports
 ./reelbox run [yt-dlp…]              yt-dlp with no extra flags
-./reelbox transcribe [path…]        speech transcript beside each video
+./reelbox transcribe [--model medium] [path…]
+                                 speech transcript beside each video
 ```
 
 `INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, `IMAGE`, and `WHISPER_MODEL` can be set in the environment or in a `.env` file (see `.env.example`). The environment wins.

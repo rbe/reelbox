@@ -218,6 +218,8 @@ class RunTests(unittest.TestCase):
             def transcribe(self, path, **kwargs):
                 FakeModel.calls += 1
                 parent.assertTrue(kwargs.get('vad_filter'))
+                parent.assertNotIn('initial_prompt', kwargs)
+                parent.assertNotIn('hotwords', kwargs)
                 parent.assertEqual(Path(path), parent.media)
                 if fail:
                     raise RuntimeError('decode failed')
@@ -350,6 +352,46 @@ class RunTests(unittest.TestCase):
 class CliTests(unittest.TestCase):
     def setUp(self):
         self.mod = load_transcribe()
+
+    def test_default_model_is_multilingual_medium(self):
+        import os
+        key = 'REELBOX_WHISPER_MODEL'
+        previous = os.environ.get(key)
+        os.environ.pop(key, None)
+        try:
+            args = self.mod.parse_args([])
+            self.assertEqual(args.model, 'medium')
+            self.assertIsNone(args.language)
+            self.assertEqual(
+                self.mod.repo_id_for('medium'),
+                'Systran/faster-whisper-medium',
+            )
+            self.assertNotEqual(
+                self.mod.repo_id_for('medium'),
+                self.mod.repo_id_for('medium.en'),
+            )
+            os.environ[key] = 'small'
+            self.assertEqual(self.mod.parse_args([]).model, 'small')
+        finally:
+            if previous is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = previous
+
+    def test_auto_language_sends_no_vocabulary(self):
+        seen = {}
+
+        class FakeModel:
+            def transcribe(self, path, **kwargs):
+                seen['path'] = path
+                seen['kwargs'] = kwargs
+                return [], None
+
+        media = Path('/tmp/clip.mp4')
+        self.mod.transcribe_file(media, FakeModel(), language=None)
+        self.assertEqual(seen['kwargs'], {'vad_filter': True})
+        self.assertNotIn('initial_prompt', seen['kwargs'])
+        self.assertNotIn('hotwords', seen['kwargs'])
 
     def test_parse_options(self):
         args = self.mod.parse_args([

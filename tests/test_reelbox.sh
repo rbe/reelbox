@@ -137,7 +137,10 @@ else
   fail "transcribe did not map the file under downloads"
 fi
 grep -q '/var/cache/whisper' /tmp/reelbox-out
-grep -q 'REELBOX_WHISPER_MODEL=base' /tmp/reelbox-out
+grep -q 'REELBOX_WHISPER_MODEL=medium ' /tmp/reelbox-out
+if grep -q 'medium\.en' /tmp/reelbox-out; then
+  fail "default model must be multilingual medium, not medium.en"
+fi
 grep -q -- '--entrypoint' /tmp/reelbox-out
 grep -q 'python' /tmp/reelbox-out
 if grep -q -- '--cookies' /tmp/reelbox-out; then
@@ -197,5 +200,7 @@ echo "transcribe help mentions the transcript file"
 "$REELBOX" transcribe --help >/tmp/reelbox-out
 grep -q '\.txt' /tmp/reelbox-out
 grep -q 'does not read cookies' /tmp/reelbox-out
+grep -q 'medium' /tmp/reelbox-out
+grep -q '.cache/whisper' /tmp/reelbox-out
 
 echo "reelbox script tests passed"
