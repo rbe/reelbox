@@ -107,6 +107,42 @@ def _saved_paths(entries):
     return _download_paths(entries, playlist_title='saved videos')
 
 
+def _api_photo(pk, url):
+    return {
+        'pk': pk,
+        'media_type': 1,
+        'image_versions2': {'candidates': [
+            {'url': url, 'width': 1080, 'height': 1080},
+        ]},
+    }
+
+
+def _api_video(pk, url, product_type='feed'):
+    return {
+        'pk': pk,
+        'media_type': 2,
+        'product_type': product_type,
+        'video_versions': [{
+            'url': url,
+            'width': 720,
+            'height': 1280,
+            'type': 101,
+        }],
+    }
+
+
+def _flat_entries(entries):
+    flat = []
+    for item in entries or []:
+        if not item:
+            continue
+        if item.get('_type') == 'playlist':
+            flat.extend(_flat_entries(item.get('entries')))
+            continue
+        flat.append(item)
+    return flat
+
+
 class UrlTests(unittest.TestCase):
     def assert_saved(self, url):
         self.assertTrue(InstagramSavedIE.suitable(url), url)
@@ -392,6 +428,158 @@ class ImageTests(unittest.TestCase):
             recorded = archive.read_text(encoding='utf-8').splitlines()
             self.assertIn('instagramsaved VID', recorded)
             self.assertIn('instagramsaved PIC', recorded)
+
+    def test_extract_product_saves_every_carousel_slide(self):
+        from yt_dlp import YoutubeDL
+
+        ydl = YoutubeDL({'quiet': True, 'no_warnings': True, 'playlistend': 2})
+        ie = InstagramSavedIE(ydl)
+        carousel = {
+            'pk': 9100000,
+            'media_type': 8,
+            'product_type': 'carousel_container',
+            'user': {'username': 'someone', 'pk': 42, 'full_name': 'Someone'},
+            'carousel_media': [
+                _api_photo(9100001, 'https://cdn.example/1.jpg'),
+                _api_video(9100002, 'https://cdn.example/2.mp4'),
+                _api_photo(9100003, 'https://cdn.example/3.webp'),
+                _api_video(9100004, 'https://cdn.example/4.mp4', product_type='clips'),
+                _api_photo(9100005, 'https://cdn.example/5.jpg'),
+            ],
+        }
+        single = _api_video(9100010, 'https://cdn.example/single.mp4')
+        extra = _api_photo(9100011, 'https://cdn.example/extra.jpg')
+        ie._paginate = lambda *args, **kwargs: iter([{
+            'items': [{'media': carousel}, {'media': single}, {'media': extra}],
+            'more_available': False,
+        }])
+        result = ydl.process_ie_result({
+            '_type': 'playlist',
+            'id': 'ada',
+            'title': 'saved videos',
+            'extractor': ie.IE_NAME,
+            'extractor_key': ie.ie_key(),
+            'entries': ie._saved_entries(
+                'ada', None, None, 'all', split_folders=True, folder_title=None),
+        }, download=False)
+        saved = _flat_entries(result.get('entries'))
+        folders = [item['playlist_title'] for item in saved]
+        self.assertEqual(folders.count('saved images'), 3)
+        self.assertEqual(folders.count('saved videos'), 3)
+        self.assertEqual(len({item['id'] for item in saved}), 6)
+        self.assertNotIn('extra', [item.get('url', '') for item in saved])
+        self.assertTrue(all(item.get('playlist_id') == 'ada' for item in saved))
+        self.assertIsNone(ydl.params.get('playlistend'))
+
+    def test_video_mode_saves_every_video_slide(self):
+        from yt_dlp import YoutubeDL
+
+        ydl = YoutubeDL({'quiet': True, 'no_warnings': True})
+        ie = InstagramSavedIE(ydl)
+        carousel = {
+            'pk': 9200000,
+            'media_type': 8,
+            'product_type': 'carousel_container',
+            'user': {'username': 'someone', 'pk': 42, 'full_name': 'Someone'},
+            'carousel_media': [
+                _api_photo(9200001, 'https://cdn.example/p.jpg'),
+                _api_video(9200002, 'https://cdn.example/a.mp4', product_type='clips'),
+                _api_video(9200003, 'https://cdn.example/b.mp4'),
+                {'id': '9200004_42', 'media_type': 2, 'video_url': 'https://cdn.example/c.mp4'},
+            ],
+        }
+        ie._paginate = lambda *args, **kwargs: iter([{
+            'items': [{'media': carousel}],
+            'more_available': False,
+        }])
+        result = ydl.process_ie_result({
+            '_type': 'playlist',
+            'id': 'ada',
+            'title': 'saved videos',
+            'extractor': ie.IE_NAME,
+            'extractor_key': ie.ie_key(),
+            'entries': ie._saved_entries(
+                'ada', None, None, 'videos', split_folders=True, folder_title=None),
+        }, download=False)
+        saved = _flat_entries(result.get('entries'))
+        self.assertEqual([item['playlist_title'] for item in saved], ['saved videos'] * 3)
+        self.assertEqual({item['ext'] for item in saved}, {'mp4'})
+        self.assertEqual(len({item['id'] for item in saved}), 3)
+
+    def test_archived_carousel_slide_is_not_downloaded_again(self):
+        import tempfile
+
+        from yt_dlp import YoutubeDL
+        from yt_dlp_plugins.extractor.instagram_saved import keep_every_slide
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            local = [
+                (root / 'one.jpg', b'photo-one'),
+                (root / 'two.webp', b'photo-two'),
+                (root / 'three.mp4', b'video-three'),
+            ]
+            for path, body in local:
+                path.write_bytes(body)
+            carousel = {
+                'pk': 9300000,
+                'media_type': 8,
+                'product_type': 'carousel_container',
+                'user': {'username': 'someone', 'pk': 42, 'full_name': 'Someone'},
+                'carousel_media': [
+                    _api_photo(9300001, 'https://cdn.example/one.jpg'),
+                    _api_photo(9300002, 'https://cdn.example/two.webp'),
+                    _api_video(9300003, 'https://cdn.example/three.mp4'),
+                ],
+            }
+            ie = InstagramSavedIE(YoutubeDL({'quiet': True, 'no_warnings': True}))
+            preview = attach_images(
+                ie._extract_product(carousel, get_comments=False),
+                carousel,
+                images=True,
+                split_folders=True,
+                playlist_id='ada',
+            )
+            for entry, (path, _body) in zip(preview['entries'], local):
+                entry['formats'][0]['url'] = path.as_uri()
+                entry['formats'][0]['ext'] = path.suffix[1:]
+            archived_id = preview['entries'][0]['id']
+            archive = root / 'archive.txt'
+            archive.write_text(f'instagramsaved {archived_id}\n', encoding='utf-8')
+            out = root / 'downloads'
+            ydl = YoutubeDL({
+                'quiet': True,
+                'no_warnings': True,
+                'noprogress': True,
+                'enable_file_urls': True,
+                'download_archive': str(archive),
+                'outtmpl': {
+                    'default': str(out / '%(playlist_id)s/%(playlist_title)s/%(uploader)s - %(id)s.%(ext)s'),
+                },
+            })
+            keep_every_slide(ydl)
+
+            def entries():
+                yield preview
+
+            ydl.process_ie_result({
+                '_type': 'playlist',
+                'id': 'ada',
+                'title': 'saved videos',
+                'extractor': ie.IE_NAME,
+                'extractor_key': ie.ie_key(),
+                'entries': entries(),
+            }, download=True)
+            saved = out / 'ada'
+            written = [path.relative_to(saved).as_posix() for path in saved.rglob('*') if path.is_file()]
+            self.assertEqual(sorted(written), sorted([
+                f'saved images/Someone - {preview["entries"][1]["id"]}.webp',
+                f'saved videos/Someone - {preview["entries"][2]["id"]}.mp4',
+            ]))
+            recorded = set(archive.read_text(encoding='utf-8').splitlines())
+            self.assertEqual(recorded, {
+                f'instagramsaved {entry["id"]}' for entry in preview['entries']
+            })
 
     def test_safe_label_strips_path_separators(self):
         self.assertEqual(safe_label('a/b:c'), 'a-b-c')
