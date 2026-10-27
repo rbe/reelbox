@@ -122,9 +122,12 @@ if COOKIES="$file" "$REELBOX" saved '../etc/passwd' --dry-run >/tmp/reelbox-out 
   fail "path username should fail"
 fi
 
-echo "dry-run build nightly"
-"$REELBOX" build --nightly --dry-run >/tmp/reelbox-out
-grep -q 'YT_DLP_CHANNEL=nightly' /tmp/reelbox-out
+echo "reelbox build points at make"
+if "$REELBOX" build --nightly >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "build should be make build, not a reelbox command"
+fi
+grep -q 'make build' /tmp/reelbox-err
+grep -q 'CHANNEL=nightly' /tmp/reelbox-err
 
 echo "dry-run transcribe does not mount cookies or call instagram"
 DOWNLOADS="$TMP/downloads" COOKIES="$file" \
@@ -208,10 +211,15 @@ if grep -q 'cookies.txt' /tmp/reelbox-out; then
   fail "transcribe --force should not mount cookies"
 fi
 
-echo "make build and setup forward to reelbox build"
-( cd "$ROOT" && make -n build && make -n build ARGS=--nightly && make -n setup ) >/tmp/reelbox-out
-grep -q 'reelbox build' /tmp/reelbox-out
-grep -q 'YT_DLP_CHANNEL=nightly' /tmp/reelbox-out || grep -q -- '--nightly' /tmp/reelbox-out
+echo "make build runs podman build"
+( cd "$ROOT" && make -n build && make -n build CHANNEL=nightly && make -n setup ) >/tmp/reelbox-out
+grep -q 'podman build' /tmp/reelbox-out
+grep -q 'YT_DLP_CHANNEL=stable' /tmp/reelbox-out
+grep -q 'YT_DLP_CHANNEL=nightly' /tmp/reelbox-out
+grep -q 'Containerfile' /tmp/reelbox-out
+if grep -q 'reelbox build' /tmp/reelbox-out; then
+  fail "make build should not call ./reelbox build"
+fi
 if ( cd "$ROOT" && make -n transcribe ) >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "transcribe should stay on ./reelbox, not make"
 fi

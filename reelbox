@@ -46,7 +46,6 @@ usage() {
   cat <<EOF
 Usage: ./reelbox [--dry-run] <command> [arguments]
 
-  build [--nightly]     Build the Podman image ($IMAGE)
   doctor                Check Podman, cookies, ffmpeg, deno, and the saved plugin
   download [options] URL
                         Download any yt-dlp URL into $DOWNLOADS
@@ -303,28 +302,6 @@ saved_url() {
       printf 'https://www.instagram.com/%s/saved/\n' "$target"
       ;;
   esac
-}
-
-cmd_build() {
-  local channel=stable
-  if [[ "${1:-}" == "--nightly" ]]; then
-    channel=nightly
-    shift
-  fi
-  local cmd
-  cmd=(podman build -f "$ROOT/Containerfile" -t "$IMAGE" --build-arg "YT_DLP_CHANNEL=$channel")
-  if [[ $# -gt 0 ]]; then
-    cmd+=("$@")
-  fi
-  cmd+=("$ROOT")
-  if [[ "$DRY_RUN" == 1 ]]; then
-    echo "dry-run: not executing"
-    printf '%q ' "${cmd[@]}"
-    printf '\n'
-    return 0
-  fi
-  need_podman
-  "${cmd[@]}"
 }
 
 cmd_doctor() {
@@ -654,7 +631,12 @@ main() {
   shift
   case "$command" in
     -h|--help|help) usage ;;
-    build) cmd_build "$@" ;;
+    build)
+      echo "Build the image with make, from this directory:" >&2
+      echo "  make build" >&2
+      echo "  make build CHANNEL=nightly" >&2
+      exit 2
+      ;;
     doctor) cmd_doctor "$@" ;;
     download) cmd_download "$@" ;;
     saved) cmd_saved "$@" ;;

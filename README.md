@@ -153,11 +153,15 @@ WHISPER_MODEL=medium ./reelbox transcribe
 
 ## What the wrapper runs
 
+`make build` is:
+
+```bash
+podman build -f Containerfile -t reelbox:local --build-arg YT_DLP_CHANNEL=stable .
+```
+
 `./reelbox saved YOUR_USERNAME` is this Podman command:
 
 ```bash
-podman build -f Containerfile -t reelbox:local .
-
 podman run --rm --pull=never --userns=keep-id \
   -e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache \
   -w /downloads \
@@ -185,7 +189,7 @@ podman run --rm --pull=never --userns=keep-id \
 Stable yt-dlp (pinned at **2026.10.21** in the `Containerfile`) goes stale. The project tells regular users to prefer the nightly channel when a site changes. Rebuild against nightly:
 
 ```bash
-make build ARGS=--nightly
+make build CHANNEL=nightly
 ```
 
 Or pin another release:
@@ -222,7 +226,7 @@ Pass `--public` to create a public repository. The default is private. The scrip
 
 ```text
 make setup                           Podman machine on macOS, then build the image
-make build                           build the image (ARGS=--nightly)
+make build                           build the image (CHANNEL=nightly)
 make test                            unit tests, no model download
 
 ./reelbox doctor                     check Podman, cookies, ffmpeg, deno, plugin
