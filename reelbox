@@ -61,7 +61,7 @@ Setup on macOS:
   brew install podman
   podman machine init
   podman machine start
-  ./reelbox build
+  make build
   # export secrets/cookies.txt from an instagram.com browser tab, then:
   chmod 600 secrets/cookies.txt
   ./reelbox doctor

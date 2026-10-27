@@ -208,11 +208,16 @@ if grep -q 'cookies.txt' /tmp/reelbox-out; then
   fail "transcribe --force should not mount cookies"
 fi
 
-echo "make build and make transcribe forward to reelbox"
-( cd "$ROOT" && make -n build && make -n transcribe ARGS=--force && make -n transcribe ARGS="--model medium --force" ) >/tmp/reelbox-out
+echo "make build and setup forward to reelbox build"
+( cd "$ROOT" && make -n build && make -n build ARGS=--nightly && make -n setup ) >/tmp/reelbox-out
 grep -q 'reelbox build' /tmp/reelbox-out
-grep -q 'reelbox transcribe --force' /tmp/reelbox-out
-grep -q 'reelbox transcribe --model medium --force' /tmp/reelbox-out
+grep -q 'YT_DLP_CHANNEL=nightly' /tmp/reelbox-out || grep -q -- '--nightly' /tmp/reelbox-out
+if ( cd "$ROOT" && make -n transcribe ) >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "transcribe should stay on ./reelbox, not make"
+fi
+if ( cd "$ROOT" && make -n saved ) >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "saved should stay on ./reelbox, not make"
+fi
 
 echo "transcribe help mentions the transcript file"
 "$REELBOX" transcribe --help >/tmp/reelbox-out
