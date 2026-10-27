@@ -55,6 +55,7 @@ Usage: ./reelbox [--dry-run] <command> [arguments]
                         List your saved collections and the URL for each
   run [yt-dlp options]  Run yt-dlp in the container with no extra flags
   transcribe [path...]  Write a speech transcript next to a downloaded video
+  organize              Move old saved reels/posts into saved videos and saved images
 
 Setup on macOS:
   brew install podman
@@ -68,6 +69,8 @@ Setup on macOS:
 
 INCLUDE=reels|videos|all selects saved media. reels is the default.
 Videos go to "saved videos". INCLUDE=all also saves photos to "saved images".
+./reelbox saved moves an old "saved reels" folder into "saved videos", and
+splits "saved posts" into videos and images. Those files are not downloaded again.
 Cookies are read from $COOKIES and mounted read-only.
 
 ./reelbox transcribe writes what is said in a downloaded video to a .txt file
@@ -371,6 +374,131 @@ cmd_download() {
   fi
 }
 
+media_kind() {
+  local ext
+  ext=$(printf '%s' "${1##*.}" | tr '[:upper:]' '[:lower:]')
+  case "$ext" in
+    mp4|m4v|mov|mkv|webm|avi|mpeg|mpg) printf 'video\n' ;;
+    jpg|jpeg|png|webp|heic|gif) printf 'image\n' ;;
+    *) printf 'other\n' ;;
+  esac
+}
+
+file_stem() {
+  local name="$1"
+  case "$name" in
+    *.info.json) printf '%s\n' "${name%.info.json}" ;;
+    *) printf '%s\n' "${name%.*}" ;;
+  esac
+}
+
+matches_stem() {
+  local base="$1" stem="$2"
+  case "$base" in
+    "$stem"|"$stem".*) return 0 ;;
+  esac
+  return 1
+}
+
+listed_stem() {
+  local base="$1" stems="$2" stem
+  while IFS= read -r stem || [[ -n "$stem" ]]; do
+    [[ -n "$stem" ]] || continue
+    if matches_stem "$base" "$stem"; then
+      return 0
+    fi
+  done < "$stems"
+  return 1
+}
+
+relocate_file() {
+  local src="$1" dest_dir="$2" base dest
+  base=$(basename -- "$src")
+  dest="$dest_dir/$base"
+  if [[ -e "$dest" || -L "$dest" ]]; then
+    echo "keep $dest" >&2
+    return 0
+  fi
+  mkdir -p -- "$dest_dir"
+  mv -- "$src" "$dest"
+  echo "moved ${src#"$DOWNLOADS/"} -> ${dest#"$DOWNLOADS/"}"
+}
+
+move_dir_contents() {
+  local src="$1" dest="$2" item
+  [[ -d "$src" ]] || return 0
+  for item in "$src"/*; do
+    [[ -e "$item" || -L "$item" ]] || continue
+    relocate_file "$item" "$dest"
+  done
+  rmdir -- "$src" 2>/dev/null || true
+}
+
+split_saved_posts() {
+  local src="$1" videos="$2" images="$3"
+  local stems image_stems item base kind
+  [[ -d "$src" ]] || return 0
+  stems=$(mktemp)
+  image_stems=$(mktemp)
+  for item in "$src"/*; do
+    [[ -f "$item" ]] || continue
+    base=$(basename -- "$item")
+    kind=$(media_kind "$base")
+    if [[ "$kind" == video ]]; then
+      file_stem "$base" >> "$stems"
+    fi
+  done
+  if [[ -s "$stems" ]]; then
+    for item in "$src"/*; do
+      [[ -e "$item" || -L "$item" ]] || continue
+      base=$(basename -- "$item")
+      if listed_stem "$base" "$stems"; then
+        relocate_file "$item" "$videos"
+      fi
+    done
+  fi
+  for item in "$src"/*; do
+    [[ -f "$item" ]] || continue
+    base=$(basename -- "$item")
+    if [[ "$(media_kind "$base")" == image ]]; then
+      file_stem "$base" >> "$image_stems"
+    fi
+  done
+  if [[ -s "$image_stems" ]]; then
+    for item in "$src"/*; do
+      [[ -e "$item" || -L "$item" ]] || continue
+      base=$(basename -- "$item")
+      if listed_stem "$base" "$image_stems"; then
+        relocate_file "$item" "$images"
+      fi
+    done
+  fi
+  rm -f -- "$stems" "$image_stems"
+  rmdir -- "$src" 2>/dev/null || true
+}
+
+# Old saves used "saved reels" and "saved posts". New saves use
+# "saved videos" and "saved images". Move local files only; the download
+# archive still skips those ids, so they are not fetched again.
+organize_saved_downloads() {
+  local root="$DOWNLOADS/instagram" account name
+  [[ -d "$root" ]] || return 0
+  for account in "$root"/*; do
+    [[ -d "$account" ]] || continue
+    name=$(basename -- "$account")
+    case "$name" in
+      .*) continue ;;
+    esac
+    move_dir_contents "$account/saved reels" "$account/saved videos"
+    split_saved_posts "$account/saved posts" "$account/saved videos" "$account/saved images"
+  done
+}
+
+cmd_organize() {
+  mkdir -p "$DOWNLOADS"
+  organize_saved_downloads
+}
+
 cmd_saved() {
   require_include
   local target=""
@@ -384,10 +512,13 @@ cmd_saved() {
     echo "Or set INSTAGRAM_USERNAME in the environment or .env." >&2
     exit 2
   fi
-  local url
+  local url status=0
   url=$(saved_url "$target")
-  check_cookies || return $?
   mkdir -p "$DOWNLOADS"
+  if [[ "$DRY_RUN" != 1 ]]; then
+    organize_saved_downloads
+  fi
+  check_cookies || return $?
   MOUNT_COOKIES=1
   local cmd
   cmd=(--cookies /cookies/cookies.txt)
@@ -404,7 +535,11 @@ cmd_saved() {
     cmd+=("$@")
   fi
   cmd+=("$url")
-  run_yt "${cmd[@]}"
+  run_yt "${cmd[@]}" || status=$?
+  if [[ "$DRY_RUN" != 1 ]]; then
+    organize_saved_downloads
+  fi
+  return "$status"
 }
 
 cmd_collections() {
@@ -642,6 +777,7 @@ main() {
     doctor) cmd_doctor "$@" ;;
     download) cmd_download "$@" ;;
     saved) cmd_saved "$@" ;;
+    organize) cmd_organize "$@" ;;
     collections) cmd_collections "$@" ;;
     run) cmd_run "$@" ;;
     transcribe) cmd_transcribe "$@" ;;
