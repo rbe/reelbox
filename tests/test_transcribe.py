@@ -186,7 +186,7 @@ class ModelGuardTests(unittest.TestCase):
         os.environ['REELBOX_WHISPER_CACHE_DISPLAY'] = '/Users/ada/reelbox/.cache/whisper'
         buf = io.StringIO()
         try:
-            with contextlib.redirect_stdout(buf):
+            with contextlib.redirect_stderr(buf):
                 self.mod.download_weights('medium', self.root, snapshot_download=fake_snapshot)
         finally:
             if previous is None:
@@ -520,6 +520,139 @@ class CliTests(unittest.TestCase):
                 os.environ.pop('REELBOX_DOWNLOADS_DISPLAY', None)
             else:
                 os.environ['REELBOX_DOWNLOADS_DISPLAY'] = previous
+
+
+class MemoryAndWorkerTests(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_transcribe()
+        import tempfile
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(self.root))
+
+    def test_medium_is_skipped_when_it_would_be_killed(self):
+        chain, note = self.mod.fallback_chain('medium', 1500 * 1024 ** 2)
+        self.assertEqual(chain[0], 'base')
+        self.assertIn('base', chain)
+        self.assertIn('killed', note)
+        self.assertNotEqual(chain[0], 'medium')
+
+    def test_medium_stays_when_memory_is_enough(self):
+        chain, note = self.mod.fallback_chain('medium', 16 * 1024 ** 3)
+        self.assertEqual(chain[0], 'medium')
+        self.assertIsNone(note)
+        self.assertIn('tiny', chain)
+
+    def test_prepare_replaces_a_symlink_weight(self):
+        def fake_snapshot(*_args, **kwargs):
+            dest = Path(kwargs['local_dir'])
+            dest.mkdir(parents=True, exist_ok=True)
+            blob = dest / 'blob.bin'
+            blob.write_bytes(b'weights')
+            (dest / 'model.bin').symlink_to(blob.name)
+            (dest / 'tokenizer.json').write_text('{}', encoding='utf-8')
+
+        path = self.mod.prepare_model_dir(
+            'medium', self.root, True, snapshot_download=fake_snapshot,
+        )
+        self.assertFalse((path / 'model.bin').is_symlink())
+        self.assertEqual((path / 'model.bin').read_bytes(), b'weights')
+
+    def test_killed_model_load_still_transcribes_with_the_next_model(self):
+        media = self.root / 'clip.mp4'
+        media.write_bytes(b'video')
+
+        class Proc:
+            def __init__(self, lines, code_when_empty=None):
+                self._lines = list(lines)
+                self._code_when_empty = code_when_empty
+                self.returncode = None
+                self.stdin = io.StringIO()
+                self.stdout = self
+
+            def readline(self):
+                if self._lines:
+                    return self._lines.pop(0)
+                if self._code_when_empty is not None:
+                    self.returncode = self._code_when_empty
+                return ''
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self, timeout=None):
+                if self.returncode is None:
+                    self.returncode = 0
+                return self.returncode
+
+            def kill(self):
+                self.returncode = -9
+
+        started = []
+
+        def start(name):
+            started.append(name)
+            if name == 'medium':
+                return Proc([], 137)
+            return Proc(['READY\n', 'OK\n'])
+
+        out = io.StringIO()
+        err = io.StringIO()
+        status = self.mod.drive_transcription(
+            [media], ['medium', 'base'], start, out, err,
+        )
+        self.assertEqual(status, 0)
+        self.assertEqual(started, ['medium', 'base'])
+        self.assertIn(f'wrote {media.with_suffix(".txt")}', out.getvalue())
+        self.assertIn('using Whisper base', err.getvalue())
+
+    def test_a_crash_on_one_file_continues_with_the_next(self):
+        first = self.root / 'a.mp4'
+        second = self.root / 'b.mp4'
+        first.write_bytes(b'a')
+        second.write_bytes(b'b')
+        procs = [
+            ProcLines(['READY\n', 'OK\n'], 139),
+            ProcLines(['READY\n', 'OK\n'], None),
+        ]
+
+        def start(_name):
+            return procs.pop(0)
+
+        out = io.StringIO()
+        err = io.StringIO()
+        status = self.mod.drive_transcription(
+            [first, second], ['small'], start, out, err,
+        )
+        self.assertEqual(status, 0)
+        self.assertIn(str(first.with_suffix('.txt')), out.getvalue())
+        self.assertIn(str(second.with_suffix('.txt')), out.getvalue())
+
+
+class ProcLines:
+    def __init__(self, lines, code_when_empty):
+        self._lines = list(lines)
+        self._code_when_empty = code_when_empty
+        self.returncode = None
+        self.stdin = io.StringIO()
+        self.stdout = self
+
+    def readline(self):
+        if self._lines:
+            return self._lines.pop(0)
+        if self._code_when_empty is not None:
+            self.returncode = self._code_when_empty
+        return ''
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        if self.returncode is None:
+            self.returncode = 0
+        return self.returncode
+
+    def kill(self):
+        self.returncode = -9
 
 
 if __name__ == '__main__':
