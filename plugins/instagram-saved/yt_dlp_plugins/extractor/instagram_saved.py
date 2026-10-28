@@ -148,18 +148,21 @@ def keep_every_slide(downloader):
 
 def attach_images(info, media, *, images=True, split_folders=False, folder_title=None,
                   playlist_id=None, video_folder=_SAVED_VIDEOS, image_folder=_SAVED_IMAGES,
-                  extractor=None):
+                  list_name=None, extractor=None):
     """Fill empty formats on photo posts and photo slides.
 
     split_folders sets playlist_title on each file. The saved feed uses
-    saved videos and saved images. video_folder and image_folder override
-    those names. folder_title sets one playlist title, used for a collection.
+    saved videos and saved images. A collection uses videos and images, and
+    list_name is that collection's folder. video_folder and image_folder
+    override the saved-feed names. folder_title sets one playlist title.
     playlist_id keeps a carousel slide under that account instead of the
     carousel id. extractor is (IE_NAME, ie_key) for the nested playlist.
     """
     if not isinstance(info, dict):
         return info
     info = dict(info)
+    if list_name:
+        info['list_name'] = list_name
     ie_name, ie_key = extractor or (InstagramSavedIE.IE_NAME, InstagramSavedIE.ie_key())
     if info.get('_type') == 'playlist':
         sources = [item for item in (media.get('carousel_media') or []) if isinstance(item, dict)]
@@ -178,6 +181,7 @@ def attach_images(info, media, *, images=True, split_folders=False, folder_title
                 playlist_id=playlist_id,
                 video_folder=video_folder,
                 image_folder=image_folder,
+                list_name=list_name,
                 extractor=extractor,
             )
             for entry, source in pairs
@@ -230,8 +234,73 @@ def iter_media(page):
 
 
 def safe_label(text):
-    cleaned = re.sub(r'[\x00-\x1f<>:"/\\|?*]+', '-', str(text or '')).strip(' .-')
+    # % is an output-template marker. A collection folder must not contain one.
+    cleaned = re.sub(r'[\x00-\x1f<>:"/\\|?*%]+', '-', str(text or '')).strip(' .-')
     return (cleaned or 'saved')[:80]
+
+
+def _fold_label(text):
+    return safe_label(urllib.parse.unquote(str(text or ''))).casefold()
+
+
+def collection_names_match(query, name, collection_id):
+    """True when a typed name, slug, or collection id is this collection."""
+    wanted = urllib.parse.unquote(str(query or '')).strip()
+    if not wanted or not collection_id:
+        return False
+    if wanted.casefold() == str(name).casefold():
+        return True
+    if wanted.casefold() == str(collection_id).casefold():
+        return True
+    if _fold_label(wanted) == _fold_label(name):
+        return True
+    slug = safe_label(name).replace(' ', '-')
+    if wanted.casefold() == slug.casefold() or _fold_label(wanted) == _fold_label(slug):
+        return True
+    return False
+
+
+def match_collection(items, query):
+    """Return (name, collection_id) for one saved collection.
+
+    Raises LookupError when nothing matches, ValueError when several do.
+    """
+    matches = []
+    seen = set()
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        collection_id = str(item.get('collection_id') or '')
+        name = str(item.get('collection_name') or 'collection')
+        if not collection_id or collection_id in seen:
+            continue
+        if not collection_names_match(query, name, collection_id):
+            continue
+        seen.add(collection_id)
+        matches.append((name, collection_id))
+    if len(matches) == 1:
+        return matches[0]
+    if not matches:
+        raise LookupError(query)
+    raise ValueError(query)
+
+
+def collection_query_from_url(url):
+    """The collection= query, or None when the URL does not name one."""
+    parsed = urllib.parse.urlparse(url)
+    values = urllib.parse.parse_qs(parsed.query, keep_blank_values=False).get('collection') or []
+    names = []
+    for value in values:
+        if not isinstance(value, str):
+            continue
+        text = urllib.parse.unquote(value).strip()
+        if text:
+            names.append(text)
+    if not names:
+        return None
+    if len({name.casefold() for name in names}) > 1:
+        raise ValueError(names)
+    return names[0]
 
 
 def _image_ext(url):
@@ -396,7 +465,34 @@ class InstagramSavedIE(InstagramBaseIE):
                 'No named collections. All saved posts are still at '
                 f'https://www.instagram.com/{username}/saved/all-posts/')
 
-    def _saved_entries(self, username, collection_name, collection_id, mode, *, split_folders, folder_title):
+    def _resolve_collection(self, username, query):
+        items = []
+        for page in self._paginate(
+            f'{self._API_BASE_URL}/collections/list/',
+            username,
+            'saved collections',
+        ):
+            for item in page.get('items') or []:
+                if isinstance(item, dict):
+                    items.append(item)
+        try:
+            return match_collection(items, query)
+        except LookupError:
+            raise ExtractorError(
+                f'No saved collection named {query!r}. '
+                f'List them with: ./reelbox instagram-collections {username}',
+                expected=True,
+            ) from None
+        except ValueError:
+            raise ExtractorError(
+                f'More than one saved collection matches {query!r}. '
+                'Pass the collection URL from ./reelbox instagram-collections.',
+                expected=True,
+            ) from None
+
+    def _saved_entries(self, username, collection_name, collection_id, mode, *,
+                       split_folders, folder_title, video_folder=_SAVED_VIDEOS,
+                       image_folder=_SAVED_IMAGES, list_name=None):
         if collection_id:
             api_url = f'{self._API_BASE_URL}/feed/collection/{collection_id}/posts/'
             label = collection_name or collection_id
@@ -418,6 +514,9 @@ class InstagramSavedIE(InstagramBaseIE):
                     split_folders=split_folders,
                     folder_title=folder_title,
                     playlist_id=username,
+                    video_folder=video_folder,
+                    image_folder=image_folder,
+                    list_name=list_name,
                 )
                 if isinstance(info, dict) and info.get('_type') == 'playlist':
                     if not info.get('entries'):
@@ -457,17 +556,30 @@ class InstagramSavedIE(InstagramBaseIE):
             )
         collection_name = match.group('collection_name')
         collection_id = match.group('collection_id')
+        if not collection_id:
+            try:
+                query_name = collection_query_from_url(url)
+            except ValueError:
+                raise ExtractorError('Pass one collection name.', expected=True) from None
+            if query_name:
+                collection_name, collection_id = self._resolve_collection(username, query_name)
         mode = self._include_mode()
         if collection_id:
-            title = safe_label(urllib.parse.unquote(collection_name or collection_id))
-            split_folders = False
-            folder_title = title
+            # videos/ and images/ sit under the collection folder (list_name).
+            list_name = safe_label(urllib.parse.unquote(collection_name or collection_id))
+            title = 'videos'
+            split_folders = True
+            folder_title = None
+            video_folder = 'videos'
+            image_folder = 'images'
         else:
-            # Fallback folder when an entry has no title of its own.
-            # Photos override this with saved images.
+            # The whole saved feed. Photos override this with saved images.
+            list_name = None
             title = _SAVED_VIDEOS
             split_folders = True
             folder_title = None
+            video_folder = _SAVED_VIDEOS
+            image_folder = _SAVED_IMAGES
         return self.playlist_result(
             self._saved_entries(
                 username,
@@ -476,6 +588,9 @@ class InstagramSavedIE(InstagramBaseIE):
                 mode,
                 split_folders=split_folders,
                 folder_title=folder_title,
+                video_folder=video_folder,
+                image_folder=image_folder,
+                list_name=list_name,
             ),
             playlist_id=username,
             playlist_title=title,

@@ -76,11 +76,28 @@ The username must be the account that owns the cookies. The saved-feed API does 
 ./reelbox instagram-collections YOUR_USERNAME
 ```
 
-Each line is `name | id | url`. Download one collection by pasting that URL:
+Each line is `name | id | url`. Download one collection by name:
 
 ```bash
-./reelbox instagram-saved 'https://www.instagram.com/YOUR_USERNAME/saved/COLLECTION-NAME/COLLECTION-ID/'
+./reelbox instagram-saved YOUR_USERNAME 'Collection Name'
 ```
+
+A collection URL works in that same place, or as the only argument. Files land in:
+
+```text
+downloads/instagram/YOUR_USERNAME/Collection Name/videos/
+downloads/instagram/YOUR_USERNAME/Collection Name/images/
+```
+
+With no collection, the whole saved feed stays in `saved videos` and `saved images`.
+
+If a collection is already on disk with the files sitting directly in `downloads/instagram/<you>/<collection>/`, move them once:
+
+```bash
+scripts/move-instagram-lists-once.sh
+```
+
+That script is one-time. It is not a `reelbox` command. Run it, check the folders, then delete `scripts/move-instagram-lists-once.sh`. Pass another directory if your downloads are not `./downloads`. It leaves `saved videos`, `saved images`, and an account's `videos` and `images` where they are, and it does not change `downloads/instagram/.archive.txt`. YouTube has no old list layout, so those files are left alone.
 
 ### Videos and images
 
@@ -97,7 +114,7 @@ INCLUDE=videos ./reelbox instagram-saved YOUR_USERNAME
 INCLUDE=all ./reelbox instagram-saved YOUR_USERNAME
 ```
 
-`reels` and `videos` are merged to `.mp4`. `all` is not, because a photo should stay a photo. `INCLUDE=all` writes both folders in that same run. A saved collection still uses the collection name as its folder.
+`reels` and `videos` are merged to `.mp4`. `all` is not, because a photo should stay a photo. `INCLUDE=all` writes both folders in that same run. A saved collection puts videos in `<collection>/videos` and photos in `<collection>/images`.
 
 A carousel is one saved post you swipe through. Every slide is saved: each video in `saved videos`, each photo in `saved images`. `--playlist-end` limits how many posts are read, and each of those posts still saves every slide. A slide already listed in `downloads/instagram/.archive.txt` is not downloaded again.
 
@@ -121,19 +138,19 @@ Ids are appended to `downloads/instagram/.archive.txt`, the same archive `./reel
 
 ## Download YouTube
 
-YouTube's saved list that yt-dlp already knows is **Watch Later**. The URL is `https://www.youtube.com/playlist?list=WL`, which yt-dlp also accepts as `:ytwatchlater:`. That is the playlist a video joins when you save it to watch later. Liked videos are a different playlist, `https://www.youtube.com/playlist?list=LL` (`:ytfav:`).
+YouTube's saved list that yt-dlp already knows is **Watch Later**. The URL is `https://www.youtube.com/playlist?list=WL`, which yt-dlp also accepts as `:ytwatchlater:`. That is the playlist a video joins when you save it to watch later. Liked videos are a different playlist, `https://www.youtube.com/playlist?list=LL` (`:ytfav:`). With no playlist, `./reelbox youtube-saved` is still Watch Later.
 
 ```bash
-./reelbox youtube-saved --playlist-end 2
+./reelbox youtube-saved 'Road Trips' --playlist-end 2
 ```
 
-Files land in:
+A playlist may be a name, an id (`WL`, `LL`, `PLxxxx`), or a playlist URL. A name is matched against the logged-in account's playlists. If that name is not there, pass the id or URL. Files land in:
 
 ```text
-downloads/youtube/watch-later/videos/
+downloads/youtube/Road Trips/videos/
 ```
 
-The folder is `watch-later` because the command takes no channel name. The list belongs to whichever YouTube account owns the cookies.
+Watch Later stays in `downloads/youtube/watch-later/videos/`. Liked videos land in `downloads/youtube/liked/videos/`. The folder is the playlist. It belongs to whichever YouTube account owns the cookies. YouTube has no old list layout to move.
 
 One channel's videos:
 
@@ -143,7 +160,7 @@ One channel's videos:
 
 `nasa` and `@nasa` both request `https://www.youtube.com/@nasa/videos`. A channel URL works too: `https://www.youtube.com/@nasa`, `https://www.youtube.com/channel/UCxxxx`, `https://www.youtube.com/c/Name`, or `https://www.youtube.com/user/Name`. When the URL has no tab, the command uses `/videos`. A URL that already ends in `videos`, `shorts`, `streams`, or `live` keeps that tab. Files land in `downloads/youtube/nasa/videos/` (the handle, channel id, or path name, without a leading `@`).
 
-Watch Later and a channel video tab are videos. When the file YouTube returns is an image (`jpg`, `jpeg`, `png`, `webp`, or `gif`), that file is moved to `downloads/youtube/<account>/images/`.
+Watch Later, another playlist, and a channel video tab are videos. When the file YouTube returns is an image (`jpg`, `jpeg`, `png`, `webp`, or `gif`), that file is moved to `images/` next to that playlist or channel's `videos/`.
 
 Both commands append ids to `downloads/youtube/.archive.txt`. A video already listed there is not downloaded again, including when it shows up from the other YouTube command. The command waits 2 seconds between requests. Start with `--playlist-end 2`. YouTube may rate-limit or lock an account that downloads too quickly.
 
@@ -236,7 +253,7 @@ podman run --rm --pull=never --userns=keep-id \
   'https://www.instagram.com/YOUR_USERNAME/saved/'
 ```
 
-`playlist_title` is `saved videos` for a video and `saved images` for a photo. The command above is the default, so those clips land in `saved videos`.
+`playlist_title` is `saved videos` for a video and `saved images` for a photo. The command above is the default, so those clips land in `saved videos`. A collection uses `%(list_name)s/%(playlist_title)s` instead, so files land in `<collection>/videos` and `<collection>/images`. Both still append ids to `downloads/instagram/.archive.txt`.
 
 `--pull=never` keeps Podman from looking up `reelbox:local` on a registry. The left side of each `-v` is a Mac path. The right side is a path inside the Linux VM's container. Cookies and the config file are mounted read-only. On startup the image copies `/cookies/cookies.txt` to a writable file under `/tmp`, because yt-dlp saves the jar on exit and must not rewrite the original.
 
@@ -288,11 +305,12 @@ make build                           build the image (CHANNEL=nightly)
 make test                            unit tests, no model download
 
 ./reelbox doctor                     Local setup: check Podman, Instagram cookies, ffmpeg, deno, plugins
-./reelbox instagram-saved USERNAME [yt-dlp…]   Instagram saved posts
-./reelbox instagram-account USERNAME [yt-dlp…] Instagram account posts (Instagram only)
+./reelbox instagram-saved USERNAME [collection] [yt-dlp…]
+                                     Instagram saved [collection]
+./reelbox instagram-account USERNAME [yt-dlp…] Instagram account: one account, no list
 ./reelbox instagram-collections USERNAME       Instagram saved collections
-./reelbox youtube-saved [yt-dlp…]              YouTube Watch Later: your saved videos
-./reelbox youtube-account CHANNEL [yt-dlp…]    YouTube channel videos
+./reelbox youtube-saved [playlist] [yt-dlp…]   YouTube saved [playlist]
+./reelbox youtube-account CHANNEL [yt-dlp…]    YouTube account: one channel, no list
 ./reelbox download [yt-dlp…] URL     Any yt-dlp URL: a single video or other site, by URL
 ./reelbox run [yt-dlp…]              Any yt-dlp URL: yt-dlp with no extra flags
 ./reelbox transcribe [--model medium] [path…]
@@ -312,6 +330,8 @@ reelbox                        host-side Podman wrapper
 image/transcribe.py            speech-to-text, CPU only
 config/yt-dlp.conf             mounted over /etc/yt-dlp/config
 plugins/instagram-saved/       yt-dlp plugins for /saved/ and one account's posts
+scripts/move-instagram-lists-once.sh
+                               one-time collection move, then delete this file
 secrets/cookies.txt            your session, not in git
 downloads/                     output, not in git
 .cache/whisper/                Whisper weights, not in git
