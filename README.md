@@ -51,13 +51,13 @@ Do not put your Instagram password on the command line or in the image. yt-dlp c
 ## Download your saved videos
 
 ```bash
-./reelbox saved YOUR_USERNAME --playlist-end 2
+./reelbox instagram-saved YOUR_USERNAME --playlist-end 2
 ```
 
 That is the first run on purpose: two videos, then stop. When those two files look right:
 
 ```bash
-./reelbox saved YOUR_USERNAME
+./reelbox instagram-saved YOUR_USERNAME
 ```
 
 Files land in:
@@ -73,13 +73,13 @@ The username must be the account that owns the cookies. The saved-feed API does 
 ### Collections
 
 ```bash
-./reelbox collections YOUR_USERNAME
+./reelbox instagram-collections YOUR_USERNAME
 ```
 
 Each line is `name | id | url`. Download one collection by pasting that URL:
 
 ```bash
-./reelbox saved 'https://www.instagram.com/YOUR_USERNAME/saved/COLLECTION-NAME/COLLECTION-ID/'
+./reelbox instagram-saved 'https://www.instagram.com/YOUR_USERNAME/saved/COLLECTION-NAME/COLLECTION-ID/'
 ```
 
 ### Videos and images
@@ -93,8 +93,8 @@ Each line is `name | id | url`. Download one collection by pasting that URL:
 | `all` | Videos and photos, in one run | Videos in `saved videos`, photos in `saved images` |
 
 ```bash
-INCLUDE=videos ./reelbox saved YOUR_USERNAME
-INCLUDE=all ./reelbox saved YOUR_USERNAME
+INCLUDE=videos ./reelbox instagram-saved YOUR_USERNAME
+INCLUDE=all ./reelbox instagram-saved YOUR_USERNAME
 ```
 
 `reels` and `videos` are merged to `.mp4`. `all` is not, because a photo should stay a photo. `INCLUDE=all` writes both folders in that same run. A saved collection still uses the collection name as its folder.
@@ -103,10 +103,10 @@ A carousel is one saved post you swipe through. Every slide is saved: each video
 
 ## Download one account
 
-`./reelbox saved` is your saved feed. `./reelbox account` is one account's own posts. The name is the publisher. It does not have to be the account that owns the cookies. That login still has to be able to see the posts.
+`./reelbox instagram-saved` is your saved feed. `./reelbox instagram-account` is one account's own posts. The name is the publisher. It does not have to be the account that owns the cookies. That login still has to be able to see the posts.
 
 ```bash
-./reelbox account nasa --playlist-end 2
+./reelbox instagram-account nasa --playlist-end 2
 ```
 
 Clips (`INCLUDE=reels`, the default) land in:
@@ -117,7 +117,7 @@ downloads/instagram/nasa/videos/
 
 `INCLUDE=videos` also keeps other videos, including carousel videos, in that same `videos` folder. `INCLUDE=all` keeps photos as well, in `downloads/instagram/nasa/images/`. `all` does not remux to mp4, so a photo stays a photo. A carousel saves every slide of that post. `--playlist-end` limits how many posts are read, not how many slides each post has.
 
-Ids are appended to `downloads/instagram/.archive.txt`, the same archive `./reelbox saved` uses. A post already listed there is not downloaded again. After you pull this command, run `make build` before the next download.
+Ids are appended to `downloads/instagram/.archive.txt`, the same archive `./reelbox instagram-saved` uses. A post already listed there is not downloaded again. After you pull this command, run `make build` before the next download.
 
 ## Any other site
 
@@ -132,14 +132,14 @@ yt-dlp supports the sites listed in [supportedsites.md](https://github.com/yt-dl
 
 Output goes to `downloads/<site>/...`. Extra arguments are passed through to yt-dlp.
 
-A direct image URL works when the site serves the file. A meme that is a video is a normal media download. Instagram photo posts in your saved feed need `INCLUDE=all`, which stores them under `saved images`. `./reelbox account` with `INCLUDE=all` stores that account's photos under `images`. Stock yt-dlp still has no general "download this Instagram photo" path for a single `/p/` URL; the saved-feed and account plugins fill formats from the image CDN only for items they list themselves.
+A direct image URL works when the site serves the file. A meme that is a video is a normal media download. Instagram photo posts in your saved feed need `INCLUDE=all`, which stores them under `saved images`. `./reelbox instagram-account` with `INCLUDE=all` stores that account's photos under `images`. Stock yt-dlp still has no general "download this Instagram photo" path for a single `/p/` URL; the saved-feed and account plugins fill formats from the image CDN only for items they list themselves.
 
 ## Transcribe speech
 
 `./reelbox transcribe` reads the audio track of videos already in `downloads/` and writes a transcript beside each file. It uses [faster-whisper](https://github.com/SYSTRAN/faster-whisper) on CPU. It does not use a GPU, an API key, your cookies, or Instagram. Photos are skipped; this does not read text that is burned into the picture.
 
 ```bash
-./reelbox saved YOUR_USERNAME --playlist-end 2
+./reelbox instagram-saved YOUR_USERNAME --playlist-end 2
 ./reelbox transcribe
 ```
 
@@ -179,7 +179,7 @@ WHISPER_MODEL=medium ./reelbox transcribe
 podman build -f Containerfile -t reelbox:local --build-arg YT_DLP_CHANNEL=stable .
 ```
 
-`./reelbox saved YOUR_USERNAME` is this Podman command:
+`./reelbox instagram-saved YOUR_USERNAME` is this Podman command:
 
 ```bash
 podman run --rm --pull=never --userns=keep-id \
@@ -251,16 +251,16 @@ make setup                           Podman machine on macOS, then build the ima
 make build                           build the image (CHANNEL=nightly)
 make test                            unit tests, no model download
 
-./reelbox doctor                     check Podman, cookies, ffmpeg, deno, plugin
-./reelbox saved USERNAME [yt-dlp…]   download your saved videos and photos
-./reelbox account USERNAME [yt-dlp…] download that account's posts, reels, and photos
-./reelbox collections USERNAME       list saved collections
-./reelbox download [yt-dlp…] URL     any site yt-dlp supports
-./reelbox run [yt-dlp…]              yt-dlp with no extra flags
+./reelbox doctor                     Local setup: check Podman, Instagram cookies, ffmpeg, deno, plugins
+./reelbox instagram-saved USERNAME [yt-dlp…]   Instagram saved posts
+./reelbox instagram-account USERNAME [yt-dlp…] Instagram account posts (Instagram only)
+./reelbox instagram-collections USERNAME       Instagram saved collections
+./reelbox download [yt-dlp…] URL     Any yt-dlp URL: YouTube and other sites, by URL
+./reelbox run [yt-dlp…]              Any yt-dlp URL: yt-dlp with no extra flags
 ./reelbox transcribe [--model medium] [path…]
-                                     speech transcript beside each video
-./reelbox transcribe --force         transcribe again, replacing .txt files
-./reelbox check-cookies              check the cookie jar without printing secrets
+                                     Local files: speech transcript beside each video
+./reelbox transcribe --force         Local files: transcribe again, replacing .txt files
+./reelbox instagram-check-cookies              Instagram cookies: check the jar without printing secrets
 ```
 
 `INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, `IMAGE`, and `WHISPER_MODEL` can be set in the environment or in a `.env` file (see `.env.example`). The environment wins.
