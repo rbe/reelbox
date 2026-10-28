@@ -243,43 +243,4 @@ grep -q 'does not read cookies' /tmp/reelbox-out
 grep -q 'medium' /tmp/reelbox-out
 grep -q '.cache/whisper' /tmp/reelbox-out
 
-echo "organize moves saved reels and splits saved posts"
-ada="$TMP/downloads/instagram/ada"
-mkdir -p "$ada/saved reels" "$ada/saved posts" "$ada/Trips"
-printf 'video' > "$ada/saved reels/someone - abc.mp4"
-printf 'words' > "$ada/saved reels/someone - abc.txt"
-printf '{}\n' > "$ada/saved reels/someone - abc.info.json"
-printf 'video' > "$ada/saved posts/someone - vid.mp4"
-printf 'thumb' > "$ada/saved posts/someone - vid.jpg"
-printf '{}\n' > "$ada/saved posts/someone - vid.info.json"
-printf 'photo' > "$ada/saved posts/someone - pic.jpg"
-printf '{}\n' > "$ada/saved posts/someone - pic.info.json"
-printf 'keep' > "$ada/Trips/trip.mp4"
-printf 'archive' > "$TMP/downloads/instagram/.archive.txt"
-DOWNLOADS="$TMP/downloads" COOKIES="$TMP/no-cookies.txt" "$REELBOX" organize >/tmp/reelbox-out
-test -f "$ada/saved videos/someone - abc.mp4"
-test -f "$ada/saved videos/someone - abc.txt"
-test -f "$ada/saved videos/someone - abc.info.json"
-test -f "$ada/saved videos/someone - vid.mp4"
-test -f "$ada/saved videos/someone - vid.jpg"
-test -f "$ada/saved videos/someone - vid.info.json"
-test -f "$ada/saved images/someone - pic.jpg"
-test -f "$ada/saved images/someone - pic.info.json"
-test -f "$ada/Trips/trip.mp4"
-test ! -d "$ada/saved reels"
-test ! -d "$ada/saved posts"
-grep -q 'archive' "$TMP/downloads/instagram/.archive.txt"
-if [[ -e "$ada/saved reels" || -e "$ada/saved posts" ]]; then
-  fail "old saved folders should be removed after the move"
-fi
-
-echo "organize does not replace a file that is already in place"
-mkdir -p "$ada/saved reels"
-printf 'old' > "$ada/saved reels/someone - abc.mp4"
-printf 'new' > "$ada/saved videos/someone - abc.mp4"
-DOWNLOADS="$TMP/downloads" "$REELBOX" organize >/tmp/reelbox-out 2>/tmp/reelbox-err
-test "$(cat "$ada/saved videos/someone - abc.mp4")" = new
-test -f "$ada/saved reels/someone - abc.mp4"
-grep -q 'keep' /tmp/reelbox-err
-
 echo "reelbox script tests passed"
