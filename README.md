@@ -66,9 +66,9 @@ Files land in:
 downloads/instagram/YOUR_USERNAME/saved videos/
 ```
 
-The saved-feed plugin is part of the image. After you pull a new version, run `./reelbox build` before the next download.
+The saved-feed plugin is part of the image. After you pull a new version, run `make build` before the next download.
 
-A later run skips anything already recorded in `downloads/instagram/.archive.txt`. A video already listed there is not downloaded again, even when an older copy is still in `saved reels`. New videos go to `saved videos`. If one video fails, the command keeps going and exits non-zero. Run it again after fixing cookies or waiting out a rate limit; finished files are not downloaded twice.
+`./reelbox saved` first moves files you already have. A `saved reels` folder becomes `saved videos`. A `saved posts` folder is split: videos (and their transcripts and thumbnails) go to `saved videos`, photos go to `saved images`. `./reelbox organize` does only that move. The download archive at `downloads/instagram/.archive.txt` still lists those ids, so they are not downloaded again. If one new video fails, the command keeps going and exits non-zero. Run it again after fixing cookies or waiting out a rate limit; finished files are not downloaded twice.
 
 The username must be the account that owns the cookies. The saved-feed API does not take a username; it returns whichever account is logged in. If the URL names someone else, the plugin stops instead of saving your media under their name.
 
@@ -242,6 +242,7 @@ make test                            unit tests, no model download
                                      speech transcript beside each video
 ./reelbox transcribe --force         transcribe again, replacing .txt files
 ./reelbox check-cookies              check the cookie jar without printing secrets
+./reelbox organize                   move old saved reels/posts into the new folders
 ```
 
 `INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, `IMAGE`, and `WHISPER_MODEL` can be set in the environment or in a `.env` file (see `.env.example`). The environment wins.
