@@ -119,6 +119,42 @@ downloads/instagram/nasa/videos/
 
 Ids are appended to `downloads/instagram/.archive.txt`, the same archive `./reelbox instagram-saved` uses. A post already listed there is not downloaded again. After you pull this command, run `make build` before the next download.
 
+## Download YouTube
+
+YouTube's saved list that yt-dlp already knows is **Watch Later**. The URL is `https://www.youtube.com/playlist?list=WL`, which yt-dlp also accepts as `:ytwatchlater:`. That is the playlist a video joins when you save it to watch later. Liked videos are a different playlist, `https://www.youtube.com/playlist?list=LL` (`:ytfav:`).
+
+```bash
+./reelbox youtube-saved --playlist-end 2
+```
+
+Files land in:
+
+```text
+downloads/youtube/watch-later/videos/
+```
+
+The folder is `watch-later` because the command takes no channel name. The list belongs to whichever YouTube account owns the cookies.
+
+One channel's videos:
+
+```bash
+./reelbox youtube-account nasa --playlist-end 2
+```
+
+`nasa` and `@nasa` both request `https://www.youtube.com/@nasa/videos`. A channel URL works too: `https://www.youtube.com/@nasa`, `https://www.youtube.com/channel/UCxxxx`, `https://www.youtube.com/c/Name`, or `https://www.youtube.com/user/Name`. When the URL has no tab, the command uses `/videos`. A URL that already ends in `videos`, `shorts`, `streams`, or `live` keeps that tab. Files land in `downloads/youtube/nasa/videos/` (the handle, channel id, or path name, without a leading `@`).
+
+Watch Later and a channel video tab are videos. When the file YouTube returns is an image (`jpg`, `jpeg`, `png`, `webp`, or `gif`), that file is moved to `downloads/youtube/<account>/images/`.
+
+Both commands append ids to `downloads/youtube/.archive.txt`. A video already listed there is not downloaded again, including when it shows up from the other YouTube command. The command waits 2 seconds between requests. Start with `--playlist-end 2`. YouTube may rate-limit or lock an account that downloads too quickly.
+
+These commands need a YouTube login in `COOKIES`. Keep that file separate from the Instagram jar. `./reelbox` refuses a jar that mixes in other sites. Export **youtube.com** with the same cookies extension, from a logged-in tab, and `chmod 600` the file. yt-dlp treats the session as logged in when `LOGIN_INFO` and `SAPISID` (or `__Secure-1PAPISID` / `__Secure-3PAPISID`) are present on youtube.com. `google.com` cookies may sit beside those. The check prints the names and does not print the values. YouTube rotates cookies on an open tab; the [yt-dlp wiki](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies) describes exporting from a private window and then closing it. Point `COOKIES` at that file:
+
+```bash
+COOKIES=secrets/youtube-cookies.txt ./reelbox youtube-saved --playlist-end 2
+```
+
+A single video URL still uses `./reelbox download`. No image rebuild is required for these two commands; they call yt-dlp, which already has the extractors.
+
 ## Any other site
 
 yt-dlp supports the sites listed in [supportedsites.md](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md). The same image downloads them. Cookies are attached when `secrets/cookies.txt` exists and passes the checks.
@@ -130,7 +166,7 @@ yt-dlp supports the sites listed in [supportedsites.md](https://github.com/yt-dl
 ./reelbox download 'https://www.reddit.com/r/memes/comments/POST_ID/'
 ```
 
-Output goes to `downloads/<site>/...`. Extra arguments are passed through to yt-dlp.
+Output goes to `downloads/<site>/...`. Extra arguments are passed through to yt-dlp. Watch Later is `./reelbox youtube-saved`. A whole channel is `./reelbox youtube-account CHANNEL`. `./reelbox download` accepts either the Instagram jar or a YouTube jar.
 
 A direct image URL works when the site serves the file. A meme that is a video is a normal media download. Instagram photo posts in your saved feed need `INCLUDE=all`, which stores them under `saved images`. `./reelbox instagram-account` with `INCLUDE=all` stores that account's photos under `images`. Stock yt-dlp still has no general "download this Instagram photo" path for a single `/p/` URL; the saved-feed and account plugins fill formats from the image CDN only for items they list themselves.
 
@@ -255,7 +291,9 @@ make test                            unit tests, no model download
 ./reelbox instagram-saved USERNAME [yt-dlp…]   Instagram saved posts
 ./reelbox instagram-account USERNAME [yt-dlp…] Instagram account posts (Instagram only)
 ./reelbox instagram-collections USERNAME       Instagram saved collections
-./reelbox download [yt-dlp…] URL     Any yt-dlp URL: YouTube and other sites, by URL
+./reelbox youtube-saved [yt-dlp…]              YouTube Watch Later: your saved videos
+./reelbox youtube-account CHANNEL [yt-dlp…]    YouTube channel videos
+./reelbox download [yt-dlp…] URL     Any yt-dlp URL: a single video or other site, by URL
 ./reelbox run [yt-dlp…]              Any yt-dlp URL: yt-dlp with no extra flags
 ./reelbox transcribe [--model medium] [path…]
                                      Local files: speech transcript beside each video
