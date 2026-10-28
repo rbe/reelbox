@@ -1,11 +1,11 @@
 # Developer setup and image build. Everyday commands stay on ./reelbox:
-#   ./reelbox saved USERNAME
-#   ./reelbox account USERNAME
-#   ./reelbox collections USERNAME
+#   ./reelbox instagram-saved USERNAME
+#   ./reelbox instagram-account USERNAME
+#   ./reelbox instagram-collections USERNAME
 #   ./reelbox download URL
 #   ./reelbox run
 #   ./reelbox transcribe --force
-#   ./reelbox check-cookies
+#   ./reelbox instagram-check-cookies
 #
 #   make build
 #   make build CHANNEL=nightly

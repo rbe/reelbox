@@ -32,13 +32,13 @@ write_cookies() {
 }
 
 echo "missing cookies file"
-if COOKIES="$TMP/nope.txt" "$REELBOX" check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+if COOKIES="$TMP/nope.txt" "$REELBOX" instagram-check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "missing cookies should fail"
 fi
 
 echo "valid cookies"
 file=$(write_cookies 600)
-COOKIES="$file" "$REELBOX" check-cookies >/tmp/reelbox-out
+COOKIES="$file" "$REELBOX" instagram-check-cookies >/tmp/reelbox-out
 grep -q 'sessionid, csrftoken, ds_user_id present' /tmp/reelbox-out
 if grep -q 'super-secret-session' /tmp/reelbox-out /tmp/reelbox-err 2>/dev/null; then
   fail "cookie value leaked"
@@ -46,7 +46,7 @@ fi
 
 echo "world-readable cookies"
 file=$(write_cookies 644)
-if COOKIES="$file" "$REELBOX" check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+if COOKIES="$file" "$REELBOX" instagram-check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "mode 644 should fail"
 fi
 grep -q 'chmod 600' /tmp/reelbox-err
@@ -55,7 +55,7 @@ echo "missing sessionid"
 printf '%s\n' '# Netscape HTTP Cookie File' > "$TMP/incomplete.txt"
 printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tcsrftoken\tcsrf-value' >> "$TMP/incomplete.txt"
 chmod 600 "$TMP/incomplete.txt"
-if COOKIES="$TMP/incomplete.txt" "$REELBOX" check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+if COOKIES="$TMP/incomplete.txt" "$REELBOX" instagram-check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "incomplete cookies should fail"
 fi
 grep -q 'sessionid:MISSING' /tmp/reelbox-err
@@ -65,7 +65,7 @@ fi
 
 echo "too many domains"
 file=$(write_cookies 600 extra)
-if COOKIES="$file" "$REELBOX" check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+if COOKIES="$file" "$REELBOX" instagram-check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "multi-domain jar should fail"
 fi
 grep -q 'Export only instagram.com' /tmp/reelbox-err
@@ -73,7 +73,7 @@ grep -q 'Export only instagram.com' /tmp/reelbox-err
 echo "dry-run saved command"
 file=$(write_cookies 600)
 DOWNLOADS="$TMP/downloads" COOKIES="$file" INCLUDE=reels \
-  "$REELBOX" --dry-run saved ada --playlist-end 2 >/tmp/reelbox-out
+  "$REELBOX" --dry-run instagram-saved ada --playlist-end 2 >/tmp/reelbox-out
 grep -q 'dry-run: not executing' /tmp/reelbox-out
 grep -q 'instagramsaved:include=reels' /tmp/reelbox-out
 grep -q 'https://www.instagram.com/ada/saved/' /tmp/reelbox-out
@@ -92,7 +92,7 @@ fi
 
 echo "dry-run include=all skips mp4 remux"
 DOWNLOADS="$TMP/downloads" COOKIES="$file" INCLUDE=all \
-  "$REELBOX" saved ada --dry-run >/tmp/reelbox-out
+  "$REELBOX" instagram-saved ada --dry-run >/tmp/reelbox-out
 if grep -q -- '--merge-output-format' /tmp/reelbox-out; then
   fail "include=all should not force mp4"
 fi
@@ -104,12 +104,12 @@ fi
 
 echo "dry-run collection url is passed through"
 DOWNLOADS="$TMP/downloads" COOKIES="$file" \
-  "$REELBOX" saved 'https://www.instagram.com/ada/saved/My-Reels/1819/' --dry-run >/tmp/reelbox-out
+  "$REELBOX" instagram-saved 'https://www.instagram.com/ada/saved/My-Reels/1819/' --dry-run >/tmp/reelbox-out
 grep -q 'https://www.instagram.com/ada/saved/My-Reels/1819/' /tmp/reelbox-out
 
 echo "dry-run collections"
 DOWNLOADS="$TMP/downloads" COOKIES="$file" \
-  "$REELBOX" collections ada --dry-run >/tmp/reelbox-out
+  "$REELBOX" instagram-collections ada --dry-run >/tmp/reelbox-out
 grep -q '/ada/saved/collections/' /tmp/reelbox-out
 grep -q -- '--flat-playlist' /tmp/reelbox-out
 
@@ -122,12 +122,12 @@ fi
 grep -q 'https://example.com/video.mp4' /tmp/reelbox-out
 
 echo "rejects a bad include value"
-if INCLUDE=memes COOKIES="$file" "$REELBOX" saved ada --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+if INCLUDE=memes COOKIES="$file" "$REELBOX" instagram-saved ada --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "bad INCLUDE should fail"
 fi
 
 echo "rejects someone else's path-like username"
-if COOKIES="$file" "$REELBOX" saved '../etc/passwd' --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+if COOKIES="$file" "$REELBOX" instagram-saved '../etc/passwd' --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "path username should fail"
 fi
 
@@ -257,22 +257,27 @@ grep -q 'Instagram saved collections' /tmp/reelbox-out
 grep -q 'Any yt-dlp URL: yt-dlp with no extra flags' /tmp/reelbox-out
 grep -q 'Local files: speech transcript' /tmp/reelbox-out
 grep -q 'Instagram cookies:' /tmp/reelbox-out
+grep -q 'instagram-saved' /tmp/reelbox-out
+grep -q 'instagram-account' /tmp/reelbox-out
+grep -q 'instagram-collections' /tmp/reelbox-out
+grep -q 'instagram-check-cookies' /tmp/reelbox-out
+grep -q 'saved, account, collections, and check-cookies still work' /tmp/reelbox-out
 
 echo "download help keeps YouTube on a URL"
 if "$REELBOX" download >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "download without a URL should fail"
 fi
 grep -q 'Any yt-dlp URL: YouTube and other sites, by URL' /tmp/reelbox-err
-grep -q 'Instagram account posts use ./reelbox account' /tmp/reelbox-err
+grep -q 'Instagram account posts use ./reelbox instagram-account' /tmp/reelbox-err
 
 echo "saved help is Instagram saved posts"
-if "$REELBOX" saved >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+if "$REELBOX" instagram-saved >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "saved without a username should fail"
 fi
 grep -q 'Instagram saved posts' /tmp/reelbox-err
 
 echo "collections help is Instagram saved collections"
-if "$REELBOX" collections >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+if "$REELBOX" instagram-collections >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "collections without a username should fail"
 fi
 grep -q 'Instagram saved collections' /tmp/reelbox-err
@@ -285,7 +290,7 @@ grep -q -- '--help' /tmp/reelbox-out
 
 echo "dry-run account reels"
 DOWNLOADS="$TMP/downloads" COOKIES="$file" INCLUDE=reels \
-  "$REELBOX" --dry-run account nasa --playlist-end 2 >/tmp/reelbox-out
+  "$REELBOX" --dry-run instagram-account nasa --playlist-end 2 >/tmp/reelbox-out
 grep -q 'dry-run: not executing' /tmp/reelbox-out
 grep -q 'https://www.instagram.com/nasa/reels/' /tmp/reelbox-out
 grep -q 'instagramaccount:include=reels' /tmp/reelbox-out
@@ -311,7 +316,7 @@ fi
 
 echo "dry-run account videos keeps the posts tab"
 DOWNLOADS="$TMP/downloads" COOKIES="$file" INCLUDE=videos \
-  "$REELBOX" account nasa --dry-run >/tmp/reelbox-out
+  "$REELBOX" instagram-account nasa --dry-run >/tmp/reelbox-out
 grep -q 'https://www.instagram.com/nasa/posts/' /tmp/reelbox-out
 grep -q 'instagramaccount:include=videos' /tmp/reelbox-out
 grep -q -- '--match-filter' /tmp/reelbox-out
@@ -320,7 +325,7 @@ grep -q '/downloads/instagram/.archive.txt' /tmp/reelbox-out
 
 echo "dry-run account all keeps photos and skips the mp4 remux"
 DOWNLOADS="$TMP/downloads" COOKIES="$file" INCLUDE=all \
-  "$REELBOX" account nasa --dry-run >/tmp/reelbox-out
+  "$REELBOX" instagram-account nasa --dry-run >/tmp/reelbox-out
 grep -q 'https://www.instagram.com/nasa/posts/' /tmp/reelbox-out
 grep -q 'instagramaccount:include=all' /tmp/reelbox-out
 grep -q 'playlist_title' /tmp/reelbox-out
@@ -336,35 +341,55 @@ if grep -q 'saved videos' /tmp/reelbox-out || grep -q 'saved images' /tmp/reelbo
 fi
 
 echo "account requires a username"
-if COOKIES="$file" "$REELBOX" account --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+if COOKIES="$file" "$REELBOX" instagram-account --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "account without a name should fail"
 fi
-grep -q 'Usage: ./reelbox account' /tmp/reelbox-err
+grep -q 'Usage: ./reelbox instagram-account' /tmp/reelbox-err
 grep -q 'Instagram account posts' /tmp/reelbox-err
 grep -q 'Instagram only' /tmp/reelbox-err
 grep -q 'YouTube and other sites use ./reelbox download URL' /tmp/reelbox-err
 
 echo "account rejects a path-like username"
-if COOKIES="$file" "$REELBOX" account '../etc/passwd' --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+if COOKIES="$file" "$REELBOX" instagram-account '../etc/passwd' --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "path username should fail"
 fi
 grep -q 'Not an Instagram username' /tmp/reelbox-err
 
 echo "account rejects a reserved path"
-if COOKIES="$file" "$REELBOX" account reels --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+if COOKIES="$file" "$REELBOX" instagram-account reels --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "reels is not a username"
 fi
 
 echo "account rejects a bad include value"
-if INCLUDE=memes COOKIES="$file" "$REELBOX" account nasa --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+if INCLUDE=memes COOKIES="$file" "$REELBOX" instagram-account nasa --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "bad INCLUDE should fail"
 fi
 
 echo "account requires cookies"
 if DOWNLOADS="$TMP/downloads" COOKIES="$TMP/absent-cookies.txt" \
-  "$REELBOX" account nasa --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  "$REELBOX" instagram-account nasa --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "account without cookies should fail"
 fi
 grep -q 'Missing' /tmp/reelbox-err
+
+echo "old command names print the new name and still run"
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" --dry-run saved ada >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q './reelbox saved is now ./reelbox instagram-saved' /tmp/reelbox-err
+grep -q 'https://www.instagram.com/ada/saved/' /tmp/reelbox-out
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" --dry-run account nasa >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q './reelbox account is now ./reelbox instagram-account' /tmp/reelbox-err
+grep -q 'https://www.instagram.com/nasa/reels/' /tmp/reelbox-out
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" --dry-run collections ada >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q './reelbox collections is now ./reelbox instagram-collections' /tmp/reelbox-err
+grep -q '/ada/saved/collections/' /tmp/reelbox-out
+COOKIES="$file" "$REELBOX" check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q './reelbox check-cookies is now ./reelbox instagram-check-cookies' /tmp/reelbox-err
+grep -q 'sessionid, csrftoken, ds_user_id present' /tmp/reelbox-out
+if grep -q 'super-secret-session' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "old check-cookies name printed the session cookie"
+fi
 
 echo "reelbox script tests passed"

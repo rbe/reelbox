@@ -49,16 +49,19 @@ Usage: ./reelbox [--dry-run] <command> [arguments]
   doctor                Local setup: check Podman, Instagram cookies, ffmpeg, deno, and plugins
   download [options] URL
                         Any yt-dlp URL: YouTube and other sites, by URL
-  saved [username|URL] [yt-dlp options]
+  instagram-saved [username|URL] [yt-dlp options]
                         Instagram saved posts: your saved videos and photos
-  account <username> [yt-dlp options]
+  instagram-account <username> [yt-dlp options]
                         Instagram account posts: that account's posts, reels, and photos
                         Instagram only. YouTube and other sites use ./reelbox download URL
-  collections [username]
+  instagram-collections [username]
                         Instagram saved collections: list each name and URL
   run [yt-dlp options]  Any yt-dlp URL: yt-dlp with no extra flags
   transcribe [path...]  Local files: speech transcript beside a downloaded video
-  check-cookies         Instagram cookies: check the jar without printing secrets
+  instagram-check-cookies
+                        Instagram cookies: check the jar without printing secrets
+
+saved, account, collections, and check-cookies still work. Each prints its new name, then runs.
 
 Setup on macOS:
   brew install podman
@@ -68,13 +71,13 @@ Setup on macOS:
   # export secrets/cookies.txt from an instagram.com browser tab, then:
   chmod 600 secrets/cookies.txt
   ./reelbox doctor
-  ./reelbox saved YOUR_USERNAME --playlist-end 2
+  ./reelbox instagram-saved YOUR_USERNAME --playlist-end 2
 
 Downloads go to $DOWNLOADS.
 INCLUDE=reels|videos|all selects Instagram media. reels is the default.
-./reelbox saved is Instagram saved posts. Videos go to "saved videos".
+./reelbox instagram-saved is Instagram saved posts. Videos go to "saved videos".
 INCLUDE=all also saves photos to "saved images".
-./reelbox account is Instagram account posts only. Videos go to videos/ and photos to images/.
+./reelbox instagram-account is Instagram account posts only. Videos go to videos/ and photos to images/.
 YouTube and other sites stay on ./reelbox download URL. There is no YouTube account command.
 A carousel saves every slide of that post. --playlist-end limits posts, not slides.
 Cookies are read from $COOKIES and mounted read-only.
@@ -365,7 +368,7 @@ cmd_download() {
   if [[ $# -eq 0 ]]; then
     echo "Usage: ./reelbox download [yt-dlp options] URL" >&2
     echo "Any yt-dlp URL: YouTube and other sites, by URL." >&2
-    echo "Instagram account posts use ./reelbox account USERNAME." >&2
+    echo "Instagram account posts use ./reelbox instagram-account USERNAME." >&2
     exit 2
   fi
   mkdir -p "$DOWNLOADS"
@@ -393,7 +396,7 @@ cmd_saved() {
   fi
   target="${target:-${INSTAGRAM_USERNAME:-}}"
   if [[ -z "$target" ]]; then
-    echo "Usage: ./reelbox saved USERNAME_OR_SAVED_URL [yt-dlp options]" >&2
+    echo "Usage: ./reelbox instagram-saved USERNAME_OR_SAVED_URL [yt-dlp options]" >&2
     echo "Instagram saved posts for the account that owns the cookies." >&2
     echo "Or set INSTAGRAM_USERNAME in the environment or .env." >&2
     exit 2
@@ -452,7 +455,7 @@ cmd_account() {
     shift
   fi
   if [[ -z "$name" ]]; then
-    echo "Usage: ./reelbox account USERNAME [yt-dlp options]" >&2
+    echo "Usage: ./reelbox instagram-account USERNAME [yt-dlp options]" >&2
     echo "Instagram account posts for that username. Instagram only." >&2
     echo "YouTube and other sites use ./reelbox download URL." >&2
     exit 2
@@ -494,7 +497,7 @@ cmd_collections() {
   fi
   target="${target:-${INSTAGRAM_USERNAME:-}}"
   if [[ -z "$target" ]]; then
-    echo "Usage: ./reelbox collections USERNAME" >&2
+    echo "Usage: ./reelbox instagram-collections USERNAME" >&2
     echo "Instagram saved collections: list each name and URL." >&2
     exit 2
   fi
@@ -517,7 +520,7 @@ cmd_run() {
   fi
   if [[ $# -eq 0 ]]; then
     echo "Any yt-dlp URL: yt-dlp with no extra flags." >&2
-    echo "YouTube and other sites pass a URL. Instagram account posts use ./reelbox account." >&2
+    echo "YouTube and other sites pass a URL. Instagram account posts use ./reelbox instagram-account." >&2
     run_yt --help
     return
   fi
@@ -723,12 +726,28 @@ main() {
       ;;
     doctor) cmd_doctor "$@" ;;
     download) cmd_download "$@" ;;
-    saved) cmd_saved "$@" ;;
-    account) cmd_account "$@" ;;
-    collections) cmd_collections "$@" ;;
+    instagram-saved) cmd_saved "$@" ;;
+    saved)
+      echo "./reelbox saved is now ./reelbox instagram-saved" >&2
+      cmd_saved "$@"
+      ;;
+    instagram-account) cmd_account "$@" ;;
+    account)
+      echo "./reelbox account is now ./reelbox instagram-account" >&2
+      cmd_account "$@"
+      ;;
+    instagram-collections) cmd_collections "$@" ;;
+    collections)
+      echo "./reelbox collections is now ./reelbox instagram-collections" >&2
+      cmd_collections "$@"
+      ;;
     run) cmd_run "$@" ;;
     transcribe) cmd_transcribe "$@" ;;
-    check-cookies) check_cookies ;;
+    instagram-check-cookies) check_cookies ;;
+    check-cookies)
+      echo "./reelbox check-cookies is now ./reelbox instagram-check-cookies" >&2
+      check_cookies
+      ;;
     *)
       echo "Unknown command: $command" >&2
       usage >&2
