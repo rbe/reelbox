@@ -558,7 +558,9 @@ so a re-run is visible while the weights download.
 
 --model selects the Whisper checkpoint. The default is medium, the
 multilingual model, so one download covers English and German. Language is
-detected from the audio. WHISPER_MODEL sets the same default.
+detected from the audio. WHISPER_MODEL sets the same default. If medium
+does not fit in the Podman machine, a smaller checkpoint is used so the
+run is not killed before it can write transcripts.
 
 This command does not read cookies and does not contact Instagram. The first
 run downloads the weights into $WHISPER_CACHE. CPU only. No API key.

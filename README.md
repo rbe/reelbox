@@ -198,7 +198,7 @@ That lists every file before the model loads, then downloads the checkpoint into
 ./reelbox transcribe 'downloads/instagram/YOUR_USERNAME/saved videos/someone - ABC123.mp4'
 ```
 
-`--model` selects the checkpoint. The default is Whisper `medium`, the multilingual model, so one download covers English and German. The language is detected from the audio. The first run downloads those weights into `.cache/whisper`. Later runs reuse them.
+`--model` selects the checkpoint. The default is Whisper `medium`, the multilingual model, so one download covers English and German. The language is detected from the audio. The first run downloads those weights into `.cache/whisper`. Later runs reuse them. If the Podman machine does not have enough free memory for `medium` (about 4 GiB), the process used to be killed after printing the file list and before writing any transcript. It now uses the largest checkpoint that fits, and a crash on one video does not drop the rest. For `medium`, give the machine more memory with `podman machine set --memory 8192` and run `./reelbox transcribe --force`.
 
 ```bash
 ./reelbox transcribe --model medium
