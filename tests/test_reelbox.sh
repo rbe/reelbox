@@ -240,8 +240,48 @@ echo "transcribe help mentions the transcript file"
 "$REELBOX" transcribe --help >/tmp/reelbox-out
 grep -q '\.txt' /tmp/reelbox-out
 grep -q 'does not read cookies' /tmp/reelbox-out
+grep -q 'Local files:' /tmp/reelbox-out
 grep -q 'medium' /tmp/reelbox-out
 grep -q '.cache/whisper' /tmp/reelbox-out
+
+echo "help states the provider and the action"
+"$REELBOX" help >/tmp/reelbox-out
+grep -q 'Local setup:' /tmp/reelbox-out
+grep -q 'Any yt-dlp URL: YouTube and other sites, by URL' /tmp/reelbox-out
+grep -q 'Instagram saved posts' /tmp/reelbox-out
+grep -q 'Instagram account posts' /tmp/reelbox-out
+grep -q 'Instagram only' /tmp/reelbox-out
+grep -q 'YouTube and other sites use ./reelbox download URL' /tmp/reelbox-out
+grep -q 'There is no YouTube account command' /tmp/reelbox-out
+grep -q 'Instagram saved collections' /tmp/reelbox-out
+grep -q 'Any yt-dlp URL: yt-dlp with no extra flags' /tmp/reelbox-out
+grep -q 'Local files: speech transcript' /tmp/reelbox-out
+grep -q 'Instagram cookies:' /tmp/reelbox-out
+
+echo "download help keeps YouTube on a URL"
+if "$REELBOX" download >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "download without a URL should fail"
+fi
+grep -q 'Any yt-dlp URL: YouTube and other sites, by URL' /tmp/reelbox-err
+grep -q 'Instagram account posts use ./reelbox account' /tmp/reelbox-err
+
+echo "saved help is Instagram saved posts"
+if "$REELBOX" saved >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "saved without a username should fail"
+fi
+grep -q 'Instagram saved posts' /tmp/reelbox-err
+
+echo "collections help is Instagram saved collections"
+if "$REELBOX" collections >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "collections without a username should fail"
+fi
+grep -q 'Instagram saved collections' /tmp/reelbox-err
+
+echo "run help is any yt-dlp URL"
+"$REELBOX" --dry-run run >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'Any yt-dlp URL: yt-dlp with no extra flags' /tmp/reelbox-err
+grep -q 'YouTube and other sites pass a URL' /tmp/reelbox-err
+grep -q -- '--help' /tmp/reelbox-out
 
 echo "dry-run account reels"
 DOWNLOADS="$TMP/downloads" COOKIES="$file" INCLUDE=reels \
@@ -300,6 +340,9 @@ if COOKIES="$file" "$REELBOX" account --dry-run >/tmp/reelbox-out 2>/tmp/reelbox
   fail "account without a name should fail"
 fi
 grep -q 'Usage: ./reelbox account' /tmp/reelbox-err
+grep -q 'Instagram account posts' /tmp/reelbox-err
+grep -q 'Instagram only' /tmp/reelbox-err
+grep -q 'YouTube and other sites use ./reelbox download URL' /tmp/reelbox-err
 
 echo "account rejects a path-like username"
 if COOKIES="$file" "$REELBOX" account '../etc/passwd' --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then

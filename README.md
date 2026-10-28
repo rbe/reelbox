@@ -251,16 +251,16 @@ make setup                           Podman machine on macOS, then build the ima
 make build                           build the image (CHANNEL=nightly)
 make test                            unit tests, no model download
 
-./reelbox doctor                     check Podman, cookies, ffmpeg, deno, plugin
-./reelbox saved USERNAME [yt-dlp…]   download your saved videos and photos
-./reelbox account USERNAME [yt-dlp…] download that account's posts, reels, and photos
-./reelbox collections USERNAME       list saved collections
-./reelbox download [yt-dlp…] URL     any site yt-dlp supports
-./reelbox run [yt-dlp…]              yt-dlp with no extra flags
+./reelbox doctor                     Local setup: check Podman, Instagram cookies, ffmpeg, deno, plugins
+./reelbox saved USERNAME [yt-dlp…]   Instagram saved posts
+./reelbox account USERNAME [yt-dlp…] Instagram account posts (Instagram only)
+./reelbox collections USERNAME       Instagram saved collections
+./reelbox download [yt-dlp…] URL     Any yt-dlp URL: YouTube and other sites, by URL
+./reelbox run [yt-dlp…]              Any yt-dlp URL: yt-dlp with no extra flags
 ./reelbox transcribe [--model medium] [path…]
-                                     speech transcript beside each video
-./reelbox transcribe --force         transcribe again, replacing .txt files
-./reelbox check-cookies              check the cookie jar without printing secrets
+                                     Local files: speech transcript beside each video
+./reelbox transcribe --force         Local files: transcribe again, replacing .txt files
+./reelbox check-cookies              Instagram cookies: check the jar without printing secrets
 ```
 
 `INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, `IMAGE`, and `WHISPER_MODEL` can be set in the environment or in a `.env` file (see `.env.example`). The environment wins.
