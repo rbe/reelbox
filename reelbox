@@ -69,6 +69,7 @@ Setup on macOS:
 
 INCLUDE=reels|videos|all selects saved media. reels is the default.
 Videos go to "saved videos". INCLUDE=all also saves photos to "saved images".
+A carousel saves every slide of that post. --playlist-end limits posts, not slides.
 ./reelbox saved moves an old "saved reels" folder into "saved videos", and
 splits "saved posts" into videos and images. Those files are not downloaded again.
 Cookies are read from $COOKIES and mounted read-only.

@@ -16,7 +16,7 @@ import itertools
 import re
 import urllib.parse
 
-from yt_dlp.extractor.instagram import InstagramBaseIE
+from yt_dlp.extractor.instagram import InstagramBaseIE, _pk_to_id
 from yt_dlp.utils import (
     ExtractorError,
     filter_dict,
@@ -95,6 +95,57 @@ def image_formats(media):
     return formats
 
 
+def _direct_video_formats(media):
+    """A slide sometimes has video_url and no video_versions list."""
+    if not isinstance(media, dict):
+        return []
+    url = media.get('video_url')
+    if not isinstance(url, str) or not url.startswith(('http://', 'https://')):
+        return []
+    return [{
+        'url': url,
+        'ext': 'mp4',
+        'format_id': 'video-url',
+        'http_headers': {'Referer': 'https://www.instagram.com/'},
+    }]
+
+
+def _entry_id(media, info):
+    """Stable per-slide id. Stock extraction leaves id empty when pk is absent."""
+    if isinstance(info, dict) and info.get('id'):
+        return info['id']
+    if not isinstance(media, dict):
+        return None
+    for key in ('pk', 'id', 'code'):
+        raw = media.get(key)
+        if raw is None or raw == '':
+            continue
+        text = str(raw).split('_', 1)[0]
+        if text.isdigit():
+            try:
+                return _pk_to_id(text)
+            except (TypeError, ValueError):
+                continue
+        if key == 'code':
+            return str(raw)
+    return None
+
+
+def keep_every_slide(downloader):
+    """--playlist-end limits saved posts. It must not limit slides of one post.
+
+    The outer playlist has already copied its end index. Clearing it here
+    runs before that post's nested playlist is processed, and it must stay
+    cleared: the feed generator is exhausted before those slides are read.
+    """
+    params = getattr(downloader, 'params', None)
+    if not isinstance(params, dict):
+        return
+    params['playlistend'] = None
+    params['playliststart'] = 1
+    params['playlist_items'] = None
+
+
 def attach_images(info, media, *, images=True, split_folders=False, folder_title=None, playlist_id=None):
     """Fill empty formats on photo posts and photo slides.
 
@@ -138,10 +189,17 @@ def attach_images(info, media, *, images=True, split_folders=False, folder_title
         return info
     had_formats = bool(info.get('formats'))
     is_video = _is_video(media) or had_formats
+    if is_video and not had_formats:
+        formats = _direct_video_formats(media)
+        if formats:
+            info['formats'] = formats
     if images and not is_video:
         formats = image_formats(media)
         if formats:
             info['formats'] = formats
+    slide_id = _entry_id(media, info)
+    if slide_id:
+        info['id'] = slide_id
     if split_folders:
         info['playlist_title'] = _SAVED_VIDEOS if is_video else _SAVED_IMAGES
     elif folder_title:
@@ -346,7 +404,7 @@ class InstagramSavedIE(InstagramBaseIE):
                 if not media_matches(media, mode):
                     continue
                 matched += 1
-                yield attach_images(
+                info = attach_images(
                     self._extract_product(media, get_comments=False),
                     media,
                     images=(mode == 'all'),
@@ -354,6 +412,11 @@ class InstagramSavedIE(InstagramBaseIE):
                     folder_title=folder_title,
                     playlist_id=username,
                 )
+                if isinstance(info, dict) and info.get('_type') == 'playlist':
+                    if not info.get('entries'):
+                        continue
+                    keep_every_slide(self._downloader)
+                yield info
             self.to_screen(f'{label}: {matched} matched of {scanned} saved posts so far ({mode})')
         if scanned and not matched:
             raise ExtractorError(
