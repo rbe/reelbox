@@ -243,4 +243,85 @@ grep -q 'does not read cookies' /tmp/reelbox-out
 grep -q 'medium' /tmp/reelbox-out
 grep -q '.cache/whisper' /tmp/reelbox-out
 
+echo "dry-run account reels"
+DOWNLOADS="$TMP/downloads" COOKIES="$file" INCLUDE=reels \
+  "$REELBOX" --dry-run account nasa --playlist-end 2 >/tmp/reelbox-out
+grep -q 'dry-run: not executing' /tmp/reelbox-out
+grep -q 'https://www.instagram.com/nasa/reels/' /tmp/reelbox-out
+grep -q 'instagramaccount:include=reels' /tmp/reelbox-out
+grep -q -- '--download-archive' /tmp/reelbox-out
+grep -q '/downloads/instagram/.archive.txt' /tmp/reelbox-out
+grep -q 'playlist_title' /tmp/reelbox-out
+grep -q 'videos' /tmp/reelbox-out
+grep -q -- '--playlist-end' /tmp/reelbox-out
+grep -q -- '--match-filter' /tmp/reelbox-out
+grep -q -- '--merge-output-format' /tmp/reelbox-out
+if grep -q 'instagramsaved:' /tmp/reelbox-out; then
+  fail "account should not use the saved-feed extractor"
+fi
+if grep -q 'saved videos' /tmp/reelbox-out || grep -q 'saved images' /tmp/reelbox-out; then
+  fail "account download should not use saved videos or saved images"
+fi
+if grep -q 'saved reels' /tmp/reelbox-out || grep -q 'saved posts' /tmp/reelbox-out; then
+  fail "account download should not revive saved reels or saved posts"
+fi
+if grep -q 'super-secret-session' /tmp/reelbox-out; then
+  fail "account dry-run printed the session cookie"
+fi
+
+echo "dry-run account videos keeps the posts tab"
+DOWNLOADS="$TMP/downloads" COOKIES="$file" INCLUDE=videos \
+  "$REELBOX" account nasa --dry-run >/tmp/reelbox-out
+grep -q 'https://www.instagram.com/nasa/posts/' /tmp/reelbox-out
+grep -q 'instagramaccount:include=videos' /tmp/reelbox-out
+grep -q -- '--match-filter' /tmp/reelbox-out
+grep -q -- '--merge-output-format' /tmp/reelbox-out
+grep -q '/downloads/instagram/.archive.txt' /tmp/reelbox-out
+
+echo "dry-run account all keeps photos and skips the mp4 remux"
+DOWNLOADS="$TMP/downloads" COOKIES="$file" INCLUDE=all \
+  "$REELBOX" account nasa --dry-run >/tmp/reelbox-out
+grep -q 'https://www.instagram.com/nasa/posts/' /tmp/reelbox-out
+grep -q 'instagramaccount:include=all' /tmp/reelbox-out
+grep -q 'playlist_title' /tmp/reelbox-out
+grep -q 'videos' /tmp/reelbox-out
+if grep -q -- '--merge-output-format' /tmp/reelbox-out; then
+  fail "include=all should not force mp4"
+fi
+if grep -q -- '--match-filter' /tmp/reelbox-out; then
+  fail "include=all should keep photos"
+fi
+if grep -q 'saved videos' /tmp/reelbox-out || grep -q 'saved images' /tmp/reelbox-out; then
+  fail "include=all should not use saved folders"
+fi
+
+echo "account requires a username"
+if COOKIES="$file" "$REELBOX" account --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "account without a name should fail"
+fi
+grep -q 'Usage: ./reelbox account' /tmp/reelbox-err
+
+echo "account rejects a path-like username"
+if COOKIES="$file" "$REELBOX" account '../etc/passwd' --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "path username should fail"
+fi
+grep -q 'Not an Instagram username' /tmp/reelbox-err
+
+echo "account rejects a reserved path"
+if COOKIES="$file" "$REELBOX" account reels --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "reels is not a username"
+fi
+
+echo "account rejects a bad include value"
+if INCLUDE=memes COOKIES="$file" "$REELBOX" account nasa --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "bad INCLUDE should fail"
+fi
+
+echo "account requires cookies"
+if DOWNLOADS="$TMP/downloads" COOKIES="$TMP/absent-cookies.txt" \
+  "$REELBOX" account nasa --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "account without cookies should fail"
+fi
+grep -q 'Missing' /tmp/reelbox-err
+
 echo "reelbox script tests passed"

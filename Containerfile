@@ -47,7 +47,7 @@ RUN chmod 755 /usr/local/bin/reelbox-entrypoint /usr/local/bin/reelbox-transcrib
     && command -v ffmpeg \
     && command -v ffprobe \
     && deno --version \
-    && python -c 'from yt_dlp import YoutubeDL; ydl = YoutubeDL({"quiet": True, "no_warnings": True}); assert any(ie.IE_NAME == "instagram:saved" for ie in ydl._ies.values()); print("instagram:saved")' \
+    && python -c 'from yt_dlp import YoutubeDL; ydl = YoutubeDL({"quiet": True, "no_warnings": True}); names = {ie.IE_NAME for ie in ydl._ies.values()}; missing = [name for name in ("instagram:saved", "instagram:account") if name not in names]; assert not missing, missing; print("instagram:saved"); print("instagram:account")' \
     && python -c 'import inspect, faster_whisper, huggingface_hub; assert hasattr(faster_whisper, "WhisperModel"); needed={"local_files_only", "cache_dir", "allow_patterns"}; missing=needed.difference(inspect.signature(huggingface_hub.snapshot_download).parameters); assert not missing, missing; print("faster-whisper")'
 
 WORKDIR /downloads
