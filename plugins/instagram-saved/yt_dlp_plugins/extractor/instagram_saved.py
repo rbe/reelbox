@@ -146,17 +146,21 @@ def keep_every_slide(downloader):
     params['playlist_items'] = None
 
 
-def attach_images(info, media, *, images=True, split_folders=False, folder_title=None, playlist_id=None):
+def attach_images(info, media, *, images=True, split_folders=False, folder_title=None,
+                  playlist_id=None, video_folder=_SAVED_VIDEOS, image_folder=_SAVED_IMAGES,
+                  extractor=None):
     """Fill empty formats on photo posts and photo slides.
 
-    split_folders sets playlist_title to saved videos or saved images on
-    each file. folder_title sets one playlist title, used for a collection.
-    playlist_id is the logged-in username so a carousel slide stays under
-    that account instead of the carousel id.
+    split_folders sets playlist_title on each file. The saved feed uses
+    saved videos and saved images. video_folder and image_folder override
+    those names. folder_title sets one playlist title, used for a collection.
+    playlist_id keeps a carousel slide under that account instead of the
+    carousel id. extractor is (IE_NAME, ie_key) for the nested playlist.
     """
     if not isinstance(info, dict):
         return info
     info = dict(info)
+    ie_name, ie_key = extractor or (InstagramSavedIE.IE_NAME, InstagramSavedIE.ie_key())
     if info.get('_type') == 'playlist':
         sources = [item for item in (media.get('carousel_media') or []) if isinstance(item, dict)]
         entries = list(info.get('entries') or [])
@@ -172,6 +176,9 @@ def attach_images(info, media, *, images=True, split_folders=False, folder_title
                 split_folders=split_folders,
                 folder_title=folder_title,
                 playlist_id=playlist_id,
+                video_folder=video_folder,
+                image_folder=image_folder,
+                extractor=extractor,
             )
             for entry, source in pairs
         ]
@@ -184,8 +191,8 @@ def attach_images(info, media, *, images=True, split_folders=False, folder_title
             ]
         # A nested carousel is its own playlist. yt-dlp reads extractor off
         # that object; without it the slide is skipped.
-        info.setdefault('extractor', InstagramSavedIE.IE_NAME)
-        info.setdefault('extractor_key', InstagramSavedIE.ie_key())
+        info.setdefault('extractor', ie_name)
+        info.setdefault('extractor_key', ie_key)
         return info
     had_formats = bool(info.get('formats'))
     is_video = _is_video(media) or had_formats
@@ -201,7 +208,7 @@ def attach_images(info, media, *, images=True, split_folders=False, folder_title
     if slide_id:
         info['id'] = slide_id
     if split_folders:
-        info['playlist_title'] = _SAVED_VIDEOS if is_video else _SAVED_IMAGES
+        info['playlist_title'] = video_folder if is_video else image_folder
     elif folder_title:
         info['playlist_title'] = folder_title
     if playlist_id:

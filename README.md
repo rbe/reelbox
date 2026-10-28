@@ -101,6 +101,24 @@ INCLUDE=all ./reelbox saved YOUR_USERNAME
 
 A carousel is one saved post you swipe through. Every slide is saved: each video in `saved videos`, each photo in `saved images`. `--playlist-end` limits how many posts are read, and each of those posts still saves every slide. A slide already listed in `downloads/instagram/.archive.txt` is not downloaded again.
 
+## Download one account
+
+`./reelbox saved` is your saved feed. `./reelbox account` is one account's own posts. The name is the publisher. It does not have to be the account that owns the cookies. That login still has to be able to see the posts.
+
+```bash
+./reelbox account nasa --playlist-end 2
+```
+
+Clips (`INCLUDE=reels`, the default) land in:
+
+```text
+downloads/instagram/nasa/videos/
+```
+
+`INCLUDE=videos` also keeps other videos, including carousel videos, in that same `videos` folder. `INCLUDE=all` keeps photos as well, in `downloads/instagram/nasa/images/`. `all` does not remux to mp4, so a photo stays a photo. A carousel saves every slide of that post. `--playlist-end` limits how many posts are read, not how many slides each post has.
+
+Ids are appended to `downloads/instagram/.archive.txt`, the same archive `./reelbox saved` uses. A post already listed there is not downloaded again. After you pull this command, run `make build` before the next download.
+
 ## Any other site
 
 yt-dlp supports the sites listed in [supportedsites.md](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md). The same image downloads them. Cookies are attached when `secrets/cookies.txt` exists and passes the checks.
@@ -114,7 +132,7 @@ yt-dlp supports the sites listed in [supportedsites.md](https://github.com/yt-dl
 
 Output goes to `downloads/<site>/...`. Extra arguments are passed through to yt-dlp.
 
-A direct image URL works when the site serves the file. A meme that is a video is a normal media download. Instagram photo posts in your saved feed need `INCLUDE=all`, which stores them under `saved images`. Stock yt-dlp still has no general "download this Instagram photo" path for a single `/p/` URL; the saved-feed plugin fills formats from the image CDN only for items it lists itself.
+A direct image URL works when the site serves the file. A meme that is a video is a normal media download. Instagram photo posts in your saved feed need `INCLUDE=all`, which stores them under `saved images`. `./reelbox account` with `INCLUDE=all` stores that account's photos under `images`. Stock yt-dlp still has no general "download this Instagram photo" path for a single `/p/` URL; the saved-feed and account plugins fill formats from the image CDN only for items they list themselves.
 
 ## Transcribe speech
 
@@ -235,6 +253,7 @@ make test                            unit tests, no model download
 
 ./reelbox doctor                     check Podman, cookies, ffmpeg, deno, plugin
 ./reelbox saved USERNAME [yt-dlp…]   download your saved videos and photos
+./reelbox account USERNAME [yt-dlp…] download that account's posts, reels, and photos
 ./reelbox collections USERNAME       list saved collections
 ./reelbox download [yt-dlp…] URL     any site yt-dlp supports
 ./reelbox run [yt-dlp…]              yt-dlp with no extra flags
@@ -254,7 +273,7 @@ Makefile                       developer setup and image build
 reelbox                        host-side Podman wrapper
 image/transcribe.py            speech-to-text, CPU only
 config/yt-dlp.conf             mounted over /etc/yt-dlp/config
-plugins/instagram-saved/       yt-dlp extractor plugin for /saved/
+plugins/instagram-saved/       yt-dlp plugins for /saved/ and one account's posts
 secrets/cookies.txt            your session, not in git
 downloads/                     output, not in git
 .cache/whisper/                Whisper weights, not in git

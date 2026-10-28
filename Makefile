@@ -1,5 +1,6 @@
 # Developer setup and image build. Everyday commands stay on ./reelbox:
 #   ./reelbox saved USERNAME
+#   ./reelbox account USERNAME
 #   ./reelbox collections USERNAME
 #   ./reelbox download URL
 #   ./reelbox run
