@@ -1,8 +1,8 @@
 # Developer setup and image build. Everyday commands stay on ./reelbox:
-#   ./reelbox instagram-saved USERNAME
+#   ./reelbox instagram-saved USERNAME [collection]
 #   ./reelbox instagram-account USERNAME
 #   ./reelbox instagram-collections USERNAME
-#   ./reelbox youtube-saved
+#   ./reelbox youtube-saved [playlist]
 #   ./reelbox youtube-account CHANNEL
 #   ./reelbox download URL
 #   ./reelbox run
@@ -55,3 +55,4 @@ setup:
 test:
 	python3 -m unittest discover -s tests
 	bash tests/test_reelbox.sh
+	bash tests/test_move_instagram_lists.sh

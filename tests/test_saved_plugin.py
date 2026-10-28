@@ -8,8 +8,11 @@ sys.path.insert(0, str(ROOT / 'plugins' / 'instagram-saved'))
 from yt_dlp_plugins.extractor.instagram_saved import (  # noqa: E402
     InstagramSavedIE,
     attach_images,
+    collection_names_match,
+    collection_query_from_url,
     image_formats,
     iter_media,
+    match_collection,
     media_matches,
     safe_label,
 )
@@ -65,7 +68,7 @@ def _carousel_entry():
     )
 
 
-def _download_paths(entries, playlist_title='saved videos'):
+def _download_paths(entries, playlist_title='saved videos', outtmpl=None):
     from yt_dlp import YoutubeDL
     from yt_dlp.utils import make_archive_id
 
@@ -77,11 +80,13 @@ def _download_paths(entries, playlist_title='saved videos'):
         'extractor_key': 'InstagramSaved',
         'entries': entries,
     }
+    if outtmpl is None:
+        outtmpl = '/downloads/instagram/%(playlist_id)s/%(playlist_title,saved)s/%(uploader|unknown)s - %(id)s.%(ext)s'
     ydl = YoutubeDL({
         'quiet': True,
         'no_warnings': True,
         'outtmpl': {
-            'default': '/downloads/instagram/%(playlist_id)s/%(playlist_title,saved)s/%(uploader|unknown)s - %(id)s.%(ext)s',
+            'default': outtmpl,
         },
     })
     result = ydl.process_ie_result(playlist, download=False)
@@ -161,6 +166,8 @@ class UrlTests(unittest.TestCase):
             'https://www.instagram.com/ada/saved/My-Reels/18193180909365478/',
             'https://www.instagram.com/ada/saved/My-Reels/18193180909365478?hl=en',
             'https://www.instagram.com/ada.lovelace/saved/My%20Reels/1819/',
+            'https://www.instagram.com/ada/saved/?collection=Trips',
+            'https://www.instagram.com/ada/saved/?collection=My%20Reels',
         ):
             self.assert_saved(url)
 
@@ -342,27 +349,43 @@ class ImageTests(unittest.TestCase):
             '/downloads/instagram/ada/saved images/someone - SLIDEP.jpg',
         ])
 
-    def test_collection_keeps_its_own_folder(self):
+    def test_collection_splits_videos_and_images(self):
         photo = attach_images(
             {'id': 'PIC', 'uploader': 'someone', 'formats': []},
             {'media_type': 1, 'image_versions2': {'candidates': [
                 {'url': 'https://cdn.example/trip.jpg', 'width': 800, 'height': 800},
             ]}},
             images=True,
-            folder_title='Trips',
+            split_folders=True,
             playlist_id='ada',
+            video_folder='videos',
+            image_folder='images',
+            list_name='Trips',
         )
         video = attach_images(
             _video_entry('VID', 'https://cdn.example/v.mp4'),
             {'media_type': 2, 'product_type': 'feed'},
             images=True,
-            folder_title='Trips',
+            split_folders=True,
             playlist_id='ada',
+            video_folder='videos',
+            image_folder='images',
+            list_name='Trips',
         )
-        paths = _download_paths([video, photo], playlist_title='Trips')
+        self.assertEqual(video['playlist_title'], 'videos')
+        self.assertEqual(photo['playlist_title'], 'images')
+        self.assertEqual(video['list_name'], 'Trips')
+        paths = _download_paths(
+            [video, photo],
+            playlist_title='videos',
+            outtmpl=(
+                '/downloads/instagram/%(playlist_id)s/%(list_name)s/'
+                '%(playlist_title)s/%(uploader|unknown)s - %(id)s.%(ext)s'
+            ),
+        )
         self.assertEqual(paths, [
-            '/downloads/instagram/ada/Trips/someone - VID.mp4',
-            '/downloads/instagram/ada/Trips/someone - PIC.jpg',
+            '/downloads/instagram/ada/Trips/videos/someone - VID.mp4',
+            '/downloads/instagram/ada/Trips/images/someone - PIC.jpg',
         ])
 
     def test_archived_video_stays_put_and_a_new_photo_downloads(self):
@@ -584,6 +607,106 @@ class ImageTests(unittest.TestCase):
     def test_safe_label_strips_path_separators(self):
         self.assertEqual(safe_label('a/b:c'), 'a-b-c')
         self.assertEqual(safe_label('   '), 'saved')
+        self.assertNotIn('%', safe_label('100%'))
+
+    def test_collection_name_matching(self):
+        self.assertTrue(collection_names_match('trips', 'Trips', '1819'))
+        self.assertTrue(collection_names_match('My-Reels', 'My Reels', '2000'))
+        self.assertTrue(collection_names_match('1819', 'Trips', '1819'))
+        self.assertFalse(collection_names_match('Trip', 'Trips', '1819'))
+        items = [
+            {'collection_id': '1819', 'collection_name': 'Trips'},
+            {'collection_id': '2000', 'collection_name': 'My Reels'},
+            {'collection_id': '2000', 'collection_name': 'My Reels'},
+        ]
+        self.assertEqual(match_collection(items, 'my reels'), ('My Reels', '2000'))
+        with self.assertRaises(LookupError):
+            match_collection(items, 'missing')
+        dupes = items + [{'collection_id': '2001', 'collection_name': 'My Reels'}]
+        with self.assertRaises(ValueError):
+            match_collection(dupes, 'My Reels')
+        self.assertEqual(collection_query_from_url(
+            'https://www.instagram.com/ada/saved/?collection=My%20Reels'), 'My Reels')
+        self.assertIsNone(collection_query_from_url('https://www.instagram.com/ada/saved/'))
+        with self.assertRaises(ValueError):
+            collection_query_from_url(
+                'https://www.instagram.com/ada/saved/?collection=Trips&collection=Other')
+
+    def _logged_in(self):
+        from yt_dlp import YoutubeDL
+
+        ydl = YoutubeDL({'quiet': True, 'no_warnings': True})
+        ie = InstagramSavedIE(ydl)
+        ie._get_cookies = lambda url: {'sessionid': object(), 'csrftoken': object()}
+        ie._confirm_account = lambda username: username
+        return ydl, ie
+
+    def test_named_collection_uses_list_folders(self):
+        ydl, ie = self._logged_in()
+        calls = []
+
+        def paginate(api_url, display_id, note_prefix):
+            calls.append(api_url)
+            if api_url.endswith('/collections/list/'):
+                return iter([{
+                    'items': [
+                        {'collection_id': '1819', 'collection_name': 'Trips'},
+                        {'collection_id': '2000', 'collection_name': 'My Reels'},
+                    ],
+                    'more_available': False,
+                }])
+            self.assertIn('/feed/collection/1819/posts/', api_url)
+            return iter([{
+                'items': [{'media': _api_video(9100010, 'https://cdn.example/v.mp4', product_type='clips')}],
+                'more_available': False,
+            }])
+
+        ie._paginate = paginate
+        info = ie._real_extract('https://www.instagram.com/ada/saved/?collection=trips')
+        saved = _flat_entries(info.get('entries'))
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]['list_name'], 'Trips')
+        self.assertEqual(saved[0]['playlist_title'], 'videos')
+        self.assertEqual(saved[0]['playlist_id'], 'ada')
+        self.assertTrue(any(url.endswith('/collections/list/') for url in calls))
+        self.assertTrue(any('/feed/collection/1819/posts/' in url for url in calls))
+        self.assertFalse(any(url.endswith('/feed/saved/posts/') for url in calls))
+
+    def test_collection_url_does_not_list_every_collection(self):
+        ydl, ie = self._logged_in()
+        calls = []
+
+        def paginate(api_url, display_id, note_prefix):
+            calls.append(api_url)
+            return iter([{
+                'items': [{'media': _api_video(9100010, 'https://cdn.example/v.mp4', product_type='clips')}],
+                'more_available': False,
+            }])
+
+        ie._paginate = paginate
+        info = ie._real_extract('https://www.instagram.com/ada/saved/My-Reels/1819/')
+        saved = _flat_entries(info.get('entries'))
+        self.assertEqual(saved[0]['list_name'], 'My-Reels')
+        self.assertEqual(saved[0]['playlist_title'], 'videos')
+        self.assertEqual(calls, ['https://www.instagram.com/api/v1/feed/collection/1819/posts/'])
+
+    def test_saved_feed_stays_out_of_a_list_folder(self):
+        ydl, ie = self._logged_in()
+        calls = []
+
+        def paginate(api_url, display_id, note_prefix):
+            calls.append(api_url)
+            return iter([{
+                'items': [{'media': _api_video(9100010, 'https://cdn.example/v.mp4', product_type='clips')}],
+                'more_available': False,
+            }])
+
+        ie._paginate = paginate
+        info = ie._real_extract('https://www.instagram.com/ada/saved/')
+        saved = _flat_entries(info.get('entries'))
+        self.assertEqual(saved[0]['playlist_title'], 'saved videos')
+        self.assertNotIn('list_name', saved[0])
+        self.assertEqual(calls, ['https://www.instagram.com/api/v1/feed/saved/posts/'])
 
 
 class RegistrationTests(unittest.TestCase):

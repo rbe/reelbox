@@ -49,17 +49,17 @@ Usage: ./reelbox [--dry-run] <command> [arguments]
   doctor                Local setup: check Podman, Instagram cookies, ffmpeg, deno, and plugins
   download [options] URL
                         Any yt-dlp URL: YouTube and other sites, by URL
-  instagram-saved [username|URL] [yt-dlp options]
-                        Instagram saved posts: your saved videos and photos
+  instagram-saved [username|URL] [collection] [yt-dlp options]
+                        Instagram saved [collection]: your saved videos and photos
   instagram-account <username> [yt-dlp options]
-                        Instagram account posts: that account's posts, reels, and photos
+                        Instagram account posts: one account, no list
                         Instagram only. A YouTube channel is ./reelbox youtube-account CHANNEL
   instagram-collections [username]
                         Instagram saved collections: list each name and URL
-  youtube-saved [yt-dlp options]
-                        YouTube Watch Later: the logged-in user's saved videos
+  youtube-saved [playlist] [yt-dlp options]
+                        YouTube saved [playlist]: Watch Later, Liked, or any playlist
   youtube-account <channel> [yt-dlp options]
-                        YouTube channel videos: one channel, by name, @handle, or URL
+                        YouTube account: one channel, no list, by name, @handle, or URL
   run [yt-dlp options]  Any yt-dlp URL: yt-dlp with no extra flags
   transcribe [path...]  Local files: speech transcript beside a downloaded video
   instagram-check-cookies
@@ -79,12 +79,13 @@ Setup on macOS:
 
 Downloads go to $DOWNLOADS.
 INCLUDE=reels|videos|all selects Instagram media. reels is the default.
-./reelbox instagram-saved is Instagram saved posts. Videos go to "saved videos".
+./reelbox instagram-saved is Instagram saved [collection]. With no collection, videos go to "saved videos".
 INCLUDE=all also saves photos to "saved images".
-./reelbox instagram-account is Instagram account posts only. Videos go to videos/ and photos to images/.
-./reelbox youtube-saved is YouTube Watch Later, playlist WL, for the logged-in user.
-Files go to downloads/youtube/watch-later/videos/.
-./reelbox youtube-account CHANNEL is that channel's videos, in downloads/youtube/CHANNEL/videos/.
+A collection name or URL goes to downloads/instagram/<you>/<collection>/videos and .../images.
+./reelbox instagram-account is Instagram account posts only. One account, no list. Videos go to videos/ and photos to images/.
+./reelbox youtube-saved is YouTube saved [playlist]. With no playlist, this is Watch Later.
+Files go to downloads/youtube/<playlist>/videos/. Watch Later stays downloads/youtube/watch-later/videos/.
+./reelbox youtube-account CHANNEL is YouTube account: one channel, no list, in downloads/youtube/CHANNEL/videos/.
 An image file is moved to images/ when YouTube returns one.
 A single video URL stays on ./reelbox download URL.
 A carousel saves every slide of that post. --playlist-end limits posts, not slides.
@@ -309,20 +310,188 @@ require_include() {
   esac
 }
 
-saved_url() {
-  local target="$1"
-  case "$target" in
-    http://*|https://*)
-      printf '%s\n' "$target"
-      ;;
-    *)
-      if [[ ! "$target" =~ ^[A-Za-z0-9._]{1,30}$ ]]; then
-        echo "Not an Instagram username or a saved URL: $target" >&2
-        exit 2
+instagram_encode_segment() {
+  local LC_ALL=C
+  local s="$1" i=0 c hex out=""
+  while [[ $i -lt ${#s} ]]; do
+    c=${s:$i:1}
+    case "$c" in
+      [A-Za-z0-9._~-]) out="${out}${c}" ;;
+      *)
+        printf -v hex '%%%02X' "'$c"
+        out="${out}${hex}"
+        ;;
+    esac
+    i=$((i + 1))
+  done
+  printf '%s' "$out"
+}
+
+instagram_is_http() {
+  case "$1" in
+    http://*|https://*) return 0 ;;
+  esac
+  return 1
+}
+
+# Prints "username<TAB>tail" for an instagram.com/<user>/saved URL.
+# tail is the path after /saved/, without a query or trailing slash.
+instagram_saved_tail() {
+  local raw="$1" rest host path user after
+  raw="${raw%%#*}"
+  rest="${raw#*://}"
+  case "$rest" in
+    *@*) return 1 ;;
+  esac
+  host="${rest%%/*}"
+  case "$rest" in
+    */*) path="${rest#*/}" ;;
+    *) return 1 ;;
+  esac
+  host="${host%%:*}"
+  host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+  case "$host" in
+    instagram.com|www.instagram.com) ;;
+    *) return 1 ;;
+  esac
+  path="${path%%\?*}"
+  user="${path%%/*}"
+  if [[ ! "$user" =~ ^[A-Za-z0-9._]{1,30}$ ]]; then
+    return 1
+  fi
+  case "$path" in
+    "$user"/saved|"$user"/saved/*) ;;
+    *) return 1 ;;
+  esac
+  after="${path#"$user"/saved}"
+  after="${after#/}"
+  while [[ "$after" == */ ]]; do
+    after="${after%/}"
+  done
+  printf '%s\t%s\n' "$user" "$after"
+}
+
+instagram_tail_kind() {
+  local tail="$1" rest
+  case "$tail" in
+    ''|all-posts) printf 'feed\n' ;;
+    collections) printf 'collections\n' ;;
+    */*)
+      rest="${tail#*/}"
+      if [[ "$rest" == */* || -z "${tail%%/*}" || -z "$rest" ]]; then
+        printf 'other\n'
+      else
+        printf 'collection\n'
       fi
-      printf 'https://www.instagram.com/%s/saved/\n' "$target"
+      ;;
+    *) printf 'other\n' ;;
+  esac
+}
+
+instagram_has_collection_query() {
+  local raw="$1" query part key val
+  case "$raw" in
+    *\?*) ;;
+    *) return 1 ;;
+  esac
+  query="${raw#*\?}"
+  query="${query%%#*}"
+  while [[ -n "$query" ]]; do
+    part="${query%%&*}"
+    if [[ "$query" == *'&'* ]]; then
+      query="${query#*&}"
+    else
+      query=""
+    fi
+    key="${part%%=*}"
+    val="${part#*=}"
+    if [[ "$key" == collection && "$part" == *=* && -n "$val" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Sets SAVED_URL and SAVED_HAS_LIST. A collection is a list; the whole saved feed is not.
+instagram_saved_resolve() {
+  local target="$1" collection="$2" parts user tail kind encoded other_user
+  SAVED_URL=""
+  SAVED_HAS_LIST=0
+  if [[ -z "$collection" ]]; then
+    if instagram_is_http "$target"; then
+      if parts=$(instagram_saved_tail "$target"); then
+        tail="${parts#*$'\t'}"
+        kind=$(instagram_tail_kind "$tail")
+        if [[ "$kind" == collection ]] || { [[ "$kind" != collections ]] && instagram_has_collection_query "$target"; }; then
+          SAVED_HAS_LIST=1
+        fi
+      fi
+      SAVED_URL="$target"
+      return 0
+    fi
+    if [[ ! "$target" =~ ^[A-Za-z0-9._]{1,30}$ ]]; then
+      echo "Not an Instagram username or a saved URL: $target" >&2
+      exit 2
+    fi
+    SAVED_URL="https://www.instagram.com/${target}/saved/"
+    return 0
+  fi
+  if instagram_is_http "$target"; then
+    if ! parts=$(instagram_saved_tail "$target"); then
+      echo "Not an Instagram username or a saved URL: $target" >&2
+      exit 2
+    fi
+    user="${parts%%$'\t'*}"
+    tail="${parts#*$'\t'}"
+    kind=$(instagram_tail_kind "$tail")
+    if [[ "$kind" == collection ]]; then
+      echo "That saved URL already names a collection. Drop the extra list, or pass the username and one collection." >&2
+      exit 2
+    fi
+  else
+    if [[ ! "$target" =~ ^[A-Za-z0-9._]{1,30}$ ]]; then
+      echo "Not an Instagram username or a saved URL: $target" >&2
+      exit 2
+    fi
+    user="$target"
+  fi
+  if instagram_is_http "$collection"; then
+    if ! parts=$(instagram_saved_tail "$collection"); then
+      echo "Not an Instagram collection URL: $collection" >&2
+      exit 2
+    fi
+    other_user="${parts%%$'\t'*}"
+    tail="${parts#*$'\t'}"
+    kind=$(instagram_tail_kind "$tail")
+    if [[ "$kind" != collection ]]; then
+      echo "Not an Instagram collection URL: $collection" >&2
+      exit 2
+    fi
+    if [[ "$(printf '%s' "$other_user" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$user" | tr '[:upper:]' '[:lower:]')" ]]; then
+      echo "That collection URL is for @${other_user}, not @${user}." >&2
+      exit 2
+    fi
+    SAVED_URL="$collection"
+    SAVED_HAS_LIST=1
+    return 0
+  fi
+  case "$collection" in
+    *$'\n'*|*$'\r'*|*'\\'*|*'`'*)
+      echo "Not an Instagram collection name: $collection" >&2
+      exit 2
       ;;
   esac
+  if [[ -z "${collection//[[:space:]]/}" ]]; then
+    echo "Not an Instagram collection name: $collection" >&2
+    exit 2
+  fi
+  encoded=$(instagram_encode_segment "$collection")
+  if [[ -z "$encoded" ]]; then
+    echo "Not an Instagram collection name: $collection" >&2
+    exit 2
+  fi
+  SAVED_URL="https://www.instagram.com/${user}/saved/?collection=${encoded}"
+  SAVED_HAS_LIST=1
 }
 
 cmd_doctor() {
@@ -404,20 +573,31 @@ cmd_download() {
 
 cmd_saved() {
   require_include
-  local target=""
+  local target="" collection=""
   if [[ $# -gt 0 && "$1" != -* ]]; then
     target="$1"
     shift
   fi
+  if [[ $# -gt 0 && "$1" != -* ]]; then
+    collection="$1"
+    shift
+  fi
+  if [[ $# -gt 0 && "$1" != -* ]]; then
+    echo "Usage: ./reelbox instagram-saved USERNAME_OR_SAVED_URL [collection] [yt-dlp options]" >&2
+    echo "Instagram saved [collection]: one collection name or URL, then yt-dlp options." >&2
+    exit 2
+  fi
   target="${target:-${INSTAGRAM_USERNAME:-}}"
   if [[ -z "$target" ]]; then
-    echo "Usage: ./reelbox instagram-saved USERNAME_OR_SAVED_URL [yt-dlp options]" >&2
-    echo "Instagram saved posts for the account that owns the cookies." >&2
+    echo "Usage: ./reelbox instagram-saved USERNAME_OR_SAVED_URL [collection] [yt-dlp options]" >&2
+    echo "Instagram saved [collection]: your saved videos and photos." >&2
+    echo "With no collection, this is the whole saved feed." >&2
     echo "Or set INSTAGRAM_USERNAME in the environment or .env." >&2
     exit 2
   fi
   local url status=0
-  url=$(saved_url "$target")
+  instagram_saved_resolve "$target" "$collection"
+  url="$SAVED_URL"
   mkdir -p "$DOWNLOADS"
   check_cookies || return $?
   MOUNT_COOKIES=1
@@ -427,8 +607,13 @@ cmd_saved() {
   cmd+=(--download-archive /downloads/instagram/.archive.txt)
   cmd+=(--ignore-errors)
   cmd+=(--sleep-requests 2)
-  # The plugin sets playlist_title to "saved videos" or "saved images".
-  cmd+=(-o "/downloads/instagram/%(playlist_id)s/%(playlist_title,saved)s/%(uploader|unknown)s - %(id)s.%(ext)s")
+  if [[ "$SAVED_HAS_LIST" == 1 ]]; then
+    # list_name is the collection. playlist_title is videos or images.
+    cmd+=(-o "/downloads/instagram/%(playlist_id)s/%(list_name)s/%(playlist_title)s/%(uploader|unknown)s - %(id)s.%(ext)s")
+  else
+    # The plugin sets playlist_title to "saved videos" or "saved images".
+    cmd+=(-o "/downloads/instagram/%(playlist_id)s/%(playlist_title,saved)s/%(uploader|unknown)s - %(id)s.%(ext)s")
+  fi
   if [[ "$INCLUDE" != "all" ]]; then
     cmd+=(--merge-output-format mp4 --embed-metadata)
   fi
@@ -471,7 +656,7 @@ cmd_account() {
   fi
   if [[ -z "$name" ]]; then
     echo "Usage: ./reelbox instagram-account USERNAME [yt-dlp options]" >&2
-    echo "Instagram account posts for that username. Instagram only." >&2
+    echo "Instagram account posts for that username. One account, no list. Instagram only." >&2
     echo "A YouTube channel is ./reelbox youtube-account CHANNEL." >&2
     exit 2
   fi
@@ -730,7 +915,7 @@ youtube_channel_target() {
   YOUTUBE_URL=
   if [[ -z "$raw" ]]; then
     echo "Usage: ./reelbox youtube-account CHANNEL [yt-dlp options]" >&2
-    echo "YouTube channel videos for a channel name, @handle, or channel URL." >&2
+    echo "YouTube account: one channel, no list. A name, @handle, or channel URL." >&2
     exit 2
   fi
   case "$raw" in
@@ -1074,7 +1259,9 @@ cmd_youtube_fetch() {
   shift 2
   local status=0
   mkdir -p "$DOWNLOADS/youtube"
-  check_youtube_cookies || return $?
+  if [[ "${YOUTUBE_COOKIES_CHECKED:-0}" != 1 ]]; then
+    check_youtube_cookies || return $?
+  fi
   MOUNT_COOKIES=1
   local cmd
   cmd=(--cookies /cookies/cookies.txt)
@@ -1125,15 +1312,301 @@ youtube_move_images() {
   fi
 }
 
+# --- youtube playlist match (tested) ---
+youtube_playlist_id() {
+  local id="$1"
+  case "$id" in
+    WL|LL|LM|RDMM) return 0 ;;
+  esac
+  [[ "$id" =~ ^(PL|LL|EC|UU|FL|RD|UL|TL|PU)[0-9A-Za-z_-]{10,}$ ]] && return 0
+  [[ "$id" =~ ^OLAK5uy_[0-9A-Za-z_-]{10,}$ ]] && return 0
+  return 1
+}
+
+# stdin: "title | id | url" lines from a flat playlist listing.
+# Prints the playlist id. 0 one match, 1 none, 2 several.
+youtube_match_playlist_catalog() {
+  local query="$1"
+  local line title id url rest norm_query norm_title
+  local chosen="" count=0
+  norm_query=$(printf '%s' "$query" | tr '[:upper:]' '[:lower:]' | tr -d ' -_')
+  [[ -n "$norm_query" ]] || return 2
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    case "$line" in
+      *' | '*' | '*) ;;
+      *) continue ;;
+    esac
+    url="${line##* | }"
+    rest="${line% | *}"
+    id="${rest##* | }"
+    title="${rest% | *}"
+    case "$url" in
+      *youtube.com*|*youtu.be*) ;;
+      *) continue ;;
+    esac
+    youtube_playlist_id "$id" || continue
+    norm_title=$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]' | tr -d ' -_')
+    [[ "$norm_title" == "$norm_query" ]] || continue
+    case " $chosen " in
+      *" $id "*) continue ;;
+    esac
+    chosen="${chosen} ${id}"
+    count=$((count + 1))
+  done
+  if [[ "$count" -eq 1 ]]; then
+    printf '%s' "${chosen# }"
+    return 0
+  fi
+  if [[ "$count" -eq 0 ]]; then
+    return 1
+  fi
+  return 2
+}
+# --- end youtube playlist match ---
+
+youtube_alias_key() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -d ' -_'
+}
+
+youtube_playlist_folder_for_id() {
+  case "$1" in
+    WL) printf '%s' watch-later ;;
+    LL) printf '%s' liked ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+youtube_list_folder() {
+  local LC_ALL=C
+  local s="$1" i=0 c cleaned=""
+  while [[ $i -lt ${#s} ]]; do
+    c=${s:$i:1}
+    case "$c" in
+      [[:cntrl:]]|'<'|'>'|':'|'"'|'/'|'\\'|'|'|'?'|'*'|'%'|'$'|'`') c='-' ;;
+    esac
+    cleaned="${cleaned}${c}"
+    i=$((i + 1))
+  done
+  while [[ "$cleaned" == [\ ._-]* ]]; do
+    cleaned="${cleaned:1}"
+  done
+  while [[ "$cleaned" == *[\ ._-] ]]; do
+    cleaned="${cleaned%?}"
+  done
+  if [[ ${#cleaned} -gt 80 ]]; then
+    cleaned="${cleaned:0:80}"
+    while [[ "$cleaned" == *[\ ._-] ]]; do
+      cleaned="${cleaned%?}"
+    done
+  fi
+  case "$cleaned" in
+    ''|.|..) return 1 ;;
+    */*) return 1 ;;
+  esac
+  printf '%s' "$cleaned"
+}
+
+youtube_query_list() {
+  local query="$1" part key val decoded
+  [[ -n "$query" ]] || return 1
+  while [[ -n "$query" ]]; do
+    part="${query%%&*}"
+    if [[ "$query" == *'&'* ]]; then
+      query="${query#*&}"
+    else
+      query=""
+    fi
+    key="${part%%=*}"
+    if [[ "$key" != list || "$part" != *=* ]]; then
+      continue
+    fi
+    val="${part#*=}"
+    case "$val" in
+      *+*) return 1 ;;
+    esac
+    if ! decoded=$(youtube_decode_segment "$val"); then
+      return 1
+    fi
+    printf '%s' "$decoded"
+    return 0
+  done
+  return 1
+}
+
+youtube_playlist_from_url() {
+  local raw="$1" rest authority host path query id
+  raw="${raw%%#*}"
+  case "$raw" in
+    *' '*|*$'\t'*)
+      echo "Not a YouTube playlist: $raw" >&2
+      exit 2
+      ;;
+  esac
+  rest="${raw#*://}"
+  authority="${rest%%/*}"
+  case "$authority" in
+    *@*)
+      echo "Not a YouTube playlist: $raw" >&2
+      exit 2
+      ;;
+  esac
+  case "$rest" in
+    */*) path="${rest#*/}" ;;
+    *) path="" ;;
+  esac
+  host="${authority%%:*}"
+  host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+  case "$host" in
+    youtube.com|www.youtube.com|m.youtube.com|music.youtube.com) ;;
+    *)
+      echo "Not a YouTube playlist: $raw" >&2
+      exit 2
+      ;;
+  esac
+  query=""
+  case "$path" in
+    *\?*)
+      query="${path#*\?}"
+      path="${path%%\?*}"
+      ;;
+  esac
+  while [[ "$path" == */ ]]; do
+    path="${path%/}"
+  done
+  case "$path" in
+    playlist|watch) ;;
+    *)
+      echo "Not a YouTube playlist: $raw" >&2
+      echo "One channel is ./reelbox youtube-account CHANNEL." >&2
+      exit 2
+      ;;
+  esac
+  if ! id=$(youtube_query_list "$query"); then
+    echo "Not a YouTube playlist: $raw" >&2
+    exit 2
+  fi
+  if ! youtube_playlist_id "$id"; then
+    echo "Not a YouTube playlist id: $id" >&2
+    exit 2
+  fi
+  YOUTUBE_LIST_URL="https://www.youtube.com/playlist?list=${id}"
+  YOUTUBE_LIST_FOLDER=$(youtube_playlist_folder_for_id "$id")
+  YOUTUBE_LIST_KIND=url
+}
+
+# Sets YOUTUBE_LIST_URL, YOUTUBE_LIST_FOLDER, and YOUTUBE_LIST_KIND.
+# kind is alias, id, url, or name. A name is resolved from the logged-in library.
+youtube_playlist_target() {
+  local raw="$1" key
+  YOUTUBE_LIST_URL=""
+  YOUTUBE_LIST_FOLDER=""
+  YOUTUBE_LIST_KIND=""
+  if [[ -z "$raw" ]]; then
+    YOUTUBE_LIST_URL='https://www.youtube.com/playlist?list=WL'
+    YOUTUBE_LIST_FOLDER='watch-later'
+    YOUTUBE_LIST_KIND=alias
+    return 0
+  fi
+  case "$raw" in
+    *$'\n'*|*$'\r'*|*'\\'*|*'`'*)
+      echo "Not a YouTube playlist: $raw" >&2
+      exit 2
+      ;;
+  esac
+  case "$raw" in
+    http://*|https://*)
+      youtube_playlist_from_url "$raw"
+      return 0
+      ;;
+  esac
+  key=$(youtube_alias_key "$raw")
+  case "$key" in
+    watchlater|wl|:ytwatchlater:|:ytwatchlater)
+      YOUTUBE_LIST_URL='https://www.youtube.com/playlist?list=WL'
+      YOUTUBE_LIST_FOLDER='watch-later'
+      YOUTUBE_LIST_KIND=alias
+      return 0
+      ;;
+    liked|likedvideos|ll|favorites|favourites|:ytfav:|:ytfav|:ytfavs:|:ytfavs|:ytfavorite:|:ytfavorite|:ytfavorites:|:ytfavorites|:ytfavourite:|:ytfavourite|:ytfavourites:|:ytfavourites)
+      YOUTUBE_LIST_URL='https://www.youtube.com/playlist?list=LL'
+      YOUTUBE_LIST_FOLDER='liked'
+      YOUTUBE_LIST_KIND=alias
+      return 0
+      ;;
+  esac
+  if youtube_playlist_id "$raw"; then
+    YOUTUBE_LIST_URL="https://www.youtube.com/playlist?list=${raw}"
+    YOUTUBE_LIST_FOLDER=$(youtube_playlist_folder_for_id "$raw")
+    YOUTUBE_LIST_KIND=id
+    return 0
+  fi
+  if ! YOUTUBE_LIST_FOLDER=$(youtube_list_folder "$raw"); then
+    echo "Not a YouTube playlist name: $raw" >&2
+    exit 2
+  fi
+  YOUTUBE_LIST_KIND=name
+  YOUTUBE_LIST_URL=""
+}
+
+youtube_resolve_named_playlist() {
+  local query="$1" listing id status=0
+  listing=$(run_yt --cookies /cookies/cookies.txt \
+    --flat-playlist --skip-download --no-write-info-json \
+    --ignore-errors \
+    --print '%(title)s | %(id)s | %(url)s' \
+    'https://www.youtube.com/feed/playlists') || status=$?
+  if [[ "$status" -ne 0 ]]; then
+    echo "Could not list YouTube playlists to match \"$query\"." >&2
+    echo "Pass the playlist id or URL instead." >&2
+    return "$status"
+  fi
+  status=0
+  id=$(printf '%s\n' "$listing" | youtube_match_playlist_catalog "$query") || status=$?
+  if [[ "$status" -eq 2 ]]; then
+    echo "More than one YouTube playlist matches \"$query\". Pass the playlist id or URL." >&2
+    return 2
+  fi
+  if [[ "$status" -ne 0 || -z "$id" ]] || ! youtube_playlist_id "$id"; then
+    echo "No YouTube playlist named \"$query\". Pass the playlist id or URL." >&2
+    return 2
+  fi
+  YOUTUBE_LIST_URL="https://www.youtube.com/playlist?list=${id}"
+}
+
 cmd_youtube_saved() {
+  local list=""
+  YOUTUBE_COOKIES_CHECKED=0
   if [[ $# -gt 0 && "$1" != -* ]]; then
-    echo "Usage: ./reelbox youtube-saved [yt-dlp options]" >&2
-    echo "YouTube Watch Later is the logged-in user's saved videos (https://www.youtube.com/playlist?list=WL)." >&2
+    list="$1"
+    shift
+  fi
+  if [[ $# -gt 0 && "$1" != -* ]]; then
+    echo "Usage: ./reelbox youtube-saved [playlist] [yt-dlp options]" >&2
+    echo "YouTube saved [playlist]: one playlist name, id, or URL, then yt-dlp options." >&2
     echo "One channel is ./reelbox youtube-account CHANNEL." >&2
     exit 2
   fi
-  # :ytwatchlater: is this same playlist. Liked videos are list=LL (:ytfav:).
-  cmd_youtube_fetch watch-later 'https://www.youtube.com/playlist?list=WL' "$@"
+  youtube_playlist_target "$list"
+  if [[ "$YOUTUBE_LIST_KIND" == name ]]; then
+    check_youtube_cookies || return $?
+    YOUTUBE_COOKIES_CHECKED=1
+    MOUNT_COOKIES=1
+    mkdir -p "$DOWNLOADS"
+    if [[ "$DRY_RUN" == 1 ]]; then
+      run_yt --cookies /cookies/cookies.txt --flat-playlist --skip-download --no-write-info-json \
+        --ignore-errors --print '%(title)s | %(id)s | %(url)s' \
+        'https://www.youtube.com/feed/playlists'
+      printf 'dry-run: playlist %s -> /downloads/youtube/%s/videos/ --download-archive /downloads/youtube/.archive.txt' \
+        "$YOUTUBE_LIST_FOLDER" "$YOUTUBE_LIST_FOLDER"
+      if [[ $# -gt 0 ]]; then
+        printf ' %q' "$@"
+      fi
+      printf '\n'
+      return 0
+    fi
+    youtube_resolve_named_playlist "$list" || return $?
+  fi
+  cmd_youtube_fetch "$YOUTUBE_LIST_FOLDER" "$YOUTUBE_LIST_URL" "$@"
 }
 
 cmd_youtube_account() {
@@ -1144,7 +1617,7 @@ cmd_youtube_account() {
   fi
   if [[ -z "$name" ]]; then
     echo "Usage: ./reelbox youtube-account CHANNEL [yt-dlp options]" >&2
-    echo "YouTube channel videos for a channel name, @handle, or channel URL." >&2
+    echo "YouTube account: one channel, no list. A name, @handle, or channel URL." >&2
     exit 2
   fi
   youtube_channel_target "$name"

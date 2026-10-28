@@ -106,6 +106,34 @@ echo "dry-run collection url is passed through"
 DOWNLOADS="$TMP/downloads" COOKIES="$file" \
   "$REELBOX" instagram-saved 'https://www.instagram.com/ada/saved/My-Reels/1819/' --dry-run >/tmp/reelbox-out
 grep -q 'https://www.instagram.com/ada/saved/My-Reels/1819/' /tmp/reelbox-out
+grep -q 'list_name' /tmp/reelbox-out
+grep -q '/downloads/instagram/.archive.txt' /tmp/reelbox-out
+if grep -F -q 'playlist_title\,saved' /tmp/reelbox-out; then
+  fail "a collection should not use the all-saved folder"
+fi
+
+echo "dry-run collection name is a list under that account"
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" instagram-saved ada 'My Reels' --dry-run >/tmp/reelbox-out
+grep -q 'collection=My%20Reels' /tmp/reelbox-out
+grep -q 'https://www.instagram.com/ada/saved/' /tmp/reelbox-out
+grep -q 'list_name' /tmp/reelbox-out
+grep -q '/downloads/instagram/.archive.txt' /tmp/reelbox-out
+if grep -F -q 'playlist_title\,saved' /tmp/reelbox-out; then
+  fail "a named collection should not use the all-saved folder"
+fi
+
+echo "all-saved feed stays the default when no list is given"
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out
+grep -q 'https://www.instagram.com/ada/saved/' /tmp/reelbox-out
+grep -F -q 'playlist_title\,saved' /tmp/reelbox-out
+if grep -q 'list_name' /tmp/reelbox-out; then
+  fail "the all-saved feed is not a named list"
+fi
+if grep -q 'collection=' /tmp/reelbox-out; then
+  fail "the all-saved feed should not set a collection"
+fi
 
 echo "dry-run collections"
 DOWNLOADS="$TMP/downloads" COOKIES="$file" \
@@ -248,12 +276,12 @@ echo "help states the provider and the action"
 "$REELBOX" help >/tmp/reelbox-out
 grep -q 'Local setup:' /tmp/reelbox-out
 grep -q 'Any yt-dlp URL: YouTube and other sites, by URL' /tmp/reelbox-out
-grep -q 'Instagram saved posts' /tmp/reelbox-out
+grep -q 'Instagram saved \[collection\]' /tmp/reelbox-out
 grep -q 'Instagram account posts' /tmp/reelbox-out
 grep -q 'Instagram only' /tmp/reelbox-out
 grep -q 'A YouTube channel is ./reelbox youtube-account CHANNEL' /tmp/reelbox-out
-grep -q 'YouTube Watch Later' /tmp/reelbox-out
-grep -q 'YouTube channel videos' /tmp/reelbox-out
+grep -q 'YouTube saved \[playlist\]' /tmp/reelbox-out
+grep -q 'YouTube account:' /tmp/reelbox-out
 grep -q 'youtube-saved' /tmp/reelbox-out
 grep -q 'youtube-account' /tmp/reelbox-out
 grep -q 'Instagram saved collections' /tmp/reelbox-out
@@ -273,11 +301,11 @@ fi
 grep -q 'Any yt-dlp URL: YouTube and other sites, by URL' /tmp/reelbox-err
 grep -q 'Instagram account posts use ./reelbox instagram-account' /tmp/reelbox-err
 
-echo "saved help is Instagram saved posts"
+echo "saved help is Instagram saved [collection]"
 if "$REELBOX" instagram-saved >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "saved without a username should fail"
 fi
-grep -q 'Instagram saved posts' /tmp/reelbox-err
+grep -q 'Instagram saved \[collection\]' /tmp/reelbox-err
 
 echo "collections help is Instagram saved collections"
 if "$REELBOX" instagram-collections >/tmp/reelbox-out 2>/tmp/reelbox-err; then
@@ -452,12 +480,29 @@ if grep -q 'youtube-sapisid-secret' /tmp/reelbox-out /tmp/reelbox-err; then
   fail "youtube-saved dry-run printed the sapisid cookie"
 fi
 
-echo "youtube-saved rejects a channel argument"
-if COOKIES="$yfile" "$REELBOX" youtube-saved nasa --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
-  fail "youtube-saved should not take a channel"
+echo "youtube-saved treats a bare word as a playlist name, not a channel"
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" youtube-saved nasa --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'feed/playlists' /tmp/reelbox-out
+grep -q '/downloads/youtube/nasa/videos/' /tmp/reelbox-out
+grep -q '/downloads/youtube/.archive.txt' /tmp/reelbox-out
+if grep -q '@nasa' /tmp/reelbox-out; then
+  fail "youtube-saved should not download the nasa channel"
+fi
+if grep -q 'list=WL' /tmp/reelbox-out; then
+  fail "a named playlist is not Watch Later"
+fi
+
+echo "youtube-saved rejects a channel URL and a second list"
+if COOKIES="$yfile" "$REELBOX" youtube-saved 'https://www.youtube.com/@nasa' --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "a channel URL is not a playlist"
+fi
+grep -q 'Not a YouTube playlist' /tmp/reelbox-err
+grep -q 'youtube-account' /tmp/reelbox-err
+if COOKIES="$yfile" "$REELBOX" youtube-saved WL extra --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "youtube-saved takes one playlist"
 fi
 grep -q 'Usage: ./reelbox youtube-saved' /tmp/reelbox-err
-grep -q 'youtube-account' /tmp/reelbox-err
 
 echo "youtube-saved requires a youtube login"
 if DOWNLOADS="$TMP/downloads" COOKIES="$TMP/absent-cookies.txt" \
@@ -663,6 +708,66 @@ DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
   "$REELBOX" --dry-run youtube-saved >/tmp/reelbox-out
 if [[ ! -f "$TMP/downloads/youtube/watch-later/videos/keep.jpg" ]]; then
   fail "dry-run should not move images"
+fi
+
+echo "youtube-saved accepts Watch Later, Liked, an id, and a playlist URL"
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" --dry-run youtube-saved 'Watch Later' >/tmp/reelbox-out
+grep -q 'list=WL' /tmp/reelbox-out
+grep -q '/downloads/youtube/watch-later/videos/' /tmp/reelbox-out
+grep -q '/downloads/youtube/.archive.txt' /tmp/reelbox-out
+if grep -q 'feed/playlists' /tmp/reelbox-out; then
+  fail "Watch Later does not need a playlist lookup"
+fi
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" youtube-saved 'Liked videos' --dry-run >/tmp/reelbox-out
+grep -q 'list=LL' /tmp/reelbox-out
+grep -q '/downloads/youtube/liked/videos/' /tmp/reelbox-out
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" --dry-run youtube-saved PLabcdefghij >/tmp/reelbox-out
+grep -q 'list=PLabcdefghij' /tmp/reelbox-out
+grep -q '/downloads/youtube/PLabcdefghij/videos/' /tmp/reelbox-out
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" --dry-run youtube-saved 'https://www.youtube.com/playlist?list=WL' >/tmp/reelbox-out
+grep -q 'list=WL' /tmp/reelbox-out
+grep -q '/downloads/youtube/watch-later/videos/' /tmp/reelbox-out
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" --dry-run youtube-saved 'https://music.youtube.com/watch?v=abcdefghijk&list=PLabcdefghij' >/tmp/reelbox-out
+grep -q 'list=PLabcdefghij' /tmp/reelbox-out
+grep -q 'www.youtube.com/playlist' /tmp/reelbox-out
+if grep -q 'music.youtube.com' /tmp/reelbox-out; then
+  fail "a playlist URL should download the playlist, not stay on music.youtube.com"
+fi
+if COOKIES="$yfile" "$REELBOX" youtube-saved 'https://www.youtube.com/watch?v=abcdefghijk' --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "a video URL is not a playlist"
+fi
+
+echo "playlist title match ignores videos and duplicate ids"
+sed -n '/^# --- youtube playlist match (tested) ---$/,/^# --- end youtube playlist match ---$/p' "$REELBOX" > "$TMP/match.sh"
+matched=$(bash -c 'source "$1"; printf "%s\n" \
+  "Road Trips | PLabcdefghij | https://www.youtube.com/playlist?list=PLabcdefghij" \
+  "Road Trips | PLabcdefghij | https://www.youtube.com/playlist?list=PLabcdefghij" \
+  "Clip | dQw4w9WgXcQ | https://www.youtube.com/watch?v=dQw4w9WgXcQ" \
+  | youtube_match_playlist_catalog "road-trips"' bash "$TMP/match.sh")
+if [[ "$matched" != PLabcdefghij ]]; then
+  fail "expected playlist id PLabcdefghij, got $matched"
+fi
+if bash -c 'source "$1"; printf "%s\n" "Nope | PLabcdefghij | https://www.youtube.com/playlist?list=PLabcdefghij" | youtube_match_playlist_catalog "Road Trips"' bash "$TMP/match.sh" >/tmp/reelbox-out; then
+  fail "a different title should not match"
+fi
+if bash -c 'source "$1"; printf "%s\n" \
+  "Road Trips | PLabcdefghij | https://www.youtube.com/playlist?list=PLabcdefghij" \
+  "Road Trips | PLzzzzzzzzzz | https://www.youtube.com/playlist?list=PLzzzzzzzzzz" \
+  | youtube_match_playlist_catalog "Road Trips"' bash "$TMP/match.sh" >/tmp/reelbox-out; then
+  fail "two playlists with the same title should not pick one"
+fi
+
+echo "reelbox has no organize command and does not move lists itself"
+if grep -q 'organize' "$REELBOX"; then
+  fail "organize must not come back"
+fi
+if grep -q 'move-instagram-lists-once' "$REELBOX"; then
+  fail "the one-shot move is not part of reelbox"
 fi
 
 echo "reelbox script tests passed"
