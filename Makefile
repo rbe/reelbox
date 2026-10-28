@@ -2,6 +2,8 @@
 #   ./reelbox instagram-saved USERNAME
 #   ./reelbox instagram-account USERNAME
 #   ./reelbox instagram-collections USERNAME
+#   ./reelbox youtube-saved
+#   ./reelbox youtube-account CHANNEL
 #   ./reelbox download URL
 #   ./reelbox run
 #   ./reelbox transcribe --force

@@ -251,8 +251,11 @@ grep -q 'Any yt-dlp URL: YouTube and other sites, by URL' /tmp/reelbox-out
 grep -q 'Instagram saved posts' /tmp/reelbox-out
 grep -q 'Instagram account posts' /tmp/reelbox-out
 grep -q 'Instagram only' /tmp/reelbox-out
-grep -q 'YouTube and other sites use ./reelbox download URL' /tmp/reelbox-out
-grep -q 'There is no YouTube account command' /tmp/reelbox-out
+grep -q 'A YouTube channel is ./reelbox youtube-account CHANNEL' /tmp/reelbox-out
+grep -q 'YouTube Watch Later' /tmp/reelbox-out
+grep -q 'YouTube channel videos' /tmp/reelbox-out
+grep -q 'youtube-saved' /tmp/reelbox-out
+grep -q 'youtube-account' /tmp/reelbox-out
 grep -q 'Instagram saved collections' /tmp/reelbox-out
 grep -q 'Any yt-dlp URL: yt-dlp with no extra flags' /tmp/reelbox-out
 grep -q 'Local files: speech transcript' /tmp/reelbox-out
@@ -347,7 +350,7 @@ fi
 grep -q 'Usage: ./reelbox instagram-account' /tmp/reelbox-err
 grep -q 'Instagram account posts' /tmp/reelbox-err
 grep -q 'Instagram only' /tmp/reelbox-err
-grep -q 'YouTube and other sites use ./reelbox download URL' /tmp/reelbox-err
+grep -q 'A YouTube channel is ./reelbox youtube-account CHANNEL' /tmp/reelbox-err
 
 echo "account rejects a path-like username"
 if COOKIES="$file" "$REELBOX" instagram-account '../etc/passwd' --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
@@ -390,6 +393,276 @@ grep -q './reelbox check-cookies is now ./reelbox instagram-check-cookies' /tmp/
 grep -q 'sessionid, csrftoken, ds_user_id present' /tmp/reelbox-out
 if grep -q 'super-secret-session' /tmp/reelbox-out /tmp/reelbox-err; then
   fail "old check-cookies name printed the session cookie"
+fi
+
+write_youtube_cookies() {
+  local mode="$1"
+  local extra="${2:-}"
+  local file="$TMP/youtube-cookies.txt"
+  {
+    printf '%s\n' '# Netscape HTTP Cookie File'
+    printf '%s\n' $'.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tyoutube-login-secret'
+    printf '%s\n' $'.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tyoutube-sapisid-secret'
+    if [[ "$extra" == google ]]; then
+      printf '%s\n' $'.google.com\tTRUE\t/\tTRUE\t0\tSID\tgoogle-sid-secret'
+    fi
+  } > "$file"
+  chmod "$mode" "$file"
+  printf '%s\n' "$file"
+}
+
+echo "instagram check rejects a youtube-only jar"
+yfile=$(write_youtube_cookies 600)
+if COOKIES="$yfile" "$REELBOX" instagram-check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "youtube jar should not pass the instagram check"
+fi
+grep -q 'sessionid:MISSING' /tmp/reelbox-err
+if grep -q 'youtube-login-secret' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "youtube cookie value leaked through the instagram check"
+fi
+
+echo "dry-run youtube-saved is Watch Later"
+yfile=$(write_youtube_cookies 600)
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" --dry-run youtube-saved --playlist-end 2 >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'dry-run: not executing' /tmp/reelbox-out
+grep -q 'youtube.com/playlist' /tmp/reelbox-out
+grep -q 'list=WL' /tmp/reelbox-out
+grep -q '/downloads/youtube/watch-later/videos/' /tmp/reelbox-out
+grep -q '/downloads/youtube/.archive.txt' /tmp/reelbox-out
+grep -q -- '--download-archive' /tmp/reelbox-out
+grep -q -- '--playlist-end' /tmp/reelbox-out
+grep -q -- '--cookies' /tmp/reelbox-out
+grep -q -- '--sleep-requests' /tmp/reelbox-out
+grep -q -- '--merge-output-format' /tmp/reelbox-out
+grep -q 'LOGIN_INFO and a SAPISID cookie present' /tmp/reelbox-out
+if grep -q 'after_move:' /tmp/reelbox-out; then
+  fail "youtube-saved should not run a per-file exec"
+fi
+if grep -q 'instagram' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "youtube-saved should not use the instagram extractor or archive"
+fi
+if grep -q '/downloads/instagram/.archive.txt' /tmp/reelbox-out; then
+  fail "youtube-saved should use the youtube archive"
+fi
+if grep -q 'youtube-login-secret' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "youtube-saved dry-run printed the login cookie"
+fi
+if grep -q 'youtube-sapisid-secret' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "youtube-saved dry-run printed the sapisid cookie"
+fi
+
+echo "youtube-saved rejects a channel argument"
+if COOKIES="$yfile" "$REELBOX" youtube-saved nasa --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "youtube-saved should not take a channel"
+fi
+grep -q 'Usage: ./reelbox youtube-saved' /tmp/reelbox-err
+grep -q 'youtube-account' /tmp/reelbox-err
+
+echo "youtube-saved requires a youtube login"
+if DOWNLOADS="$TMP/downloads" COOKIES="$TMP/absent-cookies.txt" \
+  "$REELBOX" youtube-saved --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "youtube-saved without cookies should fail"
+fi
+grep -q 'Missing' /tmp/reelbox-err
+grep -q 'youtube.com' /tmp/reelbox-err
+
+echo "youtube-saved rejects an instagram jar"
+file=$(write_cookies 600)
+if COOKIES="$file" "$REELBOX" youtube-saved --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "instagram jar should not pass the youtube check"
+fi
+grep -q 'LOGIN_INFO:MISSING' /tmp/reelbox-err
+grep -q 'SAPISID:MISSING' /tmp/reelbox-err
+grep -q 'Export only youtube.com' /tmp/reelbox-err
+if grep -q 'super-secret-session' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "instagram session leaked through youtube-saved"
+fi
+
+echo "youtube-saved rejects a world-readable jar"
+yfile=$(write_youtube_cookies 644)
+if COOKIES="$yfile" "$REELBOX" youtube-saved --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "mode 644 should fail for youtube cookies"
+fi
+grep -q 'chmod 600' /tmp/reelbox-err
+if grep -q 'youtube-login-secret' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "world-readable check printed the login cookie"
+fi
+
+echo "youtube-saved allows google.com beside youtube.com"
+yfile=$(write_youtube_cookies 600 google)
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" --dry-run youtube-saved >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'list=WL' /tmp/reelbox-out
+if grep -q 'google-sid-secret' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "google cookie value leaked"
+fi
+if grep -q 'Export only youtube.com' /tmp/reelbox-err; then
+  fail "google.com should be allowed in a youtube jar"
+fi
+
+echo "SAPISID on google.com does not count as a youtube login"
+printf '%s\n' '# Netscape HTTP Cookie File' > "$TMP/google-only-sapisid.txt"
+printf '%s\n' $'.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tyoutube-login-secret' >> "$TMP/google-only-sapisid.txt"
+printf '%s\n' $'.google.com\tTRUE\t/\tTRUE\t0\tSAPISID\tgoogle-sapisid-secret' >> "$TMP/google-only-sapisid.txt"
+chmod 600 "$TMP/google-only-sapisid.txt"
+if COOKIES="$TMP/google-only-sapisid.txt" "$REELBOX" youtube-saved --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "SAPISID must be on youtube.com"
+fi
+grep -q 'SAPISID:MISSING' /tmp/reelbox-err
+if grep -q 'google-sapisid-secret' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "google sapisid leaked"
+fi
+
+echo "secure papisid counts as the youtube session cookie"
+printf '%s\n' '# Netscape HTTP Cookie File' > "$TMP/papisid.txt"
+printf '%s\n' $'.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tyoutube-login-secret' >> "$TMP/papisid.txt"
+printf '%s\n' $'.youtube.com\tTRUE\t/\tTRUE\t0\t__Secure-3PAPISID\tsecure-papisid-secret' >> "$TMP/papisid.txt"
+chmod 600 "$TMP/papisid.txt"
+DOWNLOADS="$TMP/downloads" COOKIES="$TMP/papisid.txt" \
+  "$REELBOX" --dry-run youtube-saved >/tmp/reelbox-out
+grep -q 'SAPISID cookie present' /tmp/reelbox-out
+if grep -q 'secure-papisid-secret' /tmp/reelbox-out; then
+  fail "secure papisid leaked"
+fi
+
+echo "dry-run youtube-account accepts a name, a handle, and a channel URL"
+yfile=$(write_youtube_cookies 600)
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" INCLUDE=memes \
+  "$REELBOX" --dry-run youtube-account nasa --playlist-end 2 >/tmp/reelbox-out
+grep -q 'https://www.youtube.com/@nasa/videos' /tmp/reelbox-out
+grep -q '/downloads/youtube/nasa/videos/' /tmp/reelbox-out
+grep -q '/downloads/youtube/.archive.txt' /tmp/reelbox-out
+grep -q -- '--playlist-end' /tmp/reelbox-out
+grep -q -- '--merge-output-format' /tmp/reelbox-out
+if grep -q 'instagram' /tmp/reelbox-out; then
+  fail "youtube-account should not use instagram"
+fi
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" youtube-account '@NASA' --dry-run >/tmp/reelbox-out
+grep -q 'https://www.youtube.com/@NASA/videos' /tmp/reelbox-out
+grep -q '/downloads/youtube/NASA/videos/' /tmp/reelbox-out
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" youtube-account 'https://www.youtube.com/channel/UCYO_jab_esuFRV4b17AJtAw' --dry-run >/tmp/reelbox-out
+grep -q 'https://www.youtube.com/channel/UCYO_jab_esuFRV4b17AJtAw/videos' /tmp/reelbox-out
+grep -q '/downloads/youtube/UCYO_jab_esuFRV4b17AJtAw/videos/' /tmp/reelbox-out
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" youtube-account 'https://www.youtube.com/c/3blue1brown' --dry-run >/tmp/reelbox-out
+grep -q 'https://www.youtube.com/c/3blue1brown/videos' /tmp/reelbox-out
+grep -q '/downloads/youtube/3blue1brown/videos/' /tmp/reelbox-out
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" youtube-account 'https://m.youtube.com/user/NASAtelevision/' --dry-run >/tmp/reelbox-out
+grep -q 'https://www.youtube.com/user/NASAtelevision/videos' /tmp/reelbox-out
+grep -q '/downloads/youtube/NASAtelevision/videos/' /tmp/reelbox-out
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" youtube-account 'https://www.youtube.com/@nasa/shorts?si=abc#frag' --dry-run >/tmp/reelbox-out
+grep -q 'https://www.youtube.com/@nasa/shorts' /tmp/reelbox-out
+if grep -q 'si=abc' /tmp/reelbox-out; then
+  fail "channel URL query should be dropped"
+fi
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" youtube-account 'https://www.youtube.com:443/@nasa%2Dtv' --dry-run >/tmp/reelbox-out
+grep -q 'https://www.youtube.com/@nasa-tv/videos' /tmp/reelbox-out
+grep -q '/downloads/youtube/nasa-tv/videos/' /tmp/reelbox-out
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" youtube-account UCYO_jab_esuFRV4b17AJtAw --dry-run >/tmp/reelbox-out
+grep -q 'https://www.youtube.com/channel/UCYO_jab_esuFRV4b17AJtAw/videos' /tmp/reelbox-out
+
+echo "youtube-account rejects videos, other sites, and path tricks"
+reject_channel() {
+  local label="$1"
+  shift
+  if COOKIES="$yfile" "$REELBOX" youtube-account "$@" --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+    fail "$label should fail"
+  fi
+  grep -q 'Not a YouTube channel' /tmp/reelbox-err
+}
+reject_channel 'watch url' 'https://www.youtube.com/watch?v=abcdefghijk'
+reject_channel 'youtu.be' 'https://youtu.be/abcdefghijk'
+reject_channel 'playlist url' 'https://www.youtube.com/playlist?list=PL0123456789'
+reject_channel 'other site' 'https://example.com/@nasa'
+reject_channel 'path' '../etc/passwd'
+reject_channel 'reserved shorts' shorts
+reject_channel 'userinfo' 'https://user:pass@www.youtube.com/@nasa'
+reject_channel 'dotdot' 'https://www.youtube.com/c/%2e%2e'
+reject_channel 'encoded slash' 'https://www.youtube.com/@nasa%2Fsecret'
+if COOKIES="$yfile" "$REELBOX" youtube-account 'https://www.youtube.com/@nasa/playlists' --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "playlists tab should fail"
+fi
+grep -q 'Not a YouTube channel video tab' /tmp/reelbox-err
+
+echo "download accepts a youtube jar and still accepts an instagram jar"
+yfile=$(write_youtube_cookies 600)
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" download --dry-run 'https://www.youtube.com/watch?v=abcdefghijk' >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q -- '--cookies' /tmp/reelbox-out
+grep -q 'abcdefghijk' /tmp/reelbox-out
+grep -q 'LOGIN_INFO and a SAPISID cookie present' /tmp/reelbox-out
+if grep -q 'youtube-login-secret' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "download dry-run printed the youtube login cookie"
+fi
+file=$(write_cookies 600)
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
+grep -q -- '--cookies' /tmp/reelbox-out
+grep -q 'https://example.com/video.mp4' /tmp/reelbox-out
+if grep -q 'super-secret-session' /tmp/reelbox-out; then
+  fail "download dry-run printed the instagram session"
+fi
+
+echo "legacy channel URL and live tab"
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" youtube-account 'https://www.youtube.com/NASA' --dry-run >/tmp/reelbox-out
+grep -q 'https://www.youtube.com/NASA/videos' /tmp/reelbox-out
+grep -q '/downloads/youtube/NASA/videos/' /tmp/reelbox-out
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" youtube-account 'https://www.youtube.com/@nasa/live' --dry-run >/tmp/reelbox-out
+grep -q 'https://www.youtube.com/@nasa/live' /tmp/reelbox-out
+
+echo "youtube-account requires a channel and cookies"
+if COOKIES="$yfile" "$REELBOX" youtube-account --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "youtube-account without a channel should fail"
+fi
+grep -q 'Usage: ./reelbox youtube-account' /tmp/reelbox-err
+if DOWNLOADS="$TMP/downloads" COOKIES="$TMP/absent-cookies.txt" \
+  "$REELBOX" youtube-account nasa --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "youtube-account without cookies should fail"
+fi
+grep -q 'Missing' /tmp/reelbox-err
+
+echo "moved image lands in images and a video stays in videos"
+move_root="$TMP/media-move"
+mkdir -p "$move_root/youtube/nasa/videos"
+printf 'video' > "$move_root/youtube/nasa/videos/clip.mp4"
+printf 'photo' > "$move_root/youtube/nasa/videos/still.jpg"
+printf 'meta' > "$move_root/youtube/nasa/videos/still.jpg.info.json"
+printf 'thumb' > "$move_root/youtube/nasa/videos/plain.webp"
+awk '/^youtube_move_images\(\)/,/^}$/' "$REELBOX" > "$TMP/move.sh"
+DOWNLOADS="$move_root" bash -c 'source "$1"; youtube_move_images nasa' bash "$TMP/move.sh"
+if [[ ! -f "$move_root/youtube/nasa/videos/clip.mp4" ]]; then
+  fail "mp4 should stay in videos"
+fi
+if [[ -e "$move_root/youtube/nasa/images/clip.mp4" ]]; then
+  fail "mp4 should not move to images"
+fi
+if [[ ! -f "$move_root/youtube/nasa/images/still.jpg" ]]; then
+  fail "jpg should move to images"
+fi
+if [[ ! -f "$move_root/youtube/nasa/images/still.jpg.info.json" ]]; then
+  fail "jpg sidecar should move to images"
+fi
+if [[ -e "$move_root/youtube/nasa/videos/still.jpg" ]]; then
+  fail "jpg should leave videos"
+fi
+if [[ ! -f "$move_root/youtube/nasa/images/plain.webp" ]]; then
+  fail "webp should move to images"
+fi
+mkdir -p "$TMP/downloads/youtube/watch-later/videos"
+printf 'photo' > "$TMP/downloads/youtube/watch-later/videos/keep.jpg"
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" --dry-run youtube-saved >/tmp/reelbox-out
+if [[ ! -f "$TMP/downloads/youtube/watch-later/videos/keep.jpg" ]]; then
+  fail "dry-run should not move images"
 fi
 
 echo "reelbox script tests passed"
