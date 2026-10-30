@@ -433,6 +433,58 @@ class RunTests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn('No video or audio', out.getvalue())
 
+    def test_skip_and_plan_list_print_downloads_relative_paths(self):
+        import os
+        folder = self.root / 'instagram' / 'ada' / 'saved videos'
+        folder.mkdir(parents=True)
+        kept = folder / 'someone - a very long filename.mp4'
+        kept.write_bytes(b'video')
+        kept.with_suffix('.txt').write_text('already\n', encoding='utf-8')
+        pending = folder / 'other clip.mp4'
+        pending.write_bytes(b'video')
+        seen = {}
+
+        class FakeModel:
+            def transcribe(self, path, **_kwargs):
+                seen['path'] = path
+                return [SimpleNamespace(start=0, end=1, text=' words ')], None
+
+        previous_root = self.mod.DOWNLOAD_ROOT
+        previous = os.environ.get('REELBOX_DOWNLOADS_DISPLAY')
+        self.mod.DOWNLOAD_ROOT = self.root
+        os.environ['REELBOX_DOWNLOADS_DISPLAY'] = '/Users/ada/reelbox/downloads'
+        out = io.StringIO()
+        try:
+            status = self.mod.run(
+                [folder],
+                model_name='base',
+                model_dir=self.root / 'models',
+                allow_download=True,
+                force=False,
+                language=None,
+                factory=lambda *_args, **_kwargs: FakeModel(),
+                stdout=out,
+            )
+        finally:
+            self.mod.DOWNLOAD_ROOT = previous_root
+            if previous is None:
+                os.environ.pop('REELBOX_DOWNLOADS_DISPLAY', None)
+            else:
+                os.environ['REELBOX_DOWNLOADS_DISPLAY'] = previous
+        text = out.getvalue()
+        self.assertEqual(status, 0)
+        self.assertIn(
+            'skip downloads/instagram/ada/saved videos/someone - a very long filename.mp4 (transcript exists)',
+            text,
+        )
+        self.assertIn('  downloads/instagram/ada/saved videos/other clip.mp4', text)
+        self.assertIn('wrote downloads/instagram/ada/saved videos/other clip.txt', text)
+        self.assertNotIn('/Users/ada', text)
+        self.assertNotIn(str(self.root), text)
+        self.assertEqual(Path(seen['path']), pending)
+        self.assertEqual(kept.with_suffix('.txt').read_text(encoding='utf-8'), 'already\n')
+        self.assertEqual(pending.with_suffix('.txt').read_text(encoding='utf-8'), 'words\n')
+
 
 class CliTests(unittest.TestCase):
     def setUp(self):
@@ -496,7 +548,7 @@ class CliTests(unittest.TestCase):
         with self.assertRaises(self.mod.UserError):
             self.mod.validate_language('en-US')
 
-    def test_shown_path_uses_the_host_downloads_directory(self):
+    def test_shown_path_is_relative_to_downloads(self):
         import os
         import tempfile
         root = Path(tempfile.mkdtemp())
@@ -509,9 +561,13 @@ class CliTests(unittest.TestCase):
         self.mod.DOWNLOAD_ROOT = root
         os.environ['REELBOX_DOWNLOADS_DISPLAY'] = '/Users/ada/reelbox/downloads'
         try:
+            self.assertEqual(self.mod.shown_path(media), 'downloads/instagram/clip.mp4')
+            self.assertNotIn('/Users/ada', self.mod.shown_path(media))
+            host = Path('/Users/ada/reelbox/downloads/youtube/watch-later/videos/clip.mp4')
+            self.mod.DOWNLOAD_ROOT = Path('/downloads')
             self.assertEqual(
-                self.mod.shown_path(media),
-                '/Users/ada/reelbox/downloads/instagram/clip.mp4',
+                self.mod.shown_path(host),
+                'downloads/youtube/watch-later/videos/clip.mp4',
             )
             self.assertEqual(self.mod.shown_path(Path('/tmp/elsewhere.mp4')), '/tmp/elsewhere.mp4')
         finally:

@@ -44,12 +44,16 @@ printf 'clash' > "$root/instagram/ada/Trips/videos-would-be"
 mkdir -p "$root/instagram/ada/Trips/videos"
 printf 'existing' > "$root/instagram/ada/Trips/videos/someone - VID.mp4"
 
-"$SCRIPT" "$root" >/tmp/move-out
-grep -q 'moved instagram/ada/Trips/someone - VID.mp4.info.json -> instagram/ada/Trips/videos/someone - VID.mp4.info.json' /tmp/move-out
-grep -q 'moved instagram/ada/Trips/someone - VID.txt -> instagram/ada/Trips/videos/someone - VID.txt' /tmp/move-out
-grep -q 'moved instagram/ada/Trips/someone - VID.vtt -> instagram/ada/Trips/videos/someone - VID.vtt' /tmp/move-out
-grep -q 'moved instagram/ada/Trips/someone - PIC.jpg -> instagram/ada/Trips/images/someone - PIC.jpg' /tmp/move-out
-grep -q 'moved instagram/ada/Trips/someone - PIC.jpg.info.json -> instagram/ada/Trips/images/someone - PIC.jpg.info.json' /tmp/move-out
+"$SCRIPT" "$root" >/tmp/move-out 2>/tmp/move-err
+grep -q 'moved downloads/instagram/ada/Trips/someone - VID.mp4.info.json -> downloads/instagram/ada/Trips/videos/someone - VID.mp4.info.json' /tmp/move-out
+grep -q 'moved downloads/instagram/ada/Trips/someone - VID.txt -> downloads/instagram/ada/Trips/videos/someone - VID.txt' /tmp/move-out
+grep -q 'moved downloads/instagram/ada/Trips/someone - VID.vtt -> downloads/instagram/ada/Trips/videos/someone - VID.vtt' /tmp/move-out
+grep -q 'moved downloads/instagram/ada/Trips/someone - PIC.jpg -> downloads/instagram/ada/Trips/images/someone - PIC.jpg' /tmp/move-out
+grep -q 'moved downloads/instagram/ada/Trips/someone - PIC.jpg.info.json -> downloads/instagram/ada/Trips/images/someone - PIC.jpg.info.json' /tmp/move-out
+grep -q 'keep downloads/instagram/ada/Trips/videos/someone - VID.mp4' /tmp/move-err
+if grep -F -q "$root" /tmp/move-out /tmp/move-err; then
+  fail "a printed path was absolute"
+fi
 if grep -q 'someone - VID.mp4 ->' /tmp/move-out; then
   fail "an existing destination should be kept"
 fi
@@ -87,7 +91,7 @@ if [[ -e "$root/instagram/ada/Trips/someone - PIC.jpg" ]]; then
   fail "the photo should leave the collection root"
 fi
 
-"$SCRIPT" "$root" >/tmp/move-out2
+"$SCRIPT" "$root" >/tmp/move-out2 2>/tmp/move-err2
 if grep -q '^moved ' /tmp/move-out2; then
   fail "a second run should not move files again"
 fi

@@ -249,6 +249,58 @@ need_image() {
   fi
 }
 
+# --- download path display (tested) ---
+# Printed paths are downloads/<rest>. Replace the host folder first: it ends
+# in /downloads/, and replacing that suffix first would glue the parent name
+# onto "downloads". Writing still uses the real directory.
+replace_literal() {
+  local text="$1" search="$2" repl="$3" result=""
+  if [[ -z "$search" || -z "$text" ]]; then
+    printf '%s' "$text"
+    return 0
+  fi
+  while [[ "$text" == *"$search"* ]]; do
+    result+="${text%%"$search"*}${repl}"
+    text="${text#*"$search"}"
+  done
+  printf '%s%s' "$result" "$text"
+}
+
+shorten_download_line() {
+  local line="$1" host
+  host="${DOWNLOADS:-}"
+  host="${host%/}"
+  if [[ -n "$host" ]]; then
+    line=$(replace_literal "$line" "${host}/" "downloads/")
+  fi
+  line=$(replace_literal "$line" "/downloads/" "downloads/")
+  printf '%s' "$line"
+}
+
+shorten_download_stream() {
+  local line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    printf '%s\n' "$(shorten_download_line "$line")"
+  done
+}
+
+shorten_podman_output() {
+  local status fifo_dir out_pid err_pid
+  status=0
+  fifo_dir=$(mktemp -d "${TMPDIR:-/tmp}/reelbox-paths.XXXXXX")
+  mkfifo "$fifo_dir/out" "$fifo_dir/err"
+  shorten_download_stream < "$fifo_dir/out" &
+  out_pid=$!
+  shorten_download_stream >&2 < "$fifo_dir/err" &
+  err_pid=$!
+  "$@" > "$fifo_dir/out" 2> "$fifo_dir/err" || status=$?
+  wait "$out_pid" || true
+  wait "$err_pid" || true
+  rm -rf "$fifo_dir"
+  return "$status"
+}
+# --- end download path display ---
+
 run_podman() {
   local cmd
   cmd=(podman run --rm --pull=never --userns=keep-id)
@@ -288,7 +340,8 @@ run_podman() {
   if [[ "${MOUNT_COOKIES:-0}" == 1 ]]; then
     warn_shared_path "$COOKIES" "cookies"
   fi
-  "${cmd[@]}"
+  # yt-dlp prints the container path it writes. Show downloads/<rest> instead.
+  shorten_podman_output "${cmd[@]}"
 }
 
 run_yt() {
@@ -784,7 +837,7 @@ container_media_path() {
   local input="$1"
   local downloads norm rel
   if [[ -z "$input" ]]; then
-    echo "transcribe needs a file or folder under $DOWNLOADS." >&2
+    echo "transcribe needs a file or folder under downloads." >&2
     return 2
   fi
   downloads=$(normalize_path "$DOWNLOADS")
@@ -797,7 +850,7 @@ container_media_path() {
           return 0
           ;;
       esac
-      echo "transcribe only reads files inside the downloads directory (got $input)." >&2
+      echo "transcribe only reads files inside the downloads directory (got $(shorten_download_line "$input"))." >&2
       return 2
       ;;
   esac
@@ -821,7 +874,7 @@ container_media_path() {
       return 0
       ;;
   esac
-  echo "transcribe only reads files inside $DOWNLOADS (got $input)." >&2
+  echo "transcribe only reads files inside the downloads directory (got $(shorten_download_line "$input"))." >&2
   return 2
 }
 
@@ -892,7 +945,6 @@ cmd_transcribe() {
     -e REELBOX_WHISPER_MODEL_DIR=/var/cache/whisper
     -e "REELBOX_WHISPER_ALLOW_DOWNLOAD=$allow_download"
     -e HF_HUB_DISABLE_TELEMETRY=1
-    -e "REELBOX_DOWNLOADS_DISPLAY=$DOWNLOADS"
     -e "REELBOX_WHISPER_CACHE_DISPLAY=$WHISPER_CACHE"
   )
   EXTRA_VOLUME_ARGS=(-v "$WHISPER_CACHE:/var/cache/whisper")
@@ -1598,8 +1650,7 @@ cmd_youtube_saved() {
       run_yt --cookies /cookies/cookies.txt --flat-playlist --skip-download --no-write-info-json \
         --ignore-errors --print '%(title)s | %(id)s | %(url)s' \
         'https://www.youtube.com/feed/playlists'
-      printf 'dry-run: playlist %s -> /downloads/youtube/%s/videos/ --download-archive /downloads/youtube/.archive.txt' \
-        "$YOUTUBE_LIST_FOLDER" "$YOUTUBE_LIST_FOLDER"
+      printf '%s' "$(shorten_download_line "dry-run: playlist ${YOUTUBE_LIST_FOLDER} -> /downloads/youtube/${YOUTUBE_LIST_FOLDER}/videos/ --download-archive /downloads/youtube/.archive.txt")"
       if [[ $# -gt 0 ]]; then
         printf ' %q' "$@"
       fi

@@ -41,6 +41,20 @@ if [[ $# -gt 1 ]]; then
 fi
 
 DOWNLOADS="${1:-$ROOT/downloads}"
+
+# Console path relative to the downloads directory. The move still uses the real path.
+show_path() {
+  local path="$1" root
+  root="${DOWNLOADS%/}"
+  case "$path" in
+    "$root") printf 'downloads' ;;
+    "$root"/*) printf 'downloads/%s' "${path#"$root"/}" ;;
+    /downloads) printf 'downloads' ;;
+    /downloads/*) printf 'downloads/%s' "${path#/downloads/}" ;;
+    *) printf '%s' "$path" ;;
+  esac
+}
+
 MOVED=0
 KEPT=0
 SAW_INSTAGRAM=0
@@ -88,13 +102,13 @@ relocate_file() {
   dest="$dest_dir/$base"
   if [[ -e "$dest" || -L "$dest" ]]; then
     KEPT=$((KEPT + 1))
-    echo "keep $dest" >&2
+    echo "keep $(show_path "$dest")" >&2
     return 0
   fi
   mkdir -p -- "$dest_dir"
   mv -- "$src" "$dest"
   MOVED=$((MOVED + 1))
-  echo "moved ${src#"$DOWNLOADS/"} -> ${dest#"$DOWNLOADS/"}"
+  echo "moved $(show_path "$src") -> $(show_path "$dest")"
 }
 
 # Videos and their sidecars go to videos/. Remaining images go to images/.
@@ -152,7 +166,7 @@ is_saved_or_account_folder() {
 move_instagram_lists() {
   local root="$DOWNLOADS/instagram" account name list list_name
   if [[ ! -d "$root" ]]; then
-    echo "No Instagram downloads at $root"
+    echo "No Instagram downloads at $(show_path "$root")"
     return 0
   fi
   SAW_INSTAGRAM=1
