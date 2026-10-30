@@ -484,8 +484,11 @@ echo "youtube-saved treats a bare word as a playlist name, not a channel"
 DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
   "$REELBOX" youtube-saved nasa --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err
 grep -q 'feed/playlists' /tmp/reelbox-out
-grep -q '/downloads/youtube/nasa/videos/' /tmp/reelbox-out
-grep -q '/downloads/youtube/.archive.txt' /tmp/reelbox-out
+grep -q 'downloads/youtube/nasa/videos/' /tmp/reelbox-out
+grep -q 'downloads/youtube/.archive.txt' /tmp/reelbox-out
+if grep -q '/downloads/youtube/nasa/videos/' /tmp/reelbox-out; then
+  fail "named playlist dry-run should not print the container path"
+fi
 if grep -q '@nasa' /tmp/reelbox-out; then
   fail "youtube-saved should not download the nasa channel"
 fi
@@ -760,6 +763,46 @@ if bash -c 'source "$1"; printf "%s\n" \
   "Road Trips | PLzzzzzzzzzz | https://www.youtube.com/playlist?list=PLzzzzzzzzzz" \
   | youtube_match_playlist_catalog "Road Trips"' bash "$TMP/match.sh" >/tmp/reelbox-out; then
   fail "two playlists with the same title should not pick one"
+fi
+
+echo "printed download paths are relative to downloads"
+sed -n '/^# --- download path display (tested) ---$/,/^# --- end download path display ---$/p' "$REELBOX" > "$TMP/paths.sh"
+shown=$(DOWNLOADS=/Users/ada/reelbox/downloads bash -c 'source "$1"; shorten_download_line "[download] Destination: /Users/ada/reelbox/downloads/instagram/ada/saved videos/someone - a very long filename.mp4"' bash "$TMP/paths.sh")
+if [[ "$shown" != "[download] Destination: downloads/instagram/ada/saved videos/someone - a very long filename.mp4" ]]; then
+  fail "host download path was not shortened: $shown"
+fi
+shown=$(DOWNLOADS=/Users/ada/reelbox/downloads bash -c 'source "$1"; shorten_download_line "[download] Destination: /downloads/youtube/watch-later/videos/A Long Title [abcdefghijk].mp4"' bash "$TMP/paths.sh")
+if [[ "$shown" != "[download] Destination: downloads/youtube/watch-later/videos/A Long Title [abcdefghijk].mp4" ]]; then
+  fail "container download path was not shortened: $shown"
+fi
+shown=$(DOWNLOADS=/Users/ada/reelbox/downloads bash -c 'source "$1"; shorten_download_line "$2"' bash "$TMP/paths.sh" \
+  '[Merger] Merging formats into "/downloads/youtube/nasa/videos/clip.mp4"')
+if [[ "$shown" != '[Merger] Merging formats into "downloads/youtube/nasa/videos/clip.mp4"' ]]; then
+  fail "quoted download path was not shortened: $shown"
+fi
+shown=$(DOWNLOADS=/Users/ada/reelbox/downloads bash -c 'source "$1"; shorten_download_line "Missing /Users/ada/reelbox/secrets/cookies.txt"' bash "$TMP/paths.sh")
+if [[ "$shown" != "Missing /Users/ada/reelbox/secrets/cookies.txt" ]]; then
+  fail "a path outside downloads was rewritten: $shown"
+fi
+if DOWNLOADS=/Users/ada/reelbox/downloads bash -c 'source "$1"; shorten_podman_output false' bash "$TMP/paths.sh"; then
+  fail "a failed command should still fail after path shortening"
+fi
+captured=$(DOWNLOADS=/Users/ada/reelbox/downloads bash -c '
+  source "$1"
+  shorten_podman_output printf "%s\n" \
+    "Road Trips | PLabcdefghij | https://www.youtube.com/playlist?list=PLabcdefghij" \
+    "[download] Destination: /downloads/youtube/Road Trips/videos/A Long Title [abc].mp4"
+' bash "$TMP/paths.sh")
+if [[ "$captured" != "Road Trips | PLabcdefghij | https://www.youtube.com/playlist?list=PLabcdefghij
+[download] Destination: downloads/youtube/Road Trips/videos/A Long Title [abc].mp4" ]]; then
+  fail "shortened command output changed the playlist line: $captured"
+fi
+err=$(DOWNLOADS=/Users/ada/reelbox/downloads bash -c '
+  source "$1"
+  shorten_podman_output bash -c "printf \"%s\n\" \"failed /downloads/instagram/ada/saved videos/clip.mp4\" >&2"
+' bash "$TMP/paths.sh" 2>&1 >/dev/null)
+if [[ "$err" != "failed downloads/instagram/ada/saved videos/clip.mp4" ]]; then
+  fail "stderr download path was not shortened: $err"
 fi
 
 echo "reelbox has no organize command and does not move lists itself"
