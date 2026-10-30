@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
-# One-time move of Instagram collection downloads into per-list folders.
+# One-time move of Instagram downloads into per-list folders.
 # Run it once, then delete this file. It is not a reelbox command.
 # YouTube has no old list layout; this script does not touch it.
 #
-# A collection used to store every file directly in the collection folder:
-#   downloads/instagram/<you>/<collection>/<file>
-# Lists now use videos and images under that same collection:
-#   downloads/instagram/<you>/<collection>/videos/<file>
-#   downloads/instagram/<you>/<collection>/images/<file>
+# A file in saved videos moves to <you>/<collection>/saved videos when the
+# .info.json next to it names one collection. Images in saved images move to
+# <you>/<collection>/saved images the same way. No collection in that metadata
+# means the file stays and the script says so.
 #
-# The all-saved feed (saved videos, saved images) and an account's own
-# videos and images stay where they are. The download archive is not changed.
+# A collection that already has files sitting directly in its folder still
+# splits those into videos/ and images/. The download archive is not changed.
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -19,13 +18,16 @@ usage() {
   cat <<EOF
 Usage: scripts/move-instagram-lists-once.sh [downloads_dir]
 
-One-time. Move a named Instagram collection into that collection's videos and images folders, then delete this script. It is not a reelbox command.
+One-time. Move Instagram downloads into the collection named beside each file, then delete this script. It is not a reelbox command.
 
-  downloads/instagram/<you>/<collection>/<file>
-    videos -> downloads/instagram/<you>/<collection>/videos/
-    images -> downloads/instagram/<you>/<collection>/images/
+  downloads/instagram/<you>/saved videos/<file>
+    -> downloads/instagram/<you>/<collection>/saved videos/<file>
+  downloads/instagram/<you>/saved images/<file>
+    -> downloads/instagram/<you>/<collection>/saved images/<file>
 
-saved videos and saved images are already where a download goes when you do not name a collection. This script leaves them in place and says so. Account folders (videos, images) and YouTube are left alone. The download archive is not changed.
+The collection is read from the .info.json next to the file: list_name, collection_name, collection, a saved-collection URL, or playlist_title when that title is not saved videos or saved images. If the file has no collection, it stays and the script says so.
+
+Files already sitting directly in a collection folder still move into videos/ and images/ under that folder. Account folders and YouTube are left alone. The download archive is not changed. python3 reads the local info json only. This script does not call Instagram.
 
 downloads_dir defaults to $ROOT/downloads.
 EOF
@@ -44,7 +46,7 @@ DOWNLOADS="${1:-$ROOT/downloads}"
 MOVED=0
 KEPT=0
 SAW_INSTAGRAM=0
-SAVED_FEED_LEFT=""
+SAVED_KEPT=0
 
 media_kind() {
   local ext
@@ -150,31 +152,226 @@ is_saved_or_account_folder() {
   return 1
 }
 
-# saved videos and saved images are still the all-saved feed. Record them so
-# the summary can say they stay, instead of looking like nothing was found.
-record_saved_feed() {
-  local dir="$1" rel count=0 item
-  [[ -d "$dir" && ! -L "$dir" ]] || return 0
-  for item in "$dir"/*; do
-    [[ -e "$item" || -L "$item" ]] || continue
-    count=$((count + 1))
-  done
-  rel="${dir#"$DOWNLOADS/"}"
-  if [[ "$count" -eq 1 ]]; then
-    SAVED_FEED_LEFT="${SAVED_FEED_LEFT}  ${rel} (1 file)"$'\n'
-  else
-    SAVED_FEED_LEFT="${SAVED_FEED_LEFT}  ${rel} (${count} files)"$'\n'
+info_json_for() {
+  local file="$1" dir base stem
+  dir=$(dirname -- "$file")
+  base=$(basename -- "$file")
+  if [[ -f "$dir/$base.info.json" ]]; then
+    printf '%s\n' "$dir/$base.info.json"
+    return 0
   fi
+  stem=$(file_stem "$base")
+  if [[ -f "$dir/$stem.info.json" ]]; then
+    printf '%s\n' "$dir/$stem.info.json"
+    return 0
+  fi
+  return 1
 }
 
-explain_scope() {
-  echo "This script only moves a named collection whose files sit directly in downloads/instagram/<you>/<collection>/ into videos/ and images/ under that collection."
-  if [[ -n "$SAVED_FEED_LEFT" ]]; then
-    echo "saved videos and saved images are already where a download goes when you do not name a collection. Those files stay in place:"
-    printf '%s' "$SAVED_FEED_LEFT"
-  else
-    echo "saved videos and saved images are already the all-saved feed. This script does not move them."
+# Prints one line: status, then a tab and the collection name when status is ok.
+# Reads only the local info json. Does not call Instagram.
+collection_from_info_json() {
+  local json="$1"
+  if [[ ! -f "$json" ]]; then
+    printf 'no-json\n'
+    return 0
   fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "python3 is required to read the info json next to a download. This script does not call Instagram." >&2
+    exit 2
+  fi
+  python3 - "$json" << 'PY'
+import json
+import re
+import sys
+import urllib.parse
+
+RESERVED = {
+    'saved videos', 'saved images', 'saved reels', 'saved posts',
+    'videos', 'images', 'collections', 'saved',
+}
+
+
+def safe_label(text):
+    cleaned = re.sub(r'[\x00-\x1f<>:"/\\|?*%]+', '-', str(text or '')).strip(' .-')
+    cleaned = cleaned[:80]
+    if cleaned in ('', '.', '..') or '/' in cleaned:
+        return ''
+    if cleaned.casefold() in RESERVED:
+        return ''
+    return cleaned
+
+
+def usable(value):
+    if not isinstance(value, str):
+        return ''
+    return safe_label(urllib.parse.unquote(value.strip()))
+
+
+def names_from_url(url):
+    if not isinstance(url, str) or 'instagram.com' not in url.lower():
+        return []
+    parsed = urllib.parse.urlparse(url)
+    query = urllib.parse.parse_qs(parsed.query).get('collection') or []
+    found = []
+    for item in query:
+        name = usable(item)
+        if name and name not in found:
+            found.append(name)
+    if found:
+        return found
+    parts = [part for part in parsed.path.split('/') if part]
+    if len(parts) >= 4 and parts[1] == 'saved':
+        slug = parts[2]
+        if slug in ('all-posts', 'collections', 'by-name'):
+            return []
+        name = usable(urllib.parse.unquote(slug))
+        if name:
+            return [name]
+    return []
+
+
+def main():
+    path = sys.argv[1]
+    try:
+        with open(path, encoding='utf-8') as handle:
+            info = json.load(handle)
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        print('bad-json')
+        return
+    if not isinstance(info, dict):
+        print('no-collection')
+        return
+    for key in ('list_name', 'collection_name', 'collection'):
+        value = info.get(key)
+        if isinstance(value, list):
+            names = []
+            for item in value:
+                name = usable(item)
+                if name and name not in names:
+                    names.append(name)
+            if len(names) > 1:
+                print('many')
+                return
+            if len(names) == 1:
+                print('ok\t' + names[0])
+                return
+        else:
+            name = usable(value)
+            if name:
+                print('ok\t' + name)
+                return
+    for key in ('original_url', 'webpage_url', 'playlist_webpage_url', 'url'):
+        names = names_from_url(info.get(key))
+        if len(names) > 1:
+            print('many')
+            return
+        if len(names) == 1:
+            print('ok\t' + names[0])
+            return
+    for key in ('playlist_title', 'playlist'):
+        name = usable(info.get(key))
+        if name:
+            print('ok\t' + name)
+            return
+    print('no-collection')
+
+
+main()
+PY
+}
+
+move_stem() {
+  local src_file="$1" dest_dir="$2" dir stem base item list
+  dir=$(dirname -- "$src_file")
+  base=$(basename -- "$src_file")
+  stem=$(file_stem "$base")
+  list=$(mktemp)
+  for item in "$dir"/*; do
+    [[ -e "$item" || -L "$item" ]] || continue
+    [[ -d "$item" ]] && continue
+    base=$(basename -- "$item")
+    if matches_stem "$base" "$stem"; then
+      printf '%s\n' "$item" >> "$list"
+    fi
+  done
+  while IFS= read -r item || [[ -n "$item" ]]; do
+    [[ -n "$item" ]] || continue
+    relocate_file "$item" "$dest_dir"
+  done < "$list"
+  rm -f -- "$list"
+}
+
+place_saved_file() {
+  local file="$1" kind="$2" account="$3"
+  local json result status collection rel
+  rel="${file#"$DOWNLOADS/"}"
+  json=""
+  if json=$(info_json_for "$file"); then
+    :
+  fi
+  if [[ -z "$json" ]]; then
+    result="no-json"
+  else
+    result=$(collection_from_info_json "$json")
+  fi
+  status="${result%%$'\t'*}"
+  if [[ "$result" == *$'\t'* ]]; then
+    collection="${result#*$'\t'}"
+  else
+    collection=""
+  fi
+  case "$status" in
+    ok)
+      case "$collection" in
+        ''|'.'|'..'|*'/'*|*\\*)
+          SAVED_KEPT=$((SAVED_KEPT + 1))
+          echo "keep $rel (no collection; the name in the info json is not a folder name)"
+          return 0
+          ;;
+      esac
+      move_stem "$file" "$account/$collection/$kind"
+      ;;
+    no-json)
+      SAVED_KEPT=$((SAVED_KEPT + 1))
+      echo "keep $rel (no collection; no info json next to the file)"
+      ;;
+    bad-json)
+      SAVED_KEPT=$((SAVED_KEPT + 1))
+      echo "keep $rel (no collection; could not read the info json)"
+      ;;
+    many)
+      SAVED_KEPT=$((SAVED_KEPT + 1))
+      echo "keep $rel (no collection; the info json names more than one collection)"
+      ;;
+    *)
+      SAVED_KEPT=$((SAVED_KEPT + 1))
+      echo "keep $rel (no collection in the info json)"
+      ;;
+  esac
+}
+
+move_saved_feed_dir() {
+  local src="$1" kind="$2" account="$3" want item base list
+  [[ -d "$src" && ! -L "$src" ]] || return 0
+  if [[ "$kind" == "saved videos" ]]; then
+    want=video
+  else
+    want=image
+  fi
+  list=$(mktemp)
+  for item in "$src"/*; do
+    [[ -f "$item" ]] || continue
+    base=$(basename -- "$item")
+    if [[ "$(media_kind "$base")" == "$want" ]]; then
+      printf '%s\n' "$item" >> "$list"
+    fi
+  done
+  while IFS= read -r item || [[ -n "$item" ]]; do
+    [[ -n "$item" ]] || continue
+    place_saved_file "$item" "$kind" "$account"
+  done < "$list"
+  rm -f -- "$list"
 }
 
 move_instagram_lists() {
@@ -190,17 +387,13 @@ move_instagram_lists() {
     case "$name" in
       .*) continue ;;
     esac
+    move_saved_feed_dir "$account/saved videos" "saved videos" "$account"
+    move_saved_feed_dir "$account/saved images" "saved images" "$account"
     for list in "$account"/*; do
       [[ -d "$list" && ! -L "$list" ]] || continue
       list_name=$(basename -- "$list")
       case "$list_name" in
         .*) continue ;;
-      esac
-      case "$list_name" in
-        'saved videos'|'saved images')
-          record_saved_feed "$list"
-          continue
-          ;;
       esac
       if is_saved_or_account_folder "$list_name"; then
         continue
@@ -214,14 +407,16 @@ move_instagram_lists
 if [[ "$SAW_INSTAGRAM" != 1 ]]; then
   exit 0
 fi
-if [[ "$MOVED" -eq 0 && "$KEPT" -eq 0 ]]; then
-  echo "No named collection files to move."
-else
-  if [[ "$MOVED" -gt 0 ]]; then
-    echo "Moved $MOVED file(s). Delete scripts/move-instagram-lists-once.sh when you are done. This is one-time and not a reelbox command."
-  fi
-  if [[ "$KEPT" -gt 0 ]]; then
-    echo "Left $KEPT file(s) in place because the destination already exists."
-  fi
+if [[ "$MOVED" -gt 0 ]]; then
+  echo "Moved $MOVED file(s). Delete scripts/move-instagram-lists-once.sh when you are done. This is one-time and not a reelbox command."
 fi
-explain_scope
+if [[ "$KEPT" -gt 0 ]]; then
+  echo "Left $KEPT file(s) in place because the destination already exists."
+fi
+if [[ "$SAVED_KEPT" -gt 0 ]]; then
+  echo "Left $SAVED_KEPT saved file(s) in place because the info json names no single collection."
+fi
+if [[ "$MOVED" -eq 0 && "$KEPT" -eq 0 && "$SAVED_KEPT" -eq 0 ]]; then
+  echo "No named collection files to move."
+  echo "A file in saved videos or saved images moves only when its info json names one collection."
+fi

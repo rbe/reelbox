@@ -46,10 +46,10 @@ printf 'existing' > "$root/instagram/ada/Trips/videos/someone - VID.mp4"
 
 "$SCRIPT" "$root" >/tmp/move-out
 grep -q 'moved instagram/ada/Trips/someone - VID.mp4.info.json -> instagram/ada/Trips/videos/someone - VID.mp4.info.json' /tmp/move-out
-grep -q 'instagram/ada/saved videos' /tmp/move-out
-grep -q 'stay in place' /tmp/move-out
-if grep -q 'No Instagram collection files to move' /tmp/move-out; then
-  fail "do not claim there is nothing to move without saying saved videos stay"
+grep -q 'keep instagram/ada/saved videos/keep.mp4 (no collection; no info json next to the file)' /tmp/move-out
+grep -q 'keep instagram/ada/saved images/keep.jpg (no collection; no info json next to the file)' /tmp/move-out
+if grep -q 'already where a download goes' /tmp/move-out; then
+  fail "a file with no collection stays, but do not claim saved videos are already sorted"
 fi
 grep -q 'moved instagram/ada/Trips/someone - VID.txt -> instagram/ada/Trips/videos/someone - VID.txt' /tmp/move-out
 grep -q 'moved instagram/ada/Trips/someone - VID.vtt -> instagram/ada/Trips/videos/someone - VID.vtt' /tmp/move-out
@@ -102,29 +102,56 @@ empty="$TMP/empty-downloads"
 "$SCRIPT" "$empty" >/tmp/move-out3
 grep -q 'No Instagram downloads' /tmp/move-out3
 
-echo "saved videos and saved images are already the all-saved feed"
-saved_only="$TMP/saved-only"
-mkdir -p "$saved_only/instagram/ada/saved videos" "$saved_only/instagram/ada/saved images"
-printf 'video' > "$saved_only/instagram/ada/saved videos/clip.mp4"
-printf 'words' > "$saved_only/instagram/ada/saved videos/clip.txt"
-printf 'photo' > "$saved_only/instagram/ada/saved images/pic.jpg"
-"$SCRIPT" "$saved_only" >/tmp/saved-only-out
-if grep -q '^moved ' /tmp/saved-only-out; then
-  fail "saved videos and saved images must not be moved"
+echo "saved feed files move only when the info json names one collection"
+meta="$TMP/meta"
+vid="$meta/instagram/ada/saved videos"
+img="$meta/instagram/ada/saved images"
+mkdir -p "$vid" "$img" "$meta/youtube/watch-later/videos"
+printf 'video' > "$vid/clip.mp4"
+printf 'words' > "$vid/clip.txt"
+printf 'timed' > "$vid/clip.vtt"
+printf 'plain' > "$vid/plain.mp4"
+printf 'bad' > "$vid/bad.mp4"
+printf 'many' > "$vid/many.mp4"
+printf 'photo' > "$img/pic.jpg"
+printf 'orphan' > "$img/orphan.jpg"
+printf 'yt' > "$meta/youtube/watch-later/videos/clip.mp4"
+printf 'archive' > "$meta/instagram/.archive.txt"
+printf '%s\n' '{"list_name":"My Reels","playlist_title":"saved videos","id":"clip"}' > "$vid/clip.mp4.info.json"
+printf '%s\n' '{"playlist_title":"saved videos","id":"plain"}' > "$vid/plain.mp4.info.json"
+printf '%s\n' '{not json' > "$vid/bad.mp4.info.json"
+printf '%s\n' '{"collection":["Trips","Beach"],"playlist_title":"saved videos"}' > "$vid/many.mp4.info.json"
+printf '%s\n' '{"webpage_url":"https://www.instagram.com/ada/saved/Beach/1819/","playlist_title":"saved images"}' > "$img/pic.jpg.info.json"
+"$SCRIPT" "$meta" >/tmp/meta-out
+grep -q 'moved instagram/ada/saved videos/clip.mp4 -> instagram/ada/My Reels/saved videos/clip.mp4' /tmp/meta-out
+grep -q 'moved instagram/ada/saved videos/clip.txt -> instagram/ada/My Reels/saved videos/clip.txt' /tmp/meta-out
+grep -q 'moved instagram/ada/saved videos/clip.vtt -> instagram/ada/My Reels/saved videos/clip.vtt' /tmp/meta-out
+grep -q 'moved instagram/ada/saved videos/clip.mp4.info.json -> instagram/ada/My Reels/saved videos/clip.mp4.info.json' /tmp/meta-out
+grep -q 'moved instagram/ada/saved images/pic.jpg -> instagram/ada/Beach/saved images/pic.jpg' /tmp/meta-out
+grep -q 'keep instagram/ada/saved videos/plain.mp4 (no collection in the info json)' /tmp/meta-out
+grep -q 'keep instagram/ada/saved videos/bad.mp4 (no collection; could not read the info json)' /tmp/meta-out
+grep -q 'keep instagram/ada/saved videos/many.mp4 (no collection; the info json names more than one collection)' /tmp/meta-out
+grep -q 'keep instagram/ada/saved images/orphan.jpg (no collection; no info json next to the file)' /tmp/meta-out
+if [[ ! -f "$meta/instagram/ada/My Reels/saved videos/clip.mp4" ]]; then
+  fail "a list_name should move the video under that collection"
 fi
-if grep -q 'No Instagram collection files to move' /tmp/saved-only-out; then
-  fail "say that saved videos stay, instead of only that nothing moved"
+if [[ -e "$vid/clip.mp4" || -e "$vid/clip.txt" ]]; then
+  fail "the matched video and its transcript should leave saved videos"
 fi
-grep -q 'No named collection files to move.' /tmp/saved-only-out
-grep -q 'already where a download goes when you do not name a collection' /tmp/saved-only-out
-grep -q 'instagram/ada/saved videos (2 files)' /tmp/saved-only-out
-grep -q 'instagram/ada/saved images (1 file)' /tmp/saved-only-out
-grep -q 'named collection whose files sit directly' /tmp/saved-only-out
-if [[ ! -f "$saved_only/instagram/ada/saved videos/clip.mp4" || ! -f "$saved_only/instagram/ada/saved videos/clip.txt" ]]; then
-  fail "saved videos files must stay in saved videos"
+if [[ ! -f "$vid/plain.mp4" || ! -f "$vid/bad.mp4" || ! -f "$vid/many.mp4" ]]; then
+  fail "videos with no single collection stay in saved videos"
 fi
-if [[ ! -f "$saved_only/instagram/ada/saved images/pic.jpg" ]]; then
-  fail "saved images files must stay in saved images"
+if [[ ! -f "$meta/instagram/ada/Beach/saved images/pic.jpg" ]]; then
+  fail "an image collection URL should move the photo under that collection"
+fi
+if [[ ! -f "$img/orphan.jpg" ]]; then
+  fail "an image with no collection stays in saved images"
+fi
+if [[ ! -f "$meta/youtube/watch-later/videos/clip.mp4" ]]; then
+  fail "YouTube has no list migration"
+fi
+if [[ "$(cat "$meta/instagram/.archive.txt")" != archive ]]; then
+  fail "the download archive must not change"
 fi
 
 "$SCRIPT" --help >/tmp/move-out4

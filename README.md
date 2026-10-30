@@ -97,7 +97,7 @@ If a collection is already on disk with the files sitting directly in `downloads
 scripts/move-instagram-lists-once.sh
 ```
 
-That script is one-time. It is not a `reelbox` command. Run it, check the folders, then delete `scripts/move-instagram-lists-once.sh`. Pass another directory if your downloads are not `./downloads`. It only moves a named collection whose files sit directly in that collection folder. `saved videos` and `saved images` are already where a download goes when you do not name a collection, so the script leaves them in place and says so. An account's `videos` and `images` stay put, and it does not change `downloads/instagram/.archive.txt`. YouTube has no old list layout, so those files are left alone.
+That script is one-time. It is not a `reelbox` command. Run it, check the folders, then delete `scripts/move-instagram-lists-once.sh`. Pass another directory if your downloads are not `./downloads`. For each file in `saved videos` or `saved images`, it reads the `.info.json` next to that file. `list_name`, `collection_name`, `collection`, a saved-collection URL, or a `playlist_title` that is not `saved videos` or `saved images` is the collection. The video moves to `downloads/instagram/<you>/<collection>/saved videos`, and a photo moves to `<collection>/saved images`. If that metadata names no single collection, the file stays and the script says so. It does not change `downloads/instagram/.archive.txt`. YouTube has no old list layout, so those files are left alone.
 
 ### Videos and images
 
