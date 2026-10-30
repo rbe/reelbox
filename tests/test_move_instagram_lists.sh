@@ -46,6 +46,11 @@ printf 'existing' > "$root/instagram/ada/Trips/videos/someone - VID.mp4"
 
 "$SCRIPT" "$root" >/tmp/move-out
 grep -q 'moved instagram/ada/Trips/someone - VID.mp4.info.json -> instagram/ada/Trips/videos/someone - VID.mp4.info.json' /tmp/move-out
+grep -q 'instagram/ada/saved videos' /tmp/move-out
+grep -q 'stay in place' /tmp/move-out
+if grep -q 'No Instagram collection files to move' /tmp/move-out; then
+  fail "do not claim there is nothing to move without saying saved videos stay"
+fi
 grep -q 'moved instagram/ada/Trips/someone - VID.txt -> instagram/ada/Trips/videos/someone - VID.txt' /tmp/move-out
 grep -q 'moved instagram/ada/Trips/someone - VID.vtt -> instagram/ada/Trips/videos/someone - VID.vtt' /tmp/move-out
 grep -q 'moved instagram/ada/Trips/someone - PIC.jpg -> instagram/ada/Trips/images/someone - PIC.jpg' /tmp/move-out
@@ -96,6 +101,31 @@ grep -q 'Left 1 file' /tmp/move-out2
 empty="$TMP/empty-downloads"
 "$SCRIPT" "$empty" >/tmp/move-out3
 grep -q 'No Instagram downloads' /tmp/move-out3
+
+echo "saved videos and saved images are already the all-saved feed"
+saved_only="$TMP/saved-only"
+mkdir -p "$saved_only/instagram/ada/saved videos" "$saved_only/instagram/ada/saved images"
+printf 'video' > "$saved_only/instagram/ada/saved videos/clip.mp4"
+printf 'words' > "$saved_only/instagram/ada/saved videos/clip.txt"
+printf 'photo' > "$saved_only/instagram/ada/saved images/pic.jpg"
+"$SCRIPT" "$saved_only" >/tmp/saved-only-out
+if grep -q '^moved ' /tmp/saved-only-out; then
+  fail "saved videos and saved images must not be moved"
+fi
+if grep -q 'No Instagram collection files to move' /tmp/saved-only-out; then
+  fail "say that saved videos stay, instead of only that nothing moved"
+fi
+grep -q 'No named collection files to move.' /tmp/saved-only-out
+grep -q 'already where a download goes when you do not name a collection' /tmp/saved-only-out
+grep -q 'instagram/ada/saved videos (2 files)' /tmp/saved-only-out
+grep -q 'instagram/ada/saved images (1 file)' /tmp/saved-only-out
+grep -q 'named collection whose files sit directly' /tmp/saved-only-out
+if [[ ! -f "$saved_only/instagram/ada/saved videos/clip.mp4" || ! -f "$saved_only/instagram/ada/saved videos/clip.txt" ]]; then
+  fail "saved videos files must stay in saved videos"
+fi
+if [[ ! -f "$saved_only/instagram/ada/saved images/pic.jpg" ]]; then
+  fail "saved images files must stay in saved images"
+fi
 
 "$SCRIPT" --help >/tmp/move-out4
 grep -q 'One-time' /tmp/move-out4

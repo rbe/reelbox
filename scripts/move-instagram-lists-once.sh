@@ -19,13 +19,13 @@ usage() {
   cat <<EOF
 Usage: scripts/move-instagram-lists-once.sh [downloads_dir]
 
-One-time. Move Instagram collection files into that collection's videos and images folders, then delete this script. It is not a reelbox command.
+One-time. Move a named Instagram collection into that collection's videos and images folders, then delete this script. It is not a reelbox command.
 
   downloads/instagram/<you>/<collection>/<file>
     videos -> downloads/instagram/<you>/<collection>/videos/
     images -> downloads/instagram/<you>/<collection>/images/
 
-Saved-feed folders (saved videos, saved images) and account folders (videos, images) are left alone. YouTube is left alone. The download archive is not changed.
+saved videos and saved images are already where a download goes when you do not name a collection. This script leaves them in place and says so. Account folders (videos, images) and YouTube are left alone. The download archive is not changed.
 
 downloads_dir defaults to $ROOT/downloads.
 EOF
@@ -44,6 +44,7 @@ DOWNLOADS="${1:-$ROOT/downloads}"
 MOVED=0
 KEPT=0
 SAW_INSTAGRAM=0
+SAVED_FEED_LEFT=""
 
 media_kind() {
   local ext
@@ -149,6 +150,33 @@ is_saved_or_account_folder() {
   return 1
 }
 
+# saved videos and saved images are still the all-saved feed. Record them so
+# the summary can say they stay, instead of looking like nothing was found.
+record_saved_feed() {
+  local dir="$1" rel count=0 item
+  [[ -d "$dir" && ! -L "$dir" ]] || return 0
+  for item in "$dir"/*; do
+    [[ -e "$item" || -L "$item" ]] || continue
+    count=$((count + 1))
+  done
+  rel="${dir#"$DOWNLOADS/"}"
+  if [[ "$count" -eq 1 ]]; then
+    SAVED_FEED_LEFT="${SAVED_FEED_LEFT}  ${rel} (1 file)"$'\n'
+  else
+    SAVED_FEED_LEFT="${SAVED_FEED_LEFT}  ${rel} (${count} files)"$'\n'
+  fi
+}
+
+explain_scope() {
+  echo "This script only moves a named collection whose files sit directly in downloads/instagram/<you>/<collection>/ into videos/ and images/ under that collection."
+  if [[ -n "$SAVED_FEED_LEFT" ]]; then
+    echo "saved videos and saved images are already where a download goes when you do not name a collection. Those files stay in place:"
+    printf '%s' "$SAVED_FEED_LEFT"
+  else
+    echo "saved videos and saved images are already the all-saved feed. This script does not move them."
+  fi
+}
+
 move_instagram_lists() {
   local root="$DOWNLOADS/instagram" account name list list_name
   if [[ ! -d "$root" ]]; then
@@ -168,6 +196,12 @@ move_instagram_lists() {
       case "$list_name" in
         .*) continue ;;
       esac
+      case "$list_name" in
+        'saved videos'|'saved images')
+          record_saved_feed "$list"
+          continue
+          ;;
+      esac
       if is_saved_or_account_folder "$list_name"; then
         continue
       fi
@@ -181,7 +215,7 @@ if [[ "$SAW_INSTAGRAM" != 1 ]]; then
   exit 0
 fi
 if [[ "$MOVED" -eq 0 && "$KEPT" -eq 0 ]]; then
-  echo "No Instagram collection files to move."
+  echo "No named collection files to move."
 else
   if [[ "$MOVED" -gt 0 ]]; then
     echo "Moved $MOVED file(s). Delete scripts/move-instagram-lists-once.sh when you are done. This is one-time and not a reelbox command."
@@ -190,3 +224,4 @@ else
     echo "Left $KEPT file(s) in place because the destination already exists."
   fi
 fi
+explain_scope
