@@ -207,7 +207,7 @@ def collect_media(paths):
     for raw in paths:
         path = Path(raw)
         if not path.exists():
-            raise UserError(f'No such file: {path}')
+            raise UserError(f'No such file: {shown_path(path)}')
         if path.is_file():
             candidates = [path]
         else:
@@ -216,7 +216,7 @@ def collect_media(paths):
             if not is_media(candidate):
                 if path.is_file():
                     raise UserError(
-                        f'{path} is not a video or audio file. '
+                        f'{shown_path(path)} is not a video or audio file. '
                         'This command transcribes speech in the audio track.'
                     )
                 continue
@@ -228,17 +228,32 @@ def collect_media(paths):
     return found
 
 
-def shown_path(path):
-    """Host path when the wrapper told us how downloads/ is displayed."""
-    path = Path(path)
-    display = os.environ.get('REELBOX_DOWNLOADS_DISPLAY')
+def _relative_to_root(path, root):
     try:
-        relative = path.resolve().relative_to(DOWNLOAD_ROOT.resolve())
-    except ValueError:
-        return str(path)
+        return path.resolve().relative_to(Path(root).resolve())
+    except (ValueError, OSError):
+        return None
+
+
+def shown_path(path):
+    """Console path under downloads/. Files are still opened at their real path.
+
+    REELBOX_DOWNLOADS_DISPLAY is only a root to strip. It is never printed,
+    so a Mac folder such as /Users/.../downloads does not show up in the log.
+    """
+    path = Path(path)
+    roots = [DOWNLOAD_ROOT]
+    display = os.environ.get('REELBOX_DOWNLOADS_DISPLAY')
     if display:
-        return str(Path(display) / relative)
-    return str(DOWNLOAD_ROOT / relative)
+        roots.append(display)
+    for root in roots:
+        relative = _relative_to_root(path, root)
+        if relative is None:
+            continue
+        if relative == Path('.'):
+            return 'downloads'
+        return 'downloads/' + relative.as_posix()
+    return str(path)
 
 
 def write_text(path, text):
