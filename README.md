@@ -4,21 +4,17 @@ Download video, audio, and images with [yt-dlp](https://github.com/yt-dlp/yt-dlp
 
 yt-dlp already downloads a single reel (`instagram.com/reel/SHORTCODE/`) and a single post. It does **not** download `instagram.com/<you>/saved/`. That extractor is still an open proposal ([yt-dlp/yt-dlp#16720](https://github.com/yt-dlp/yt-dlp/pull/16720), updated 21 Oct 2026). This repo builds a container around the current stable release and adds a plugin for that one gap. The plugin only reads the account that owns the cookies you mount in.
 
-## What you need on a Mac
+## What you run
 
-1. **Podman**, including its Linux VM. Containers do not run on macOS directly.
-2. **This image**, which installs yt-dlp from PyPI plus the dependencies the yt-dlp README calls strongly recommended: `ffmpeg`, `ffprobe`, `yt-dlp-ejs`, and [Deno](https://github.com/yt-dlp/yt-dlp/wiki/EJS). `curl-cffi` is included so Instagram requests can impersonate a browser TLS fingerprint.
-3. **A Netscape `cookies.txt` exported from a browser where you are logged in to instagram.com.** Saved posts are private. The container has no browser and no macOS keychain, so `--cookies-from-browser` cannot work inside it. Chrome's cookies are encrypted with the login keychain; a Linux VM cannot decrypt them.
+The shippable output is the container image `ghcr.io/rbe/reelbox`. This repo publishes no npm package and attaches nothing to a GitHub release. The image contains yt-dlp from PyPI plus the dependencies the yt-dlp README calls strongly recommended: `ffmpeg`, `ffprobe`, `yt-dlp-ejs`, and [Deno](https://github.com/yt-dlp/yt-dlp/wiki/EJS). `curl-cffi` is included so Instagram requests can impersonate a browser TLS fingerprint.
 
-There is no official yt-dlp download image. The Dockerfiles in [`bundle/docker`](https://github.com/yt-dlp/yt-dlp/tree/master/bundle/docker) build the upstream executable. They are not something you `podman run` to fetch a video.
+`./reelbox` runs that image with Podman and `--pull=never`. The default name is `reelbox:local`. Point `IMAGE` at a published tag after that tag is already in the local Podman store, for example `IMAGE=ghcr.io/rbe/reelbox:<tag>`. The tag is the commit SHA, or the version you type when you start **Run workflow**.
+
+There is no official yt-dlp download image. The Dockerfiles in [`bundle/docker`](https://github.com/yt-dlp/yt-dlp/tree/master/bundle/docker) build the upstream executable. They are not something you run to fetch a video.
+
+You also need a Netscape `cookies.txt` exported from a browser where you are logged in to instagram.com. Saved posts are private. The container has no browser, so `--cookies-from-browser` cannot work inside it. The browser encrypts its cookie store with the login keychain, and the container cannot decrypt that store.
 
 ## Setup
-
-```bash
-brew install podman
-podman machine init
-podman machine start
-```
 
 From this project directory:
 
@@ -27,9 +23,11 @@ make setup
 make build
 ```
 
-`make setup` starts the Podman machine on macOS when it is not already running, and installs the Python packages the unit tests import. `make build` builds the image. `podman machine init` creates the Linux VM the first time. `podman machine start` boots it. You need that pair again after a reboot (`podman machine start` only, or `make setup`). Do not use `sudo`. Podman on a Mac is rootless inside the VM, and `./reelbox` passes `--userns=keep-id` so files in `downloads/` belong to you.
+`make setup` installs the yt-dlp version pinned in the `Containerfile`, and coverage, into `pydeps/` for the tests. On macOS, when Podman is installed and `podman info` fails, that target creates the machine if it is missing and then starts it. `make build` builds the image and tags `reelbox:local`. When `CI=true` and Docker is installed, `make build` uses Docker. Otherwise it uses Podman when `podman` is on `PATH`, and Docker when Podman is not. On CI the same target tags `ghcr.io/rbe/reelbox` and saves `dist/image.tar`.
 
-Keep the repo, the cookies file, and the download folder under your home directory, `/tmp`, `/private`, or `/var/folders`. Those are the directories a Podman machine shares by default. A folder on an external disk is visible to neither the VM nor the container, and the download looks successful while the Mac folder stays empty.
+`./reelbox` passes `--userns=keep-id` so files written under `downloads/` belong to you. Do not run it with `sudo`.
+
+A Podman machine only shares the home directory, `/tmp`, `/private`, and `/var/folders` by default. Keep the repo, the cookies file, and the download folder on one of those paths. A folder outside that set never receives the files, and the download still looks successful.
 
 ### Cookies
 
@@ -234,13 +232,7 @@ WHISPER_MODEL=medium ./reelbox transcribe
 
 ## What the wrapper runs
 
-`make build` is:
-
-```bash
-podman build -f Containerfile -t reelbox:local --build-arg YT_DLP_CHANNEL=stable .
-```
-
-On CI the same target tags the workflow image name and saves `dist/image.tar`. `make publish-container` loads that archive and pushes it. It does not build a second image.
+`make build` builds from the `Containerfile`. Locally the tag is `reelbox:local`. When `CI=true`, the tag is `ghcr.io/rbe/reelbox:$VERSION` and the target writes `dist/image.tar` plus `dist/image-ref`. `make publish-container` loads that archive and pushes the name in `dist/image-ref`.
 
 `./reelbox instagram-saved YOUR_USERNAME` is this Podman command:
 
@@ -265,7 +257,7 @@ podman run --rm --pull=never --userns=keep-id \
 
 `playlist_title` is `saved videos` for a video and `saved images` for a photo. The command above is the default, so those clips land in `saved videos`. A collection uses `%(list_name)s/%(playlist_title)s` instead, so files land in `<collection>/videos` and `<collection>/images`. Both still append ids to `downloads/instagram/.archive.txt`.
 
-`--pull=never` keeps Podman from looking up `reelbox:local` on a registry. The left side of each `-v` is a Mac path. The right side is a path inside the Linux VM's container. Cookies and the config file are mounted read-only. On startup the image copies `/cookies/cookies.txt` to a writable file under `/tmp`, because yt-dlp saves the jar on exit and must not rewrite the original.
+`--pull=never` keeps Podman from looking up the image name on a registry during a download. The left side of each `-v` is a path on the host. The right side is a path inside the container. Cookies and the config file are mounted read-only. On startup the image copies `/cookies/cookies.txt` to a writable file under `/tmp`, because yt-dlp saves the jar on exit and must not rewrite the original.
 
 `config/yt-dlp.conf` sets the defaults from the yt-dlp README that matter here: no self-update (rebuild the image instead), Windows-safe filenames, a one-second pause between requests, and an output path under `/downloads`. Flags on the command line override the file.
 
@@ -280,10 +272,8 @@ make build CHANNEL=nightly
 Or pin another release:
 
 ```bash
-podman build -f Containerfile -t reelbox:local --build-arg YT_DLP_VERSION=2026.10.21 .
+make build ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
 ```
-
-Apple Silicon and Intel Macs both work. `podman build` targets the architecture of the Podman machine, and the PyPI wheels for `curl-cffi` and `deno` publish both `aarch64` and `x86_64`.
 
 ## Account, copyright, and what this will not do
 
@@ -291,34 +281,35 @@ Apple Silicon and Intel Macs both work. `podman build` targets the architecture 
 - Instagram's terms restrict automated collection. yt-dlp's maintainers have said Instagram detects third-party clients and will checkpoint or disable accounts. The saved command waits 2 seconds between requests. Start with `--playlist-end 2`. If Instagram shows a security check, stop, finish it in the browser, export cookies again, and wait before retrying. Do not put this in a tight loop.
 - A saved video is usually someone else's copyright. A personal copy of something your account can already open is the use this is built for. Saving a video does not give you a license to republish it.
 - CDN links inside a saved-feed response expire. Run the download now. Don't flatten the playlist and expect yesterday's URLs to work.
-- Datacenter IP addresses are often blocked by Instagram. On a Mac, the Podman machine uses your normal network connection, which is what you want. Running this image on a cloud server will often fail even with valid cookies.
+- Datacenter IP addresses are often blocked by Instagram. Run the image from a residential network. A cloud server often fails even with valid cookies.
 - `downloads/` and `secrets/cookies.txt` are gitignored. Don't commit them, and don't paste a cookie file into a chat.
 
 ## Pipeline
 
-`.github/workflows/ci.yml` is the only workflow. A branch push runs `setup` and `build` at the same time. `test` uses the dependency archive from `setup`, and `report` follows `test`. A branch push does not publish. **Run workflow** starts one job on the branch you pick. `publish-container` also runs the jobs that produced the tested image, loads `dist/image.tar`, and pushes it. The image name and version are workflow variables (`ghcr.io/rbe/reelbox` and the commit SHA, unless you set a version).
+`.github/workflows/ci.yml` is the only workflow. Each job calls the Makefile target with the same name. `setup` installs the yt-dlp pin from the `Containerfile`, plus coverage, into `pydeps/` and uploads that archive. `build` starts on its own. It tags `ghcr.io/rbe/reelbox` with the commit SHA, or with the version you pass to **Run workflow**, and uploads `dist/image.tar`. On a branch push, `setup` and `build` start together. `test` downloads the `pydeps` archive and writes coverage plus test output. `report` collects those files and is skipped when none exist. A branch push ends there.
 
-## Publish to GitHub
+**Run workflow** starts the one job you pick. Choosing `publish-container` also runs `setup`, `build`, `test`, and `report`, then loads `dist/image.tar` and pushes `ghcr.io/rbe/reelbox`. The image name and version are workflow variables. That image is the only shippable output. This repo publishes no npm package and attaches nothing to a GitHub release.
 
-This tree is ready to publish to [github.com/rbe/reelbox](https://github.com/rbe/reelbox). The `github` remote already points there. Publishing needs a GitHub login on the machine that runs the push:
-
-```bash
-gh auth login
-./scripts/push-github.sh
+```mermaid
+flowchart LR
+  setup --> test --> report
+  build --> publishContainer[publish-container]
+  test --> publishContainer
+  report --> publishContainer
 ```
 
-Pass `--public` to create a public repository. The default is private. The script does not force-push. If GitHub already has unrelated commits, the push stops so that history can be rebased first.
+A line is that job's `needs` entry. `setup` and `build` have none, so they run at the same time. `test` waits for `setup` and can still be running while `build` is running. `report` waits for `test`. `publish-container` waits for `build`, `test`, and `report`. It runs only from **Run workflow**, and only after `build` and `test` succeed. A skipped `report` is enough when `test` wrote nothing to collect. Choosing `report` by itself does not start it, because `test` has to succeed and record that report files exist.
 
 ## Commands
 
-`make` is for setting up a development machine and building the image. Downloads and transcripts stay on `./reelbox`.
+`make` runs the pipeline targets. Downloads and transcripts stay on `./reelbox`.
 
 ```text
-make setup                           Podman machine on macOS, then test dependencies
-make build                           build the image (CHANNEL=nightly)
+make setup                           install the test dependencies into pydeps
+make build                           build reelbox:local (CHANNEL=nightly); CI saves dist/image.tar
 make test                            unit tests and coverage, no model download
 make report                          collect coverage and test output from make test
-make publish-container               push dist/image.tar; a branch push does not run this
+make publish-container               load dist/image.tar and push ghcr.io/rbe/reelbox
 
 ./reelbox doctor                     Local setup: check Podman, Instagram cookies, ffmpeg, deno, plugins
 ./reelbox instagram-saved USERNAME [collection] [yt-dlp…]

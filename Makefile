@@ -28,7 +28,7 @@ ENGINE_SH = if [ "$(CI)" = "true" ] && command -v docker >/dev/null 2>&1; then p
 setup:
 	@if [ "$$(uname -s)" = Darwin ]; then \
 		if ! command -v podman >/dev/null 2>&1; then \
-			echo "Podman is not installed. On macOS: brew install podman"; \
+			echo "Podman is not installed. ./reelbox runs the image with Podman."; \
 			exit 1; \
 		fi; \
 		if ! podman info >/dev/null 2>&1; then \
@@ -48,10 +48,7 @@ build:
 	@engine="$$( $(ENGINE_SH) )"; \
 	if [ -z "$$engine" ]; then \
 		echo "Podman or Docker is not installed."; \
-		echo "On macOS:"; \
-		echo "  brew install podman"; \
-		echo "  podman machine init"; \
-		echo "  podman machine start"; \
+		echo "The published image is ghcr.io/rbe/reelbox. make build needs Podman or Docker."; \
 		exit 1; \
 	fi; \
 	if [ "$$engine" = podman ] && [ "$$(uname -s)" = Darwin ] && ! podman info >/dev/null 2>&1; then \

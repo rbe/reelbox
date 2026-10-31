@@ -67,10 +67,7 @@ Usage: ./reelbox [--dry-run] <command> [arguments]
 
 saved, account, collections, and check-cookies still work. Each prints its new name, then runs.
 
-Setup on macOS:
-  brew install podman
-  podman machine init
-  podman machine start
+The published image is ghcr.io/rbe/reelbox. From this directory:
   make build
   # export secrets/cookies.txt from an instagram.com browser tab, then:
   chmod 600 secrets/cookies.txt
@@ -228,11 +225,8 @@ EOF
 need_podman() {
   if ! command -v podman >/dev/null 2>&1; then
     cat >&2 <<'EOF'
-Podman is not installed.
-On macOS:
-  brew install podman
-  podman machine init
-  podman machine start
+Podman is not installed. ./reelbox runs the image with Podman.
+The published image is ghcr.io/rbe/reelbox. From a checkout, make build tags reelbox:local.
 EOF
     exit 2
   fi
