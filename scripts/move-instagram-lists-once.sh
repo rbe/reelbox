@@ -100,25 +100,34 @@ listed_stem() {
 }
 
 relocate_file() {
-  local src="$1" dest_dir="$2" base dest
+  local src="$1" dest_dir="$2" collection="${3:-}" base dest
   base=$(basename -- "$src")
   dest="$dest_dir/$base"
   if [[ -e "$dest" || -L "$dest" ]]; then
     KEPT=$((KEPT + 1))
-    echo "keep $(show_path "$dest")" >&2
+    if [[ -n "$collection" ]]; then
+      echo "keep $(show_path "$src") (collection $collection; destination already exists)" >&2
+    else
+      echo "keep $(show_path "$src") (destination already exists)" >&2
+    fi
     return 0
   fi
   mkdir -p -- "$dest_dir"
   mv -- "$src" "$dest"
   MOVED=$((MOVED + 1))
-  echo "moved $(show_path "$src") -> $(show_path "$dest")"
+  if [[ -n "$collection" ]]; then
+    echo "moved $(show_path "$src") -> $(show_path "$dest") (collection $collection)"
+  else
+    echo "moved $(show_path "$src") -> $(show_path "$dest")"
+  fi
 }
 
 # Videos and their sidecars go to videos/. Remaining images go to images/.
 split_collection_dir() {
-  local src="$1"
+  local src="$1" collection
   local videos="$src/videos" images="$src/images"
   local stems image_stems item base
+  collection=$(basename -- "$src")
   [[ -d "$src" && ! -L "$src" ]] || return 0
   stems=$(mktemp)
   image_stems=$(mktemp)
@@ -135,7 +144,7 @@ split_collection_dir() {
       [[ -d "$item" ]] && continue
       base=$(basename -- "$item")
       if listed_stem "$base" "$stems"; then
-        relocate_file "$item" "$videos"
+        relocate_file "$item" "$videos" "$collection"
       fi
     done
   fi
@@ -152,7 +161,7 @@ split_collection_dir() {
       [[ -d "$item" ]] && continue
       base=$(basename -- "$item")
       if listed_stem "$base" "$image_stems"; then
-        relocate_file "$item" "$images"
+        relocate_file "$item" "$images" "$collection"
       fi
     done
   fi
@@ -296,7 +305,7 @@ PY
 }
 
 move_stem() {
-  local src_file="$1" dest_dir="$2" dir stem base item list
+  local src_file="$1" dest_dir="$2" collection="$3" dir stem base item list
   dir=$(dirname -- "$src_file")
   base=$(basename -- "$src_file")
   stem=$(file_stem "$base")
@@ -311,7 +320,7 @@ move_stem() {
   done
   while IFS= read -r item || [[ -n "$item" ]]; do
     [[ -n "$item" ]] || continue
-    relocate_file "$item" "$dest_dir"
+    relocate_file "$item" "$dest_dir" "$collection"
   done < "$list"
   rm -f -- "$list"
 }
@@ -339,30 +348,21 @@ place_saved_file() {
     ok)
       case "$collection" in
         ''|'.'|'..'|*'/'*|*\\*)
-          SAVED_KEPT=$((SAVED_KEPT + 1))
-          echo "keep $rel (no collection; the name in the info json is not a folder name)"
+          keep_without_collection "$rel"
           return 0
           ;;
       esac
-      move_stem "$file" "$account/$collection/$kind"
-      ;;
-    no-json)
-      SAVED_KEPT=$((SAVED_KEPT + 1))
-      echo "keep $rel (no collection; no info json next to the file)"
-      ;;
-    bad-json)
-      SAVED_KEPT=$((SAVED_KEPT + 1))
-      echo "keep $rel (no collection; could not read the info json)"
-      ;;
-    many)
-      SAVED_KEPT=$((SAVED_KEPT + 1))
-      echo "keep $rel (no collection; the info json names more than one collection)"
+      move_stem "$file" "$account/$collection/$kind" "$collection"
       ;;
     *)
-      SAVED_KEPT=$((SAVED_KEPT + 1))
-      echo "keep $rel (no collection in the info json)"
+      keep_without_collection "$rel"
       ;;
   esac
+}
+
+keep_without_collection() {
+  SAVED_KEPT=$((SAVED_KEPT + 1))
+  echo "keep $1 (the info json does not name one collection)"
 }
 
 move_saved_feed_dir() {
