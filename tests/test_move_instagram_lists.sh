@@ -45,17 +45,17 @@ mkdir -p "$root/instagram/ada/Trips/videos"
 printf 'existing' > "$root/instagram/ada/Trips/videos/someone - VID.mp4"
 
 "$SCRIPT" "$root" >/tmp/move-out 2>/tmp/move-err
-grep -q 'moved downloads/instagram/ada/Trips/someone - VID.mp4.info.json -> downloads/instagram/ada/Trips/videos/someone - VID.mp4.info.json' /tmp/move-out
-grep -q 'keep downloads/instagram/ada/saved videos/keep.mp4 (no collection; no info json next to the file)' /tmp/move-out
-grep -q 'keep downloads/instagram/ada/saved images/keep.jpg (no collection; no info json next to the file)' /tmp/move-out
+grep -q 'moved downloads/instagram/ada/Trips/someone - VID.mp4.info.json -> downloads/instagram/ada/Trips/videos/someone - VID.mp4.info.json (collection Trips)' /tmp/move-out
+grep -q 'keep downloads/instagram/ada/saved videos/keep.mp4 (the info json does not name one collection)' /tmp/move-out
+grep -q 'keep downloads/instagram/ada/saved images/keep.jpg (the info json does not name one collection)' /tmp/move-out
 if grep -q 'already where a download goes' /tmp/move-out; then
   fail "a file with no collection stays, but do not claim saved videos are already sorted"
 fi
-grep -q 'moved downloads/instagram/ada/Trips/someone - VID.txt -> downloads/instagram/ada/Trips/videos/someone - VID.txt' /tmp/move-out
-grep -q 'moved downloads/instagram/ada/Trips/someone - VID.vtt -> downloads/instagram/ada/Trips/videos/someone - VID.vtt' /tmp/move-out
-grep -q 'moved downloads/instagram/ada/Trips/someone - PIC.jpg -> downloads/instagram/ada/Trips/images/someone - PIC.jpg' /tmp/move-out
-grep -q 'moved downloads/instagram/ada/Trips/someone - PIC.jpg.info.json -> downloads/instagram/ada/Trips/images/someone - PIC.jpg.info.json' /tmp/move-out
-grep -q 'keep downloads/instagram/ada/Trips/videos/someone - VID.mp4' /tmp/move-err
+grep -q 'moved downloads/instagram/ada/Trips/someone - VID.txt -> downloads/instagram/ada/Trips/videos/someone - VID.txt (collection Trips)' /tmp/move-out
+grep -q 'moved downloads/instagram/ada/Trips/someone - VID.vtt -> downloads/instagram/ada/Trips/videos/someone - VID.vtt (collection Trips)' /tmp/move-out
+grep -q 'moved downloads/instagram/ada/Trips/someone - PIC.jpg -> downloads/instagram/ada/Trips/images/someone - PIC.jpg (collection Trips)' /tmp/move-out
+grep -q 'moved downloads/instagram/ada/Trips/someone - PIC.jpg.info.json -> downloads/instagram/ada/Trips/images/someone - PIC.jpg.info.json (collection Trips)' /tmp/move-out
+grep -q 'keep downloads/instagram/ada/Trips/someone - VID.mp4 (collection Trips; destination already exists)' /tmp/move-err
 if grep -F -q "$root" /tmp/move-out /tmp/move-err; then
   fail "a printed path was absolute"
 fi
@@ -127,15 +127,15 @@ printf '%s\n' '{not json' > "$vid/bad.mp4.info.json"
 printf '%s\n' '{"collection":["Trips","Beach"],"playlist_title":"saved videos"}' > "$vid/many.mp4.info.json"
 printf '%s\n' '{"webpage_url":"https://www.instagram.com/ada/saved/Beach/1819/","playlist_title":"saved images"}' > "$img/pic.jpg.info.json"
 "$SCRIPT" "$meta" >/tmp/meta-out 2>/tmp/meta-err
-grep -q 'moved downloads/instagram/ada/saved videos/clip.mp4 -> downloads/instagram/ada/My Reels/saved videos/clip.mp4' /tmp/meta-out
-grep -q 'moved downloads/instagram/ada/saved videos/clip.txt -> downloads/instagram/ada/My Reels/saved videos/clip.txt' /tmp/meta-out
-grep -q 'moved downloads/instagram/ada/saved videos/clip.vtt -> downloads/instagram/ada/My Reels/saved videos/clip.vtt' /tmp/meta-out
-grep -q 'moved downloads/instagram/ada/saved videos/clip.mp4.info.json -> downloads/instagram/ada/My Reels/saved videos/clip.mp4.info.json' /tmp/meta-out
-grep -q 'moved downloads/instagram/ada/saved images/pic.jpg -> downloads/instagram/ada/Beach/saved images/pic.jpg' /tmp/meta-out
-grep -q 'keep downloads/instagram/ada/saved videos/plain.mp4 (no collection in the info json)' /tmp/meta-out
-grep -q 'keep downloads/instagram/ada/saved videos/bad.mp4 (no collection; could not read the info json)' /tmp/meta-out
-grep -q 'keep downloads/instagram/ada/saved videos/many.mp4 (no collection; the info json names more than one collection)' /tmp/meta-out
-grep -q 'keep downloads/instagram/ada/saved images/orphan.jpg (no collection; no info json next to the file)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/saved videos/clip.mp4 -> downloads/instagram/ada/My Reels/saved videos/clip.mp4 (collection My Reels)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/saved videos/clip.txt -> downloads/instagram/ada/My Reels/saved videos/clip.txt (collection My Reels)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/saved videos/clip.vtt -> downloads/instagram/ada/My Reels/saved videos/clip.vtt (collection My Reels)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/saved videos/clip.mp4.info.json -> downloads/instagram/ada/My Reels/saved videos/clip.mp4.info.json (collection My Reels)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/saved images/pic.jpg -> downloads/instagram/ada/Beach/saved images/pic.jpg (collection Beach)' /tmp/meta-out
+grep -q 'keep downloads/instagram/ada/saved videos/plain.mp4 (the info json does not name one collection)' /tmp/meta-out
+grep -q 'keep downloads/instagram/ada/saved videos/bad.mp4 (the info json does not name one collection)' /tmp/meta-out
+grep -q 'keep downloads/instagram/ada/saved videos/many.mp4 (the info json does not name one collection)' /tmp/meta-out
+grep -q 'keep downloads/instagram/ada/saved images/orphan.jpg (the info json does not name one collection)' /tmp/meta-out
 if grep -F -q "$meta" /tmp/meta-out /tmp/meta-err; then
   fail "a printed path was absolute"
 fi
