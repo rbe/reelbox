@@ -24,9 +24,10 @@ From this project directory:
 
 ```bash
 make setup
+make build
 ```
 
-`make setup` starts the Podman machine on macOS when it is not already running, then builds the image. `make build` only builds. `podman machine init` creates the Linux VM the first time. `podman machine start` boots it. You need that pair again after a reboot (`podman machine start` only, or `make setup`). Do not use `sudo`. Podman on a Mac is rootless inside the VM, and `./reelbox` passes `--userns=keep-id` so files in `downloads/` belong to you.
+`make setup` starts the Podman machine on macOS when it is not already running, and installs the Python packages the unit tests import. `make build` builds the image. `podman machine init` creates the Linux VM the first time. `podman machine start` boots it. You need that pair again after a reboot (`podman machine start` only, or `make setup`). Do not use `sudo`. Podman on a Mac is rootless inside the VM, and `./reelbox` passes `--userns=keep-id` so files in `downloads/` belong to you.
 
 Keep the repo, the cookies file, and the download folder under your home directory, `/tmp`, `/private`, or `/var/folders`. Those are the directories a Podman machine shares by default. A folder on an external disk is visible to neither the VM nor the container, and the download looks successful while the Mac folder stays empty.
 
@@ -239,6 +240,8 @@ WHISPER_MODEL=medium ./reelbox transcribe
 podman build -f Containerfile -t reelbox:local --build-arg YT_DLP_CHANNEL=stable .
 ```
 
+On CI the same target tags the workflow image name and saves `dist/image.tar`. `make publish-container` loads that archive and pushes it. It does not build a second image.
+
 `./reelbox instagram-saved YOUR_USERNAME` is this Podman command:
 
 ```bash
@@ -291,6 +294,10 @@ Apple Silicon and Intel Macs both work. `podman build` targets the architecture 
 - Datacenter IP addresses are often blocked by Instagram. On a Mac, the Podman machine uses your normal network connection, which is what you want. Running this image on a cloud server will often fail even with valid cookies.
 - `downloads/` and `secrets/cookies.txt` are gitignored. Don't commit them, and don't paste a cookie file into a chat.
 
+## Pipeline
+
+`.github/workflows/ci.yml` is the only workflow. A branch push runs `setup` and `build` at the same time. `test` uses the dependency archive from `setup`, and `report` follows `test`. A branch push does not publish. **Run workflow** starts one job on the branch you pick. `publish-container` also runs the jobs that produced the tested image, loads `dist/image.tar`, and pushes it. The image name and version are workflow variables (`ghcr.io/rbe/reelbox` and the commit SHA, unless you set a version).
+
 ## Publish to GitHub
 
 This tree is ready to publish to [github.com/rbe/reelbox](https://github.com/rbe/reelbox). The `github` remote already points there. Publishing needs a GitHub login on the machine that runs the push:
@@ -307,9 +314,11 @@ Pass `--public` to create a public repository. The default is private. The scrip
 `make` is for setting up a development machine and building the image. Downloads and transcripts stay on `./reelbox`.
 
 ```text
-make setup                           Podman machine on macOS, then build the image
+make setup                           Podman machine on macOS, then test dependencies
 make build                           build the image (CHANNEL=nightly)
-make test                            unit tests, no model download
+make test                            unit tests and coverage, no model download
+make report                          collect coverage and test output from make test
+make publish-container               push dist/image.tar; a branch push does not run this
 
 ./reelbox doctor                     Local setup: check Podman, Instagram cookies, ffmpeg, deno, plugins
 ./reelbox instagram-saved USERNAME [collection] [yt-dlp…]
@@ -332,7 +341,7 @@ make test                            unit tests, no model download
 
 ```text
 Containerfile                  Python 3.13, ffmpeg, yt-dlp, deno, faster-whisper
-Makefile                       developer setup and image build
+Makefile                       setup, build, test, report, publish-container
 reelbox                        host-side Podman wrapper
 image/transcribe.py            speech-to-text, CPU only
 config/yt-dlp.conf             mounted over /etc/yt-dlp/config

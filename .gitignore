@@ -3,6 +3,10 @@ downloads/
 secrets/cookies.txt
 .env
 .venv/
+pydeps/
+reports/
+dist/
+.claude/
 __pycache__/
 *.pyc
 *.pyo

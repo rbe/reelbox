@@ -1,0 +1,176 @@
+# One pipeline. A branch push runs through report and does not publish.
+# Run workflow starts the selected job. publish-container also runs the
+# jobs that produce the tested image, then pushes that archive.
+
+name: CI
+
+on:
+  push:
+    branches:
+      - '**'
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Job to run
+        required: true
+        type: choice
+        default: setup
+        options:
+          - setup
+          - build
+          - test
+          - report
+          - publish-container
+      version:
+        description: Image version. Empty uses the commit SHA.
+        required: false
+        type: string
+        default: ''
+
+env:
+  IMAGE_NAME: ghcr.io/rbe/reelbox
+  VERSION: ${{ github.event.inputs.version != '' && github.event.inputs.version || github.sha }}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    if: |
+      github.event_name == 'push' ||
+      github.event.inputs.job == 'setup' ||
+      github.event.inputs.job == 'publish-container'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: make setup
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pydeps
+          path: pydeps/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  build:
+    runs-on: ubuntu-latest
+    if: |
+      github.event_name == 'push' ||
+      github.event.inputs.job == 'build' ||
+      github.event.inputs.job == 'publish-container'
+    steps:
+      - uses: actions/checkout@v7
+      - run: make build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+
+  test:
+    needs: setup
+    runs-on: ubuntu-latest
+    if: |
+      always() &&
+      !cancelled() &&
+      (
+        github.event_name == 'push' ||
+        github.event.inputs.job == 'test' ||
+        github.event.inputs.job == 'publish-container'
+      ) &&
+      (
+        needs.setup.result == 'success' ||
+        (github.event.inputs.job == 'test' && needs.setup.result == 'skipped')
+      )
+    outputs:
+      reports: ${{ steps.reports.outputs.reports }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        if: needs.setup.result == 'success'
+        with:
+          name: pydeps
+          path: pydeps
+      - if: needs.setup.result == 'success'
+        run: test -f pydeps/installed.stamp
+      - run: make test
+      - id: reports
+        run: |
+          if find reports -type f \( -name '*.txt' -o -name '*.xml' \) -print -quit | grep -q .; then
+            echo "reports=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "reports=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: steps.reports.outputs.reports == 'true'
+        with:
+          name: reports
+          path: reports/
+          if-no-files-found: error
+
+  report:
+    needs: test
+    runs-on: ubuntu-latest
+    if: |
+      always() &&
+      !cancelled() &&
+      needs.test.result == 'success' &&
+      needs.test.outputs.reports == 'true' &&
+      (
+        github.event_name == 'push' ||
+        github.event.inputs.job == 'report' ||
+        github.event.inputs.job == 'publish-container'
+      )
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: reports
+          path: reports
+      - run: make report
+      - uses: actions/upload-artifact@v7
+        with:
+          name: report
+          path: reports/
+          if-no-files-found: error
+
+  publish-container:
+    needs:
+      - build
+      - test
+      - report
+    runs-on: ubuntu-latest
+    if: |
+      always() &&
+      !cancelled() &&
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.job == 'publish-container' &&
+      needs.build.result == 'success' &&
+      needs.test.result == 'success' &&
+      (needs.report.result == 'success' || needs.report.result == 'skipped')
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+          path: dist
+      - run: test -f dist/image.tar && test -f dist/image-ref
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: make publish-container
