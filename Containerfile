@@ -1,13 +1,18 @@
-# Runtime image for yt-dlp. The Dockerfiles under yt-dlp's bundle/docker
-# directory build the upstream executable. They are not an image you run
-# to download anything. There is no official download image.
+# Runtime image for yt-dlp. The published name is ghcr.io/rbe/reelbox.
+# Build it with make build. A local build tags reelbox:local. CI tags
+# ghcr.io/rbe/reelbox and saves dist/image.tar.
+#
+# The Dockerfiles under yt-dlp's bundle/docker directory build the upstream
+# executable. They are not an image you run to download anything. There is
+# no official yt-dlp download image.
 #
 # Pinned to a stable yt-dlp release so a rebuild is repeatable. Instagram
-# changes often; pass --build-arg YT_DLP_CHANNEL=nightly when a reel that
-# you can open in a browser fails in this image.
+# changes often; use `make build CHANNEL=nightly` when a reel that you can
+# open in a browser fails in this image.
 #
-#   podman build -f Containerfile -t reelbox:local .
-#   podman build -f Containerfile -t reelbox:local --build-arg YT_DLP_CHANNEL=nightly .
+#   make build
+#   make build CHANNEL=nightly
+#   make build ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
 
 FROM python:3.13-slim-bookworm
 
