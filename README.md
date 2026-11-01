@@ -286,6 +286,8 @@ make build ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
 
 ## Pipeline
 
+Job rules for this repo are in [docs/pipeline-rules.md](docs/pipeline-rules.md).
+
 `.github/workflows/ci.yml` is the only workflow. Each job calls the Makefile target with the same name. `setup` installs the yt-dlp pin from the `Containerfile`, plus coverage, into `pydeps/` and uploads that archive. `build` starts on its own. It tags `ghcr.io/rbe/reelbox` with the commit SHA, or with the version you pass to **Run workflow**, and uploads `dist/image.tar`. On a branch push, `setup` and `build` start together. `test` downloads the `pydeps` archive and writes coverage plus test output. `report` collects those files and is skipped when none exist. A branch push ends there.
 
 **Run workflow** starts the one job you pick. Choosing `publish-container` also runs `setup`, `build`, `test`, and `report`, then loads `dist/image.tar` and pushes `ghcr.io/rbe/reelbox`. The image name and version are workflow variables. That image is the only shippable output. This repo publishes no npm package and attaches nothing to a GitHub release.
@@ -331,6 +333,7 @@ make publish-container               load dist/image.tar and push ghcr.io/rbe/re
 ## Layout
 
 ```text
+docs/pipeline-rules.md         pipeline job rules
 Containerfile                  Python 3.13, ffmpeg, yt-dlp, deno, faster-whisper
 Makefile                       setup, build, test, report, publish-container
 reelbox                        host-side Podman wrapper
