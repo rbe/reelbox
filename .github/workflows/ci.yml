@@ -1,6 +1,7 @@
-# One pipeline. A branch push runs through report and does not publish.
-# Run workflow starts the selected job. publish-container also runs the
-# jobs that produce the tested image, then pushes that archive.
+# One pipeline. A push to main or master runs publish-container after
+# build, test, and report. Any other branch push stops at report.
+# Run workflow starts the selected job. Choosing publish-container also
+# runs the jobs that produce the tested image, then pushes that archive.
 
 name: CI
 
@@ -43,8 +44,10 @@ jobs:
     runs-on: ubuntu-latest
     if: |
       github.event_name == 'push' ||
-      github.event.inputs.job == 'setup' ||
-      github.event.inputs.job == 'publish-container'
+      (
+        github.event_name == 'workflow_dispatch' &&
+        (inputs['job'] == 'setup' || inputs['job'] == 'publish-container')
+      )
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -62,8 +65,10 @@ jobs:
     runs-on: ubuntu-latest
     if: |
       github.event_name == 'push' ||
-      github.event.inputs.job == 'build' ||
-      github.event.inputs.job == 'publish-container'
+      (
+        github.event_name == 'workflow_dispatch' &&
+        (inputs['job'] == 'build' || inputs['job'] == 'publish-container')
+      )
     steps:
       - uses: actions/checkout@v7
       - run: make build
@@ -82,12 +87,18 @@ jobs:
       !cancelled() &&
       (
         github.event_name == 'push' ||
-        github.event.inputs.job == 'test' ||
-        github.event.inputs.job == 'publish-container'
+        (
+          github.event_name == 'workflow_dispatch' &&
+          (inputs['job'] == 'test' || inputs['job'] == 'publish-container')
+        )
       ) &&
       (
         needs.setup.result == 'success' ||
-        (github.event.inputs.job == 'test' && needs.setup.result == 'skipped')
+        (
+          github.event_name == 'workflow_dispatch' &&
+          inputs['job'] == 'test' &&
+          needs.setup.result == 'skipped'
+        )
       )
     outputs:
       reports: ${{ steps.reports.outputs.reports }}
@@ -128,8 +139,10 @@ jobs:
       needs.test.outputs.reports == 'true' &&
       (
         github.event_name == 'push' ||
-        github.event.inputs.job == 'report' ||
-        github.event.inputs.job == 'publish-container'
+        (
+          github.event_name == 'workflow_dispatch' &&
+          (inputs['job'] == 'report' || inputs['job'] == 'publish-container')
+        )
       )
     steps:
       - uses: actions/checkout@v7
@@ -153,8 +166,16 @@ jobs:
     if: |
       always() &&
       !cancelled() &&
-      github.event_name == 'workflow_dispatch' &&
-      github.event.inputs.job == 'publish-container' &&
+      (
+        (
+          github.event_name == 'push' &&
+          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        ) ||
+        (
+          github.event_name == 'workflow_dispatch' &&
+          inputs['job'] == 'publish-container'
+        )
+      ) &&
       needs.build.result == 'success' &&
       needs.test.result == 'success' &&
       (needs.report.result == 'success' || needs.report.result == 'skipped')

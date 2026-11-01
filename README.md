@@ -288,9 +288,9 @@ make build ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
 
 Job rules for this repo are in [docs/pipeline-rules.md](docs/pipeline-rules.md).
 
-`.github/workflows/ci.yml` is the only workflow. Each job calls the Makefile target with the same name. `setup` installs the yt-dlp pin from the `Containerfile`, plus coverage, into `pydeps/` and uploads that archive. `build` starts on its own. It tags `ghcr.io/rbe/reelbox` with the commit SHA, or with the version you pass to **Run workflow**, and uploads `dist/image.tar`. On a branch push, `setup` and `build` start together. `test` downloads the `pydeps` archive and writes coverage plus test output. `report` collects those files and is skipped when none exist. A branch push ends there.
+`.github/workflows/ci.yml` is the only workflow. Each job calls the Makefile target with the same name. `setup` installs the yt-dlp pin from the `Containerfile`, plus coverage, into `pydeps/` and uploads that archive. `build` starts on its own. It tags `ghcr.io/rbe/reelbox` with the commit SHA, or with the version you pass to **Run workflow**, and uploads `dist/image.tar`. On a push, `setup` and `build` start together. `test` downloads the `pydeps` archive and writes coverage plus test output. `report` collects those files and is skipped when none exist. A push to `main` or `master` then runs `publish-container`. A push to any other branch ends at `report`.
 
-**Run workflow** starts the one job you pick. Choosing `publish-container` also runs `setup`, `build`, `test`, and `report`, then loads `dist/image.tar` and pushes `ghcr.io/rbe/reelbox`. The image name and version are workflow variables. That image is the only shippable output. This repo publishes no npm package and attaches nothing to a GitHub release.
+**Run workflow** starts the one job you pick, on the branch you pick. Choosing `publish-container` also runs `setup`, `build`, `test`, and `report`, then loads `dist/image.tar` and pushes `ghcr.io/rbe/reelbox`. That manual run is allowed to publish. The image name and version are workflow variables. That image is the only shippable output. This repo publishes no npm package and attaches nothing to a GitHub release.
 
 ```mermaid
 flowchart LR
@@ -300,7 +300,7 @@ flowchart LR
   report --> publishContainer
 ```
 
-A line is that job's `needs` entry. `setup` and `build` have none, so they run at the same time. `test` waits for `setup` and can still be running while `build` is running. `report` waits for `test`. `publish-container` waits for `build`, `test`, and `report`. It runs only from **Run workflow**, and only after `build` and `test` succeed. A skipped `report` is enough when `test` wrote nothing to collect. Choosing `report` by itself does not start it, because `test` has to succeed and record that report files exist.
+A line is that job's `needs` entry. `setup` and `build` have none, so they run at the same time. `test` waits for `setup` and can still be running while `build` is running. `report` waits for `test`. `publish-container` waits for `build`, `test`, and `report`. It runs after a push to `main` or `master`, and when **Run workflow** selects it. `build` and `test` have to succeed. A skipped `report` is enough when `test` wrote nothing to collect. Choosing `report` by itself does not start it, because `test` has to succeed and record that report files exist.
 
 ## Commands
 

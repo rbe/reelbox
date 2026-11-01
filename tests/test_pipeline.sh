@@ -32,6 +32,68 @@ done
 
 grep -q 'workflow_dispatch:' "$workflow" || fail "missing workflow_dispatch"
 grep -q 'IMAGE_NAME: ghcr.io/rbe/reelbox' "$workflow" || fail "image name is not a workflow variable"
+
+# Job if blocks. publish-container used to require workflow_dispatch only, so a
+# push to main skipped it, and the manual check read github.event.inputs.job.
+job_if() {
+  awk -v job="$1" '
+    $0 ~ "^  " job ":$" { injob = 1; next }
+    injob && /^  [a-z0-9-]+:$/ { exit }
+    injob && /^    if:/ { inif = 1; next }
+    injob && inif && /^    [^ ]/ { exit }
+    injob && inif { print }
+  ' "$workflow"
+}
+
+setup_if=$(job_if setup)
+build_if=$(job_if build)
+test_if=$(job_if test)
+publish_if=$(job_if publish-container)
+
+for block in "$setup_if" "$build_if" "$test_if" "$publish_if"; do
+  if [[ -z "$block" ]]; then
+    fail "could not read a job if block"
+  fi
+done
+
+if ! grep -q "inputs\['job'\] == 'publish-container'" <<<"$build_if"; then
+  fail "choosing publish-container does not run build, which saves the image"
+fi
+if ! grep -q "inputs\['job'\] == 'publish-container'" <<<"$setup_if"; then
+  fail "choosing publish-container does not run setup"
+fi
+if ! grep -q "inputs\['job'\] == 'publish-container'" <<<"$test_if"; then
+  fail "choosing publish-container does not run test"
+fi
+
+if ! grep -q "github.ref == 'refs/heads/main'" <<<"$publish_if"; then
+  fail "a push to main does not publish"
+fi
+if ! grep -q "github.ref == 'refs/heads/master'" <<<"$publish_if"; then
+  fail "a push to master does not publish"
+fi
+if ! grep -q "github.event_name == 'push'" <<<"$publish_if"; then
+  fail "publish-container does not run on push"
+fi
+if ! grep -q "github.event_name == 'workflow_dispatch'" <<<"$publish_if"; then
+  fail "workflow_dispatch cannot start publish-container"
+fi
+if ! grep -q "inputs\['job'\] == 'publish-container'" <<<"$publish_if"; then
+  fail "a manual publish-container run is not allowed to publish"
+fi
+if ! grep -q "needs.build.result == 'success'" <<<"$publish_if"; then
+  fail "publish-container does not wait for the image job"
+fi
+if ! grep -q "needs.test.result == 'success'" <<<"$publish_if"; then
+  fail "publish-container does not wait for test"
+fi
+if grep -q "github.event.inputs.job" "$workflow"; then
+  fail "publish still depends on github.event.inputs.job"
+fi
+# A branch push must not publish just because the event is push.
+if grep -q "github.event_name == 'push' &&$" <<<"$publish_if" && ! grep -q "refs/heads/main" <<<"$publish_if"; then
+  fail "every branch push would publish"
+fi
 grep -q 'actions/checkout@v7' "$workflow" || fail "checkout is not the latest major"
 grep -q 'actions/setup-python@v7' "$workflow" || fail "setup-python is not the latest major"
 grep -q 'actions/upload-artifact@v7' "$workflow" || fail "upload-artifact is not the latest major"
