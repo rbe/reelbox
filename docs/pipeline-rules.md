@@ -12,13 +12,13 @@ One GitHub workflow file, `.github/workflows/ci.yml`. Jobs, in order:
 - `publish-container`
 - `report`
 
-A job calls the Makefile target with the same name. `report` is the last job.
+A job calls the Makefile target with the same name. `report` is the last job. The shippable output is the container image. There is no npm job, no GitHub release, and no docs render job.
 
 ## Artifacts
 
 Pass artifacts between jobs. Do not repeat a job's work in a later job. A job that can run once its own inputs exist runs beside the others.
 
-`setup` and `build` have no `needs`, so a push starts them together. `setup` installs the pinned yt-dlp and coverage into `pydeps/` and uploads that archive. `build` tags `ghcr.io/rbe/reelbox` and uploads `dist/image.tar`. `test` needs `setup` and downloads the `pydeps` archive when `setup` succeeded. `publish-container` needs `build` and `test`. It downloads that image archive and pushes the name in `dist/image-ref`. `report` needs `setup`, `build`, `test`, and `publish-container`. It runs after `publish-container` and still runs when that job is skipped.
+`setup` has no `needs`. It installs the pinned yt-dlp and coverage into `pydeps/` and uploads that archive. `build` and `test` both need `setup`, so they run together after `setup`. `test` does not need `build`. `build` tags `ghcr.io/rbe/reelbox` and uploads `dist/image.tar`. It does not download `pydeps/`. `test` downloads the `pydeps` archive when `setup` succeeded. `publish-container` needs `build` and `test`. It downloads that image archive and pushes the name in `dist/image-ref`. `report` needs `setup`, `build`, `test`, and `publish-container`. It runs after `publish-container` and still runs when that job is skipped or fails.
 
 The published archive is the image `build` saved. `.dockerignore` and `.containerignore` keep out `.claude/`, `AGENTS.md`, `docs/`, and other instruction or private files. The report artifact leaves that archive in the `image` artifact.
 
@@ -37,7 +37,7 @@ A push to `master` or `main` runs `publish-container` for `ghcr.io/rbe/reelbox` 
 - publish results: image name, tags, digest when the push printed one, whether the image was pushed, skipped, or failed, and why
 - the run's ref, commit, event, workflow version, and each job result
 
-`report` still runs when `publish-container` is skipped, and when an earlier job fails, so the artifact explains that run. It does not run when the workflow is cancelled.
+`report` still runs when `publish-container` is skipped or fails, and when an earlier job fails, so the artifact explains that run. It does not run when the workflow is cancelled.
 
 ## Names
 

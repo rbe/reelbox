@@ -1,10 +1,12 @@
 # One pipeline. Jobs: setup, build, test, publish-container, report.
-# report is last. It runs after publish-container and still runs when
-# publish is skipped. A push to main or master runs publish-container
-# for ghcr.io/rbe/reelbox after build and test succeed. Any other branch
-# stops before publish. workflow_dispatch starts one selected job,
-# including publish-container. Choosing publish-container also runs the
-# jobs that produce the tested image, pushes that archive, then runs report.
+# build and test both need setup and run together. publish-container
+# needs build and test. report is last. It runs after publish-container
+# and still runs when publish is skipped or fails. A push to main or
+# master runs publish-container for ghcr.io/rbe/reelbox after build and
+# test succeed. Any other branch stops before publish. workflow_dispatch
+# starts one selected job, including publish-container. Choosing
+# publish-container also runs the jobs that produce the tested image,
+# pushes that archive, then runs report.
 
 name: CI
 
@@ -84,12 +86,25 @@ jobs:
           if-no-files-found: ignore
 
   build:
+    needs: setup
     runs-on: ubuntu-latest
     if: |
-      github.event_name == 'push' ||
+      always() &&
+      !cancelled() &&
       (
-        github.event_name == 'workflow_dispatch' &&
-        (inputs['job'] == 'build' || inputs['job'] == 'publish-container')
+        github.event_name == 'push' ||
+        (
+          github.event_name == 'workflow_dispatch' &&
+          (inputs['job'] == 'build' || inputs['job'] == 'publish-container')
+        )
+      ) &&
+      (
+        needs.setup.result == 'success' ||
+        (
+          github.event_name == 'workflow_dispatch' &&
+          inputs['job'] == 'build' &&
+          needs.setup.result == 'skipped'
+        )
       )
     steps:
       - uses: actions/checkout@v7

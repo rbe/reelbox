@@ -24,7 +24,7 @@ for job in setup build test report publish-container; do
   grep -q "make ${job}" "$workflow" || fail "job $job does not call make ${job}"
 done
 
-for job in npm-package npm-tarball publish-npm publish-github host-checks macos-package; do
+for job in npm-package npm-tarball publish-npm publish-github host-checks macos-package docs; do
   if grep -q "^  ${job}:" "$workflow"; then
     fail "unexpected job $job"
   fi
@@ -117,6 +117,22 @@ if grep -q -- '- report' <<<"$publish_needs"; then
 fi
 grep -q -- '- build' <<<"$publish_needs" || fail "publish-container does not wait for the image job"
 grep -q -- '- test' <<<"$publish_needs" || fail "publish-container does not wait for test"
+build_needs=$(job_needs build)
+grep -q 'needs: setup' <<<"$build_needs" || fail "build does not need setup"
+if grep -q 'test' <<<"$build_needs"; then
+  fail "build waits for test"
+fi
+test_needs=$(job_needs test)
+grep -q 'needs: setup' <<<"$test_needs" || fail "test does not need setup"
+if grep -q 'build' <<<"$test_needs"; then
+  fail "test waits for build"
+fi
+if ! grep -q "needs.setup.result == 'success'" <<<"$build_if"; then
+  fail "a push starts build before setup succeeds"
+fi
+if ! grep -q "needs.setup.result == 'skipped'" <<<"$build_if"; then
+  fail "choosing build does not run when setup is skipped"
+fi
 grep -q 'always()' <<<"$report_if" || fail "report does not run when an earlier job is skipped"
 grep -q '!cancelled()' <<<"$report_if" || fail "report runs after the workflow is cancelled"
 grep -q "inputs\['job'\] == 'report'" <<<"$report_if" || fail "workflow_dispatch cannot start report"
