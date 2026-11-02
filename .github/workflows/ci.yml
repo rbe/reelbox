@@ -1,7 +1,9 @@
-# One pipeline. A push to main or master runs publish-container after
-# build, test, and report. Any other branch push stops at report.
-# Run workflow starts the selected job. Choosing publish-container also
-# runs the jobs that produce the tested image, then pushes that archive.
+# One pipeline. A push to main or master runs publish-container for
+# ghcr.io/rbe/reelbox after build and test succeed. report may be skipped
+# when it has nothing to collect. Any other branch stops before publish.
+# workflow_dispatch starts one selected job, including publish-container.
+# Choosing publish-container also runs the jobs that produce the tested
+# image, then pushes that archive.
 
 name: CI
 
