@@ -6,7 +6,7 @@
 #   make build CHANNEL=nightly
 #   make build IMAGE=reelbox:local ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
 #   make test
-#   make report
+#   make report              write reports/report.txt from the collected logs
 #   make publish-container
 
 # Image name and version are overridden by the workflow so a rename is one place.
@@ -43,9 +43,13 @@ setup:
 	python3 -m pip install --disable-pip-version-check --target "$(PYDEPS)" --upgrade \
 		"yt-dlp==$(YT_DLP_VERSION)" coverage
 	printf '%s\n' "$(YT_DLP_VERSION)" > "$(PYDEPS)/installed.stamp"
+	@printf '%s\n' "setup.python=$$(python3 --version 2>&1)"
+	@printf '%s\n' "setup.yt_dlp_version=$(YT_DLP_VERSION)"
+	@printf '%s\n' "setup.stamp=$$(cat "$(PYDEPS)/installed.stamp")"
 
 build:
-	@engine="$$( $(ENGINE_SH) )"; \
+	@set -e; \
+	engine="$$( $(ENGINE_SH) )"; \
 	if [ -z "$$engine" ]; then \
 		echo "Podman or Docker is not installed."; \
 		echo "The published image is ghcr.io/rbe/reelbox. make build needs Podman or Docker."; \
@@ -76,30 +80,39 @@ build:
 		else \
 			podman save -o "$(IMAGE_TAR)" "$$image"; \
 		fi; \
-	fi
+		printf '%s\n' "build.archive_bytes=$$(wc -c < "$(IMAGE_TAR)" | tr -d '[:space:]')"; \
+		if [ "$$engine" = docker ]; then \
+			printf '%s\n' "build.image_id=$$(docker image inspect --format '{{.Id}}' "$$image" 2>/dev/null || true)"; \
+		else \
+			printf '%s\n' "build.image_id=$$(podman image inspect --format '{{.Id}}' "$$image" 2>/dev/null || true)"; \
+		fi; \
+	fi; \
+	printf '%s\n' "build.image_name=$(IMAGE_NAME)"; \
+	printf '%s\n' "build.version=$(VERSION)"; \
+	printf '%s\n' "build.image_ref=$$image"; \
+	printf '%s\n' "build.engine=$$engine"; \
+	printf '%s\n' "build.channel=$(CHANNEL)"; \
+	printf '%s\n' "build.yt_dlp_version=$(YT_DLP_VERSION)"
 
 test:
 	@if [ ! -f "$(PYDEPS)/installed.stamp" ] || ! grep -qxF "$(YT_DLP_VERSION)" "$(PYDEPS)/installed.stamp"; then \
 		$(MAKE) setup; \
 	fi
 	@mkdir -p "$(REPORTS)"
-	@bash -c 'set -o pipefail; PYTHONPATH="$(CURDIR)/$(PYDEPS)" python3 -m coverage run --data-file="$(CURDIR)/$(REPORTS)/coverage.data" --omit="*/$(PYDEPS)/*,*/tests/*" -m unittest discover -s tests 2>&1 | tee "$(CURDIR)/$(REPORTS)/unittest.txt"'
-	@PYTHONPATH="$(CURDIR)/$(PYDEPS)" python3 -m coverage xml -o "$(REPORTS)/coverage.xml" --data-file="$(REPORTS)/coverage.data"
-	@bash -c 'set -o pipefail; PYTHONPATH="$(CURDIR)/$(PYDEPS)" python3 -m coverage report --data-file="$(CURDIR)/$(REPORTS)/coverage.data" | tee "$(CURDIR)/$(REPORTS)/coverage.txt"'
-	@rm -f "$(REPORTS)/coverage.data"
-	@bash -c 'set -o pipefail; bash tests/test_reelbox.sh 2>&1 | tee "$(CURDIR)/$(REPORTS)/test-reelbox.txt"'
-	@bash -c 'set -o pipefail; bash tests/test_move_instagram_lists.sh 2>&1 | tee "$(CURDIR)/$(REPORTS)/test-move-instagram-lists.txt"'
-	@bash -c 'set -o pipefail; bash tests/test_pipeline.sh 2>&1 | tee "$(CURDIR)/$(REPORTS)/test-pipeline.txt"'
+	@status=0; \
+	bash -c 'set -o pipefail; PYTHONPATH="$(CURDIR)/$(PYDEPS)" python3 -m coverage run --data-file="$(CURDIR)/$(REPORTS)/coverage.data" --omit="*/$(PYDEPS)/*,*/tests/*" -m unittest discover -s tests -v 2>&1 | tee "$(CURDIR)/$(REPORTS)/unittest.txt"' || status=$$?; \
+	PYTHONPATH="$(CURDIR)/$(PYDEPS)" python3 -m coverage xml -o "$(REPORTS)/coverage.xml" --data-file="$(REPORTS)/coverage.data" || status=$$?; \
+	bash -c 'set -o pipefail; PYTHONPATH="$(CURDIR)/$(PYDEPS)" python3 -m coverage report --data-file="$(CURDIR)/$(REPORTS)/coverage.data" | tee "$(CURDIR)/$(REPORTS)/coverage.txt"' || status=$$?; \
+	rm -f "$(REPORTS)/coverage.data"; \
+	bash -c 'set -o pipefail; bash tests/test_reelbox.sh 2>&1 | tee "$(CURDIR)/$(REPORTS)/test-reelbox.txt"' || status=$$?; \
+	bash -c 'set -o pipefail; bash tests/test_move_instagram_lists.sh 2>&1 | tee "$(CURDIR)/$(REPORTS)/test-move-instagram-lists.txt"' || status=$$?; \
+	bash -c 'set -o pipefail; bash tests/test_pipeline.sh 2>&1 | tee "$(CURDIR)/$(REPORTS)/test-pipeline.txt"' || status=$$?; \
+	bash -c 'set -o pipefail; bash tests/test_report.sh 2>&1 | tee "$(CURDIR)/$(REPORTS)/test-report.txt"' || status=$$?; \
+	exit $$status
 
 report:
 	@mkdir -p "$(REPORTS)"
-	@files="$$(find "$(REPORTS)" -type f \( -name '*.txt' -o -name '*.xml' \) ! -name summary.txt)"; \
-	if [ -z "$$files" ]; then \
-		echo "No coverage report or test output to collect."; \
-		exit 0; \
-	fi; \
-	printf '%s\n' "$$files" | sort > "$(REPORTS)/summary.txt"; \
-	echo "Collected $$(wc -l < "$(REPORTS)/summary.txt") report files."
+	@bash scripts/collect-report.sh "$(REPORTS)"
 
 publish-container:
 	@if [ ! -f "$(IMAGE_TAR)" ] || [ ! -f "$(IMAGE_REF)" ]; then \
@@ -113,10 +126,32 @@ publish-container:
 		exit 1; \
 	fi; \
 	image="$$(head -n 1 "$(IMAGE_REF)")"; \
+	tag="$${image##*:}"; \
+	mkdir -p "$(REPORTS)"; \
+	push_log="$$(mktemp)" || exit 1; \
+	trap 'rm -f "$$push_log"' EXIT; \
+	status=0; \
 	if [ "$$engine" = docker ]; then \
-		docker load -i "$(IMAGE_TAR)"; \
-		docker push "$$image"; \
+		docker load -i "$(IMAGE_TAR)" || exit $$?; \
+		docker push "$$image" > "$$push_log" 2>&1 || status=$$?; \
 	else \
-		podman load -i "$(IMAGE_TAR)"; \
-		podman push "$$image"; \
-	fi
+		podman load -i "$(IMAGE_TAR)" || exit $$?; \
+		podman push "$$image" > "$$push_log" 2>&1 || status=$$?; \
+	fi; \
+	cat "$$push_log"; \
+	if [ "$$status" -ne 0 ]; then \
+		exit "$$status"; \
+	fi; \
+	digest="$$(grep -Eo 'sha256:[0-9a-f]{64}' "$$push_log" | tail -n 1)"; \
+	{ \
+		printf '%s\n' "image_name=$(IMAGE_NAME)"; \
+		printf '%s\n' "image_ref=$$image"; \
+		printf '%s\n' "tag=$$tag"; \
+		printf '%s\n' "engine=$$engine"; \
+		printf '%s\n' "result=pushed"; \
+		if [ -n "$$digest" ]; then printf '%s\n' "digest=$$digest"; fi; \
+	} > "$(REPORTS)/publish.txt"; \
+	printf '%s\n' "publish.image_ref=$$image"; \
+	printf '%s\n' "publish.tag=$$tag"; \
+	printf '%s\n' "publish.result=pushed"; \
+	if [ -n "$$digest" ]; then printf '%s\n' "publish.digest=$$digest"; fi
