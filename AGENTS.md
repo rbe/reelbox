@@ -8,7 +8,9 @@ Podman is the only container engine. The image is `ghcr.io/rbe/reelbox`. The hos
 
 Do not commit private data. Cookies, `downloads/`, and `.env` stay out of git.
 
-Packages and images leave out `.claude/`, `AGENTS.md`, and `docs/`.
+The image leaves out `.claude/`, `AGENTS.md`, and `docs/`.
+
+`.github/workflows/ci.yml` is the only workflow. Its jobs are `setup`, `build`, `test`, `report`, and `publish-container`. A push to `master` or `main` runs `publish-container` for `ghcr.io/rbe/reelbox`. Any other branch stops before publish. `workflow_dispatch` can start one job, including `publish-container`.
 
 - [docs/pipeline-rules.md](docs/pipeline-rules.md)
 - [BUGS.md](BUGS.md)
