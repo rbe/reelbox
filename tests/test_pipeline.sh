@@ -49,8 +49,19 @@ setup_if=$(job_if setup)
 build_if=$(job_if build)
 test_if=$(job_if test)
 publish_if=$(job_if publish-container)
+report_if=$(job_if report)
 
-for block in "$setup_if" "$build_if" "$test_if" "$publish_if"; do
+job_needs() {
+  awk -v job="$1" '
+    $0 ~ "^  " job ":$" { injob = 1; next }
+    injob && /^  [a-z0-9-]+:$/ { exit }
+    injob && /^    needs:/ { inneeds = 1; print; next }
+    injob && inneeds && /^      -/ { print; next }
+    injob && inneeds { exit }
+  ' "$workflow"
+}
+
+for block in "$setup_if" "$build_if" "$test_if" "$publish_if" "$report_if"; do
   if [[ -z "$block" ]]; then
     fail "could not read a job if block"
   fi
@@ -89,6 +100,54 @@ if ! grep -q "needs.test.result == 'success'" <<<"$publish_if"; then
 fi
 if grep -q "github.event.inputs.job" "$workflow"; then
   fail "publish still depends on github.event.inputs.job"
+fi
+if grep -q 'needs.report' "$workflow"; then
+  fail "a job still reads the report result"
+fi
+if grep -q 'needs.test.outputs.reports' "$workflow"; then
+  fail "report still depends on the test reports output"
+fi
+report_needs=$(job_needs report)
+for need in setup build test publish-container; do
+  grep -q -- "- ${need}" <<<"$report_needs" || fail "report does not wait for ${need}"
+done
+publish_needs=$(job_needs publish-container)
+if grep -q -- '- report' <<<"$publish_needs"; then
+  fail "publish-container waits for report"
+fi
+grep -q -- '- build' <<<"$publish_needs" || fail "publish-container does not wait for the image job"
+grep -q -- '- test' <<<"$publish_needs" || fail "publish-container does not wait for test"
+grep -q 'always()' <<<"$report_if" || fail "report does not run when an earlier job is skipped"
+grep -q '!cancelled()' <<<"$report_if" || fail "report runs after the workflow is cancelled"
+grep -q "inputs\['job'\] == 'report'" <<<"$report_if" || fail "workflow_dispatch cannot start report"
+grep -q "inputs\['job'\] == 'publish-container'" <<<"$report_if" || fail "choosing publish-container does not run report"
+grep -q "github.event_name == 'push'" <<<"$report_if" || fail "a push does not run report"
+if grep -q 'refs/heads/main' <<<"$report_if"; then
+  fail "report does not run on a branch push"
+fi
+if grep -q "result == 'success'" <<<"$report_if"; then
+  fail "report requires an earlier job to succeed"
+fi
+report_line=$(grep -n '^  report:' "$workflow" | head -1 | cut -d: -f1)
+publish_line=$(grep -n '^  publish-container:' "$workflow" | head -1 | cut -d: -f1)
+if [ "$report_line" -lt "$publish_line" ]; then
+  fail "report is not after publish-container"
+fi
+last=$(grep -E '^  [a-z0-9-]+:$' "$workflow" | tail -1)
+if [ "$last" != "  report:" ]; then
+  fail "the last job is ${last}"
+fi
+grep -q 'scripts/collect-report.sh' Makefile || fail "make report does not collect the run"
+grep -q 'runs after `publish-container` and still runs when that job is skipped' docs/pipeline-rules.md \
+  || fail "pipeline rules do not keep report after publish"
+grep -q 'publishContainer --> report' README.md || fail "README diagram does not run report after publish"
+if grep -q 'report --> publishContainer' README.md; then
+  fail "README diagram still runs publish after report"
+fi
+grep -q 'report` is the last job' AGENTS.md || fail "AGENTS.md does not keep report last"
+grep -q 'still runs when publish is skipped' AGENTS.md || fail "AGENTS.md drops the skipped publish case"
+if grep -q 'skipped when none exist' README.md docs/pipeline-rules.md AGENTS.md; then
+  fail "docs still say report is skipped when it has nothing to collect"
 fi
 # A branch push must not publish just because the event is push.
 if grep -q "github.event_name == 'push' &&$" <<<"$publish_if" && ! grep -q "refs/heads/main" <<<"$publish_if"; then

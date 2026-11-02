@@ -288,19 +288,22 @@ make build ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
 
 Job rules for this repo are in [docs/pipeline-rules.md](docs/pipeline-rules.md).
 
-`.github/workflows/ci.yml` is the only workflow. Each job calls the Makefile target with the same name. The jobs are `setup`, `build`, `test`, `report`, and `publish-container`. `setup` installs the yt-dlp pin from the `Containerfile`, plus coverage, into `pydeps/` and uploads that archive. `build` starts on its own. It tags `ghcr.io/rbe/reelbox` with the commit SHA, or with the version you pass to **Run workflow**, and uploads `dist/image.tar`. On a push, `setup` and `build` start together. `test` downloads the `pydeps` archive when `setup` succeeded and writes coverage plus test output. `report` collects those files and is skipped when none exist. A push to `main` or `master` runs `publish-container` for `ghcr.io/rbe/reelbox`. Any other branch stops before publish.
+`.github/workflows/ci.yml` is the only workflow. Each job calls the Makefile target with the same name. The jobs are `setup`, `build`, `test`, `publish-container`, and `report`. `report` is the last job. `setup` installs the yt-dlp pin from the `Containerfile`, plus coverage, into `pydeps/` and uploads that archive. `build` starts on its own. It tags `ghcr.io/rbe/reelbox` with the commit SHA, or with the version you pass to **Run workflow**, and uploads `dist/image.tar`. On a push, `setup` and `build` start together. `test` downloads the `pydeps` archive when `setup` succeeded and writes unittest output, coverage, and the shell-script logs. `publish-container` loads that archive and pushes it. `report` runs after `publish-container` and still runs when publish is skipped. It puts make output, script output, test results, coverage, and the publish result into one `report` artifact. Open `report.txt` in that artifact. A push to `main` or `master` runs `publish-container` for `ghcr.io/rbe/reelbox`. Any other branch stops before publish and still runs `report`.
 
-**Run workflow** (`workflow_dispatch`) starts the one job you pick, on the branch you pick. Choosing `publish-container` also runs `setup`, `build`, and `test`, then `report` when report files exist, loads `dist/image.tar`, and pushes `ghcr.io/rbe/reelbox`. That manual run is allowed to publish. The image name and version are workflow variables. An empty version uses the commit SHA. That image is the only shippable output.
+**Run workflow** (`workflow_dispatch`) starts the one job you pick, on the branch you pick. Choosing `publish-container` also runs `setup`, `build`, and `test`, pushes `ghcr.io/rbe/reelbox`, and then runs `report`. That manual run is allowed to publish. Choosing `report` runs `report` after the other jobs are finished or skipped. The image name and version are workflow variables. An empty version uses the commit SHA. That image is the only shippable output.
 
 ```mermaid
 flowchart LR
-  setup --> test --> report
+  setup --> test
+  setup --> report
   build --> publishContainer[publish-container]
+  build --> report
   test --> publishContainer
-  report --> publishContainer
+  test --> report
+  publishContainer --> report
 ```
 
-A line is that job's `needs` entry. `setup` and `build` have none, so they run at the same time. `test` waits for `setup` and can still be running while `build` is running. `report` waits for `test`. `publish-container` waits for `build`, `test`, and `report`. It runs after a push to `main` or `master`, and when **Run workflow** selects `publish-container`. `build` and `test` have to succeed. A skipped `report` is enough when `test` wrote nothing to collect. Choosing `report` starts that job only after `test` has succeeded and recorded that report files exist.
+A line is that job's `needs` entry. `setup` and `build` have none, so they run at the same time. `test` waits for `setup` and can still be running while `build` is running. `publish-container` waits for `build` and `test`. It runs after a push to `main` or `master`, and when **Run workflow** selects `publish-container`. `build` and `test` have to succeed. `report` waits for `setup`, `build`, `test`, and `publish-container`. It still runs when publish is skipped, including on any other branch, and when an earlier job fails. The image archive stays in the `image` artifact.
 
 ## Commands
 
@@ -310,7 +313,7 @@ A line is that job's `needs` entry. `setup` and `build` have none, so they run a
 make setup                           install the test dependencies into pydeps
 make build                           build reelbox:local (CHANNEL=nightly); CI saves dist/image.tar
 make test                            unit tests and coverage, no model download
-make report                          collect coverage and test output from make test
+make report                          write reports/report.txt from the run logs
 make publish-container               load dist/image.tar and push ghcr.io/rbe/reelbox
 
 ./reelbox doctor                     Local setup: check Podman, Instagram cookies, ffmpeg, deno, plugins

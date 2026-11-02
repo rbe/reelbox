@@ -1,9 +1,10 @@
-# One pipeline. A push to main or master runs publish-container for
-# ghcr.io/rbe/reelbox after build and test succeed. report may be skipped
-# when it has nothing to collect. Any other branch stops before publish.
-# workflow_dispatch starts one selected job, including publish-container.
-# Choosing publish-container also runs the jobs that produce the tested
-# image, then pushes that archive.
+# One pipeline. Jobs: setup, build, test, publish-container, report.
+# report is last. It runs after publish-container and still runs when
+# publish is skipped. A push to main or master runs publish-container
+# for ghcr.io/rbe/reelbox after build and test succeed. Any other branch
+# stops before publish. workflow_dispatch starts one selected job,
+# including publish-container. Choosing publish-container also runs the
+# jobs that produce the tested image, pushes that archive, then runs report.
 
 name: CI
 
@@ -22,8 +23,8 @@ on:
           - setup
           - build
           - test
-          - report
           - publish-container
+          - report
       version:
         description: Image version. Empty uses the commit SHA.
         required: false
@@ -55,13 +56,32 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: make setup
+      - run: |
+          mkdir -p reports
+          make setup 2>&1 | tee reports/setup.txt
       - uses: actions/upload-artifact@v7
         with:
           name: pydeps
           path: pydeps/
           include-hidden-files: true
           if-no-files-found: error
+      - if: always() && !cancelled()
+        run: |
+          mkdir -p reports
+          touch reports/setup.txt
+          if ! grep -F -q 'setup.python=' reports/setup.txt; then
+            echo "setup.python=$(python3 --version 2>&1)" >> reports/setup.txt
+          fi
+          if ! grep -F -q 'setup.yt_dlp_version=' reports/setup.txt; then
+            echo "setup.yt_dlp_version=$(sed -n 's/^ARG YT_DLP_VERSION=//p' Containerfile)" >> reports/setup.txt
+          fi
+          echo "setup.runner=${RUNNER_OS}/${RUNNER_ARCH}" >> reports/setup.txt
+      - uses: actions/upload-artifact@v7
+        if: always() && !cancelled()
+        with:
+          name: run-setup
+          path: reports/setup.txt
+          if-no-files-found: ignore
 
   build:
     runs-on: ubuntu-latest
@@ -73,13 +93,32 @@ jobs:
       )
     steps:
       - uses: actions/checkout@v7
-      - run: make build
+      - run: |
+          mkdir -p reports
+          make build 2>&1 | tee reports/build.txt
       - uses: actions/upload-artifact@v7
         with:
           name: image
           path: dist/
           compression-level: 0
           if-no-files-found: error
+      - if: always() && !cancelled()
+        run: |
+          mkdir -p reports
+          touch reports/build.txt
+          if [ -f dist/image-ref ] && ! grep -F -q 'build.image_ref_file=' reports/build.txt; then
+            echo "build.image_ref_file=$(head -n 1 dist/image-ref)" >> reports/build.txt
+          fi
+          if [ -f dist/image.tar ] && ! grep -F -q 'build.archive_bytes=' reports/build.txt; then
+            echo "build.archive_bytes=$(wc -c < dist/image.tar | tr -d '[:space:]')" >> reports/build.txt
+          fi
+          echo "build.runner=${RUNNER_OS}/${RUNNER_ARCH}" >> reports/build.txt
+      - uses: actions/upload-artifact@v7
+        if: always() && !cancelled()
+        with:
+          name: run-build
+          path: reports/build.txt
+          if-no-files-found: ignore
 
   test:
     needs: setup
@@ -102,8 +141,6 @@ jobs:
           needs.setup.result == 'skipped'
         )
       )
-    outputs:
-      reports: ${{ steps.reports.outputs.reports }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -116,54 +153,28 @@ jobs:
           path: pydeps
       - if: needs.setup.result == 'success'
         run: test -f pydeps/installed.stamp
-      - run: make test
-      - id: reports
+      - run: |
+          mkdir -p reports
+          make test 2>&1 | tee reports/make-test.txt
+      - if: always() && !cancelled()
         run: |
-          if find reports -type f \( -name '*.txt' -o -name '*.xml' \) -print -quit | grep -q .; then
-            echo "reports=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "reports=false" >> "$GITHUB_OUTPUT"
+          mkdir -p reports
+          touch reports/make-test.txt
+          if ! grep -F -q 'test.python=' reports/make-test.txt; then
+            echo "test.python=$(python3 --version 2>&1)" >> reports/make-test.txt
           fi
+          echo "test.runner=${RUNNER_OS}/${RUNNER_ARCH}" >> reports/make-test.txt
       - uses: actions/upload-artifact@v7
-        if: steps.reports.outputs.reports == 'true'
+        if: always() && !cancelled()
         with:
-          name: reports
+          name: run-test
           path: reports/
-          if-no-files-found: error
-
-  report:
-    needs: test
-    runs-on: ubuntu-latest
-    if: |
-      always() &&
-      !cancelled() &&
-      needs.test.result == 'success' &&
-      needs.test.outputs.reports == 'true' &&
-      (
-        github.event_name == 'push' ||
-        (
-          github.event_name == 'workflow_dispatch' &&
-          (inputs['job'] == 'report' || inputs['job'] == 'publish-container')
-        )
-      )
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: reports
-          path: reports
-      - run: make report
-      - uses: actions/upload-artifact@v7
-        with:
-          name: report
-          path: reports/
-          if-no-files-found: error
+          if-no-files-found: ignore
 
   publish-container:
     needs:
       - build
       - test
-      - report
     runs-on: ubuntu-latest
     if: |
       always() &&
@@ -179,8 +190,7 @@ jobs:
         )
       ) &&
       needs.build.result == 'success' &&
-      needs.test.result == 'success' &&
-      (needs.report.result == 'success' || needs.report.result == 'skipped')
+      needs.test.result == 'success'
     permissions:
       contents: read
       packages: write
@@ -196,4 +206,88 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - run: make publish-container
+      - run: |
+          mkdir -p reports
+          make publish-container 2>&1 | tee reports/publish-container.txt
+      - if: failure()
+        run: |
+          mkdir -p reports
+          if [ ! -f reports/publish.txt ]; then
+            image_ref=""
+            if [ -f dist/image-ref ]; then
+              image_ref=$(head -n 1 dist/image-ref)
+            fi
+            tag=""
+            if [ -n "$image_ref" ]; then
+              tag=${image_ref##*:}
+            fi
+            {
+              echo "image_name=${IMAGE_NAME}"
+              if [ -n "$image_ref" ]; then
+                echo "image_ref=${image_ref}"
+                echo "tag=${tag}"
+              else
+                echo "image_ref=missing"
+                echo "tag=missing"
+              fi
+              echo "result=failed"
+            } > reports/publish.txt
+          fi
+          if [ ! -s reports/publish-container.txt ]; then
+            echo "publish-container failed before it recorded a push log." > reports/publish-container.txt
+          fi
+      - if: always() && !cancelled()
+        run: |
+          mkdir -p reports
+          touch reports/publish-container.txt
+          echo "publish.runner=${RUNNER_OS}/${RUNNER_ARCH}" >> reports/publish-container.txt
+      - uses: actions/upload-artifact@v7
+        if: always() && !cancelled()
+        with:
+          name: run-publish
+          path: |
+            reports/publish.txt
+            reports/publish-container.txt
+          if-no-files-found: ignore
+
+  report:
+    needs:
+      - setup
+      - build
+      - test
+      - publish-container
+    runs-on: ubuntu-latest
+    if: |
+      always() &&
+      !cancelled() &&
+      (
+        github.event_name == 'push' ||
+        (
+          github.event_name == 'workflow_dispatch' &&
+          (inputs['job'] == 'report' || inputs['job'] == 'publish-container')
+        )
+      )
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        if: always() && !cancelled()
+        continue-on-error: true
+        with:
+          pattern: run-*
+          merge-multiple: true
+          path: reports
+      - if: always() && !cancelled()
+        run: make report
+        env:
+          JOB_SETUP_RESULT: ${{ needs.setup.result }}
+          JOB_BUILD_RESULT: ${{ needs.build.result }}
+          JOB_TEST_RESULT: ${{ needs.test.result }}
+          JOB_PUBLISH_RESULT: ${{ needs['publish-container'].result }}
+          DISPATCH_JOB: ${{ github.event_name == 'workflow_dispatch' && inputs['job'] || '' }}
+          DISPATCH_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
+      - uses: actions/upload-artifact@v7
+        if: always() && !cancelled()
+        with:
+          name: report
+          path: reports/
+          if-no-files-found: error
