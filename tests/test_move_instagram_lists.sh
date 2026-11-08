@@ -46,8 +46,8 @@ printf 'existing' > "$root/instagram/ada/Trips/videos/someone - VID.mp4"
 
 "$SCRIPT" "$root" >/tmp/move-out 2>/tmp/move-err
 grep -q 'moved downloads/instagram/ada/Trips/someone - VID.mp4.info.json -> downloads/instagram/ada/Trips/videos/someone - VID.mp4.info.json (collection Trips)' /tmp/move-out
-grep -q 'keep downloads/instagram/ada/saved videos/keep.mp4 (the info json does not name one collection)' /tmp/move-out
-grep -q 'keep downloads/instagram/ada/saved images/keep.jpg (the info json does not name one collection)' /tmp/move-out
+grep -q 'keep downloads/instagram/ada/saved videos/keep.mp4 (the info json does not name an account)' /tmp/move-out
+grep -q 'keep downloads/instagram/ada/saved images/keep.jpg (the info json does not name an account)' /tmp/move-out
 if grep -q 'already where a download goes' /tmp/move-out; then
   fail "a file with no collection stays, but do not claim saved videos are already sorted"
 fi
@@ -121,26 +121,59 @@ printf 'photo' > "$img/pic.jpg"
 printf 'orphan' > "$img/orphan.jpg"
 printf 'yt' > "$meta/youtube/watch-later/videos/clip.mp4"
 printf 'archive' > "$meta/instagram/.archive.txt"
-printf '%s\n' '{"list_name":"My Reels","playlist_title":"saved videos","id":"clip"}' > "$vid/clip.mp4.info.json"
+printf '%s\n' '{"list_name":"My Reels","playlist_title":"saved videos","uploader":"clipuser","id":"clip"}' > "$vid/clip.mp4.info.json"
 printf '%s\n' '{"playlist_title":"saved videos","id":"plain"}' > "$vid/plain.mp4.info.json"
 printf '%s\n' '{not json' > "$vid/bad.mp4.info.json"
 printf '%s\n' '{"collection":["Trips","Beach"],"playlist_title":"saved videos"}' > "$vid/many.mp4.info.json"
-printf '%s\n' '{"webpage_url":"https://www.instagram.com/ada/saved/Beach/1819/","playlist_title":"saved images"}' > "$img/pic.jpg.info.json"
+printf '%s\n' '{"webpage_url":"https://www.instagram.com/ada/saved/Beach/1819/","playlist_title":"saved images","uploader":"picuser"}' > "$img/pic.jpg.info.json"
+printf 'posted' > "$vid/posted.mp4"
+printf '%s\n' '{"playlist_title":"Posts by ada","playlist":"Posts by ada","uploader":"ada"}' > "$vid/posted.mp4.info.json"
+printf 'override' > "$vid/override.mp4"
+printf '%s\n' '{"list_name":"Road","playlist_title":"Posts by ada"}' > "$vid/override.mp4.info.json"
+printf 'titled' > "$vid/titled.mp4"
+printf '%s\n' '{"playlist_title":"Trips","uploader":"titleuser"}' > "$vid/titled.mp4.info.json"
+mkdir -p "$meta/instagram/ada/Posts by someone/saved videos"
+printf 'back' > "$meta/instagram/ada/Posts by someone/saved videos/brought.mp4"
+printf '%s\n' '{"playlist_title":"Posts by someone","uploader":"someone"}' > "$meta/instagram/ada/Posts by someone/saved videos/brought.mp4.info.json"
+printf 'real' > "$meta/instagram/ada/Posts by someone/saved videos/real.mp4"
+printf '%s\n' '{"collection_name":"Trips","playlist_title":"Posts by someone"}' > "$meta/instagram/ada/Posts by someone/saved videos/real.mp4.info.json"
 "$SCRIPT" "$meta" >/tmp/meta-out 2>/tmp/meta-err
-grep -q 'moved downloads/instagram/ada/saved videos/clip.mp4 -> downloads/instagram/ada/My Reels/saved videos/clip.mp4 (collection My Reels)' /tmp/meta-out
-grep -q 'moved downloads/instagram/ada/saved videos/clip.txt -> downloads/instagram/ada/My Reels/saved videos/clip.txt (collection My Reels)' /tmp/meta-out
-grep -q 'moved downloads/instagram/ada/saved videos/clip.vtt -> downloads/instagram/ada/My Reels/saved videos/clip.vtt (collection My Reels)' /tmp/meta-out
-grep -q 'moved downloads/instagram/ada/saved videos/clip.mp4.info.json -> downloads/instagram/ada/My Reels/saved videos/clip.mp4.info.json (collection My Reels)' /tmp/meta-out
-grep -q 'moved downloads/instagram/ada/saved images/pic.jpg -> downloads/instagram/ada/Beach/saved images/pic.jpg (collection Beach)' /tmp/meta-out
-grep -q 'keep downloads/instagram/ada/saved videos/plain.mp4 (the info json does not name one collection)' /tmp/meta-out
-grep -q 'keep downloads/instagram/ada/saved videos/bad.mp4 (the info json does not name one collection)' /tmp/meta-out
-grep -q 'keep downloads/instagram/ada/saved videos/many.mp4 (the info json does not name one collection)' /tmp/meta-out
-grep -q 'keep downloads/instagram/ada/saved images/orphan.jpg (the info json does not name one collection)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/saved videos/clip.mp4 -> downloads/instagram/ada/Posts by clipuser/My Reels/saved videos/clip.mp4 (collection My Reels)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/saved videos/clip.txt -> downloads/instagram/ada/Posts by clipuser/My Reels/saved videos/clip.txt (collection My Reels)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/saved videos/clip.vtt -> downloads/instagram/ada/Posts by clipuser/My Reels/saved videos/clip.vtt (collection My Reels)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/saved videos/clip.mp4.info.json -> downloads/instagram/ada/Posts by clipuser/My Reels/saved videos/clip.mp4.info.json (collection My Reels)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/saved images/pic.jpg -> downloads/instagram/ada/Posts by picuser/Beach/saved images/pic.jpg (collection Beach)' /tmp/meta-out
+grep -q 'keep downloads/instagram/ada/saved videos/plain.mp4 (the info json does not name an account)' /tmp/meta-out
+grep -q 'keep downloads/instagram/ada/saved videos/bad.mp4 (the info json does not name an account)' /tmp/meta-out
+grep -q 'keep downloads/instagram/ada/saved videos/many.mp4 (the info json does not name an account)' /tmp/meta-out
+grep -q 'keep downloads/instagram/ada/saved images/orphan.jpg (the info json does not name an account)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/saved videos/posted.mp4 -> downloads/instagram/ada/Posts by ada/saved videos/posted.mp4' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/saved videos/override.mp4 -> downloads/instagram/ada/Posts by ada/Road/saved videos/override.mp4 (collection Road)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/saved videos/titled.mp4 -> downloads/instagram/ada/Posts by titleuser/Trips/saved videos/titled.mp4 (collection Trips)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/Posts by someone/saved videos/real.mp4 -> downloads/instagram/ada/Posts by someone/Trips/saved videos/real.mp4 (collection Trips)' /tmp/meta-out
+if grep -q 'brought.mp4 ->' /tmp/meta-out; then
+  fail "a file already in Posts by someone with no list should stay there"
+fi
+if [[ ! -f "$meta/instagram/ada/Posts by ada/saved videos/posted.mp4" ]]; then
+  fail "Posts by ada is the account folder when there is no list"
+fi
+if [[ -e "$vid/posted.mp4" ]]; then
+  fail "posted.mp4 should leave the top-level saved videos folder"
+fi
+if [[ ! -f "$meta/instagram/ada/Posts by someone/saved videos/brought.mp4" ]]; then
+  fail "a file already under Posts by someone with no list should stay"
+fi
+if [[ ! -f "$meta/instagram/ada/Posts by someone/Trips/saved videos/real.mp4" ]]; then
+  fail "a real collection should be nested under Posts by someone"
+fi
+if [[ ! -f "$meta/instagram/ada/Posts by ada/Road/saved videos/override.mp4" ]]; then
+  fail "list_name should be nested under Posts by ada"
+fi
 if grep -F -q "$meta" /tmp/meta-out /tmp/meta-err; then
   fail "a printed path was absolute"
 fi
-if [[ ! -f "$meta/instagram/ada/My Reels/saved videos/clip.mp4" ]]; then
-  fail "a list_name should move the video under that collection"
+if [[ ! -f "$meta/instagram/ada/Posts by clipuser/My Reels/saved videos/clip.mp4" ]]; then
+  fail "a list_name should nest under Posts by the account"
 fi
 if [[ -e "$vid/clip.mp4" || -e "$vid/clip.txt" ]]; then
   fail "the matched video and its transcript should leave saved videos"
@@ -148,8 +181,8 @@ fi
 if [[ ! -f "$vid/plain.mp4" || ! -f "$vid/bad.mp4" || ! -f "$vid/many.mp4" ]]; then
   fail "videos with no single collection stay in saved videos"
 fi
-if [[ ! -f "$meta/instagram/ada/Beach/saved images/pic.jpg" ]]; then
-  fail "an image collection URL should move the photo under that collection"
+if [[ ! -f "$meta/instagram/ada/Posts by picuser/Beach/saved images/pic.jpg" ]]; then
+  fail "an image collection URL should nest under Posts by the account"
 fi
 if [[ ! -f "$img/orphan.jpg" ]]; then
   fail "an image with no collection stays in saved images"

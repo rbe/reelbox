@@ -96,11 +96,13 @@ If a collection is already on disk with the files sitting directly in `downloads
 scripts/move-instagram-lists-once.sh
 ```
 
-That script is one-time. It is not a `reelbox` command. Run it, check the folders, then delete `scripts/move-instagram-lists-once.sh`. Pass another directory if your downloads are not `./downloads`. For each file in `saved videos` or `saved images`, it reads the `.info.json` next to that file. `list_name`, `collection_name`, `collection`, a saved-collection URL, or a `playlist_title` that is not `saved videos` or `saved images` is the collection. The video moves to `downloads/instagram/<you>/<collection>/saved videos`, and a photo moves to `<collection>/saved images`. If that metadata names no single collection, the file stays. Each moved line names the collection, and each kept line says the info json does not name one collection:
+That script is one-time. It is not a `reelbox` command. Run it, check the folders, then delete `scripts/move-instagram-lists-once.sh`. Pass another directory if your downloads are not `./downloads`. For each file in `saved videos` or `saved images`, one pass reads the `.info.json` next to that file. The account folder is `Posts by <account>`. A real list (`list_name`, `collection_name`, `collection`, a saved-collection URL, or a `playlist_title` that is not a publisher label) is nested under that account. No real list stays directly under `Posts by <account>`. If the info json names no account, the file stays.
 
 ```text
-moved downloads/instagram/<you>/saved videos/<file> -> downloads/instagram/<you>/<collection>/saved videos/<file> (collection <collection>)
-keep downloads/instagram/<you>/saved videos/<file> (the info json does not name one collection)
+downloads/instagram/<you>/Posts by <account>/<collection>/saved videos/
+downloads/instagram/<you>/Posts by <account>/<collection>/saved images/
+downloads/instagram/<you>/Posts by <account>/saved videos/
+downloads/instagram/<you>/Posts by <account>/saved images/
 ```
 
 It does not change `downloads/instagram/.archive.txt`. YouTube has no old list layout, so those files are left alone.
