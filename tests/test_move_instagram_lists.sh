@@ -126,6 +126,17 @@ printf '%s\n' '{"playlist_title":"saved videos","id":"plain"}' > "$vid/plain.mp4
 printf '%s\n' '{not json' > "$vid/bad.mp4.info.json"
 printf '%s\n' '{"collection":["Trips","Beach"],"playlist_title":"saved videos"}' > "$vid/many.mp4.info.json"
 printf '%s\n' '{"webpage_url":"https://www.instagram.com/ada/saved/Beach/1819/","playlist_title":"saved images"}' > "$img/pic.jpg.info.json"
+printf 'posted' > "$vid/posted.mp4"
+printf '%s\n' '{"playlist_title":"Posts by ada","playlist":"Posts by ada","uploader":"ada"}' > "$vid/posted.mp4.info.json"
+printf 'override' > "$vid/override.mp4"
+printf '%s\n' '{"list_name":"Road","playlist_title":"Posts by ada"}' > "$vid/override.mp4.info.json"
+printf 'titled' > "$vid/titled.mp4"
+printf '%s\n' '{"playlist_title":"Trips"}' > "$vid/titled.mp4.info.json"
+mkdir -p "$meta/instagram/ada/Posts by someone/saved videos"
+printf 'back' > "$meta/instagram/ada/Posts by someone/saved videos/brought.mp4"
+printf '%s\n' '{"playlist_title":"Posts by someone","uploader":"someone"}' > "$meta/instagram/ada/Posts by someone/saved videos/brought.mp4.info.json"
+printf 'real' > "$meta/instagram/ada/Posts by someone/saved videos/real.mp4"
+printf '%s\n' '{"collection_name":"Trips","playlist_title":"Posts by someone"}' > "$meta/instagram/ada/Posts by someone/saved videos/real.mp4.info.json"
 "$SCRIPT" "$meta" >/tmp/meta-out 2>/tmp/meta-err
 grep -q 'moved downloads/instagram/ada/saved videos/clip.mp4 -> downloads/instagram/ada/My Reels/saved videos/clip.mp4 (collection My Reels)' /tmp/meta-out
 grep -q 'moved downloads/instagram/ada/saved videos/clip.txt -> downloads/instagram/ada/My Reels/saved videos/clip.txt (collection My Reels)' /tmp/meta-out
@@ -136,6 +147,26 @@ grep -q 'keep downloads/instagram/ada/saved videos/plain.mp4 (the info json does
 grep -q 'keep downloads/instagram/ada/saved videos/bad.mp4 (the info json does not name one collection)' /tmp/meta-out
 grep -q 'keep downloads/instagram/ada/saved videos/many.mp4 (the info json does not name one collection)' /tmp/meta-out
 grep -q 'keep downloads/instagram/ada/saved images/orphan.jpg (the info json does not name one collection)' /tmp/meta-out
+grep -q 'keep downloads/instagram/ada/saved videos/posted.mp4 (the info json does not name one collection)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/saved videos/override.mp4 -> downloads/instagram/ada/Road/saved videos/override.mp4 (collection Road)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/saved videos/titled.mp4 -> downloads/instagram/ada/Trips/saved videos/titled.mp4 (collection Trips)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/Posts by someone/saved videos/brought.mp4 -> downloads/instagram/ada/saved videos/brought.mp4 (the info json does not name one collection)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/Posts by someone/saved videos/real.mp4 -> downloads/instagram/ada/Trips/saved videos/real.mp4 (collection Trips)' /tmp/meta-out
+if [[ -d "$meta/instagram/ada/Posts by ada" ]]; then
+  fail "a publisher label must not become a collection folder"
+fi
+if [[ ! -f "$vid/posted.mp4" ]]; then
+  fail "Posts by ada is not a collection, so the video stays in saved videos"
+fi
+if [[ ! -f "$vid/brought.mp4" ]]; then
+  fail "a file already filed under Posts by someone should come back when it has no collection"
+fi
+if [[ ! -f "$meta/instagram/ada/Trips/saved videos/real.mp4" ]]; then
+  fail "a real collection_name should win over a Posts by playlist title"
+fi
+if [[ ! -f "$meta/instagram/ada/Road/saved videos/override.mp4" ]]; then
+  fail "list_name should win over a Posts by playlist title"
+fi
 if grep -F -q "$meta" /tmp/meta-out /tmp/meta-err; then
   fail "a printed path was absolute"
 fi

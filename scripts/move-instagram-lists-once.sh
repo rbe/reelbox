@@ -3,10 +3,14 @@
 # Run it once, then delete this file. It is not a reelbox command.
 # YouTube has no old list layout; this script does not touch it.
 #
-# A file in saved videos moves to <you>/<collection>/saved videos when the
-# .info.json next to it names one collection. Images in saved images move to
-# <you>/<collection>/saved images the same way. No collection in that metadata
-# means the file stays and the script says so.
+# One Python process reads each folder once and each .info.json once.
+# It does not call Instagram.
+#
+# A file in saved videos moves to <you>/<collection>/saved videos only when
+# the info json names one real collection. Images in saved images move to
+# <you>/<collection>/saved images the same way. playlist_title values that
+# are publisher labels, such as "Posts by <account>", are not a collection.
+# No real collection means the file stays and the script says so.
 #
 # A collection that already has files sitting directly in its folder still
 # splits those into videos/ and images/. The download archive is not changed.
@@ -25,9 +29,9 @@ One-time. Move Instagram downloads into the collection named beside each file, t
   downloads/instagram/<you>/saved images/<file>
     -> downloads/instagram/<you>/<collection>/saved images/<file>
 
-The collection is read from the .info.json next to the file: list_name, collection_name, collection, a saved-collection URL, or playlist_title when that title is not saved videos or saved images. If the file has no collection, it stays and the script says so.
+The collection is read from the .info.json next to the file: list_name, collection_name, collection, or a saved-collection URL. playlist_title counts only when it is a real list name, not a publisher label such as "Posts by <account>" and not saved videos or saved images. If the file has no real collection, it stays and the script says so.
 
-Files already sitting directly in a collection folder still move into videos/ and images/ under that folder. Account folders and YouTube are left alone. The download archive is not changed. python3 reads the local info json only. This script does not call Instagram.
+Files already sitting directly in a collection folder still move into videos/ and images/ under that folder. Account folders and YouTube are left alone. The download archive is not changed. One python3 process reads the local info json only. This script does not call Instagram.
 
 downloads_dir defaults to $ROOT/downloads.
 EOF
@@ -44,175 +48,58 @@ fi
 
 DOWNLOADS="${1:-$ROOT/downloads}"
 
-# Console path relative to the downloads directory. The move still uses the real path.
-show_path() {
-  local path="$1" root
-  root="${DOWNLOADS%/}"
-  case "$path" in
-    "$root") printf 'downloads' ;;
-    "$root"/*) printf 'downloads/%s' "${path#"$root"/}" ;;
-    /downloads) printf 'downloads' ;;
-    /downloads/*) printf 'downloads/%s' "${path#/downloads/}" ;;
-    *) printf '%s' "$path" ;;
-  esac
-}
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "python3 is required to read the info json next to a download. This script does not call Instagram." >&2
+  exit 2
+fi
 
-MOVED=0
-KEPT=0
-SAW_INSTAGRAM=0
-SAVED_KEPT=0
-
-media_kind() {
-  local ext
-  ext=$(printf '%s' "${1##*.}" | tr '[:upper:]' '[:lower:]')
-  case "$ext" in
-    mp4|m4v|mov|mkv|webm|avi|mpeg|mpg) printf 'video\n' ;;
-    jpg|jpeg|png|webp|heic|gif) printf 'image\n' ;;
-    *) printf 'other\n' ;;
-  esac
-}
-
-file_stem() {
-  local name="$1"
-  case "$name" in
-    *.info.json) printf '%s\n' "${name%.info.json}" ;;
-    *) printf '%s\n' "${name%.*}" ;;
-  esac
-}
-
-matches_stem() {
-  local base="$1" stem="$2"
-  case "$base" in
-    "$stem"|"$stem".*) return 0 ;;
-  esac
-  return 1
-}
-
-listed_stem() {
-  local base="$1" stems="$2" stem
-  while IFS= read -r stem || [[ -n "$stem" ]]; do
-    [[ -n "$stem" ]] || continue
-    if matches_stem "$base" "$stem"; then
-      return 0
-    fi
-  done < "$stems"
-  return 1
-}
-
-relocate_file() {
-  local src="$1" dest_dir="$2" collection="${3:-}" base dest
-  base=$(basename -- "$src")
-  dest="$dest_dir/$base"
-  if [[ -e "$dest" || -L "$dest" ]]; then
-    KEPT=$((KEPT + 1))
-    if [[ -n "$collection" ]]; then
-      echo "keep $(show_path "$src") (collection $collection; destination already exists)" >&2
-    else
-      echo "keep $(show_path "$src") (destination already exists)" >&2
-    fi
-    return 0
-  fi
-  mkdir -p -- "$dest_dir"
-  mv -- "$src" "$dest"
-  MOVED=$((MOVED + 1))
-  if [[ -n "$collection" ]]; then
-    echo "moved $(show_path "$src") -> $(show_path "$dest") (collection $collection)"
-  else
-    echo "moved $(show_path "$src") -> $(show_path "$dest")"
-  fi
-}
-
-# Videos and their sidecars go to videos/. Remaining images go to images/.
-split_collection_dir() {
-  local src="$1" collection
-  local videos="$src/videos" images="$src/images"
-  local stems image_stems item base
-  collection=$(basename -- "$src")
-  [[ -d "$src" && ! -L "$src" ]] || return 0
-  stems=$(mktemp)
-  image_stems=$(mktemp)
-  for item in "$src"/*; do
-    [[ -f "$item" ]] || continue
-    base=$(basename -- "$item")
-    if [[ "$(media_kind "$base")" == video ]]; then
-      file_stem "$base" >> "$stems"
-    fi
-  done
-  if [[ -s "$stems" ]]; then
-    for item in "$src"/*; do
-      [[ -f "$item" || -L "$item" ]] || continue
-      [[ -d "$item" ]] && continue
-      base=$(basename -- "$item")
-      if listed_stem "$base" "$stems"; then
-        relocate_file "$item" "$videos" "$collection"
-      fi
-    done
-  fi
-  for item in "$src"/*; do
-    [[ -f "$item" ]] || continue
-    base=$(basename -- "$item")
-    if [[ "$(media_kind "$base")" == image ]]; then
-      file_stem "$base" >> "$image_stems"
-    fi
-  done
-  if [[ -s "$image_stems" ]]; then
-    for item in "$src"/*; do
-      [[ -f "$item" || -L "$item" ]] || continue
-      [[ -d "$item" ]] && continue
-      base=$(basename -- "$item")
-      if listed_stem "$base" "$image_stems"; then
-        relocate_file "$item" "$images" "$collection"
-      fi
-    done
-  fi
-  rm -f -- "$stems" "$image_stems"
-}
-
-is_saved_or_account_folder() {
-  case "$1" in
-    'saved videos'|'saved images'|'saved reels'|'saved posts'|videos|images) return 0 ;;
-  esac
-  return 1
-}
-
-info_json_for() {
-  local file="$1" dir base stem
-  dir=$(dirname -- "$file")
-  base=$(basename -- "$file")
-  if [[ -f "$dir/$base.info.json" ]]; then
-    printf '%s\n' "$dir/$base.info.json"
-    return 0
-  fi
-  stem=$(file_stem "$base")
-  if [[ -f "$dir/$stem.info.json" ]]; then
-    printf '%s\n' "$dir/$stem.info.json"
-    return 0
-  fi
-  return 1
-}
-
-# Prints one line: status, then a tab and the collection name when status is ok.
-# Reads only the local info json. Does not call Instagram.
-collection_from_info_json() {
-  local json="$1"
-  if [[ ! -f "$json" ]]; then
-    printf 'no-json\n'
-    return 0
-  fi
-  if ! command -v python3 >/dev/null 2>&1; then
-    echo "python3 is required to read the info json next to a download. This script does not call Instagram." >&2
-    exit 2
-  fi
-  python3 - "$json" << 'PY'
+# One process, one pass per folder. Info json is local. Instagram is not called.
+python3 - "$DOWNLOADS" << 'PY'
+import errno
 import json
+import os
 import re
+import shutil
 import sys
 import urllib.parse
+from pathlib import Path
 
+downloads = Path(os.path.abspath(sys.argv[1]))
+NO_COLLECTION = 'the info json does not name one collection'
+VIDEO_EXT = {'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'mpeg', 'mpg'}
+IMAGE_EXT = {'jpg', 'jpeg', 'png', 'webp', 'heic', 'gif'}
 RESERVED = {
     'saved videos', 'saved images', 'saved reels', 'saved posts',
     'videos', 'images', 'collections', 'saved',
 }
+PUBLISHER = re.compile(
+    r'(?i)^(?:tagged posts|posts|reels|videos|stories|highlights|igtv|clips|tagged)\s+by\s+\S'
+)
+
+moved = 0
+kept = 0
+saved_kept = 0
+
+
+def show(path):
+    root = str(downloads)
+    text = os.path.abspath(path)
+    if text == root:
+        return 'downloads'
+    prefix = root + os.sep
+    if text.startswith(prefix):
+        return 'downloads/' + text[len(prefix):].replace(os.sep, '/')
+    return text.replace(os.sep, '/')
+
+
+def emit(line):
+    sys.stdout.write(line + '\n')
+    sys.stdout.flush()
+
+
+def emit_err(line):
+    sys.stderr.write(line + '\n')
+    sys.stderr.flush()
 
 
 def safe_label(text):
@@ -225,6 +112,10 @@ def safe_label(text):
     return cleaned
 
 
+def is_publisher(name):
+    return bool(PUBLISHER.match(str(name or '').strip()))
+
+
 def usable(value):
     if not isinstance(value, str):
         return ''
@@ -235,9 +126,8 @@ def names_from_url(url):
     if not isinstance(url, str) or 'instagram.com' not in url.lower():
         return []
     parsed = urllib.parse.urlparse(url)
-    query = urllib.parse.parse_qs(parsed.query).get('collection') or []
     found = []
-    for item in query:
+    for item in urllib.parse.parse_qs(parsed.query).get('collection') or []:
         name = usable(item)
         if name and name not in found:
             found.append(name)
@@ -254,183 +144,288 @@ def names_from_url(url):
     return []
 
 
-def main():
-    path = sys.argv[1]
+def field_name(value, ignore_publisher):
+    if isinstance(value, list):
+        names = []
+        for item in value:
+            name = usable(item)
+            if not name or (ignore_publisher and is_publisher(name)):
+                continue
+            if name not in names:
+                names.append(name)
+        if len(names) > 1:
+            return 'many'
+        if len(names) == 1:
+            return names[0]
+        return None
+    name = usable(value)
+    if not name or (ignore_publisher and is_publisher(name)):
+        return None
+    return name
+
+
+def collection_from(info):
+    """One real collection name, 'many', or None. Does not use the network."""
+    for key in ('list_name', 'collection_name', 'collection'):
+        found = field_name(info.get(key), False)
+        if found == 'many':
+            return 'many'
+        if found:
+            return found
+    url_names = []
+    for key in ('original_url', 'webpage_url', 'playlist_webpage_url', 'url'):
+        for name in names_from_url(info.get(key)):
+            if name not in url_names:
+                url_names.append(name)
+    if len(url_names) > 1:
+        return 'many'
+    if len(url_names) == 1:
+        return url_names[0]
+    for key in ('playlist_title', 'playlist'):
+        found = field_name(info.get(key), True)
+        if found == 'many':
+            return 'many'
+        if found:
+            return found
+    return None
+
+
+def media_kind(name):
+    if name.endswith('.info.json') or '.' not in name:
+        return 'other'
+    ext = name.rsplit('.', 1)[1].lower()
+    if ext in VIDEO_EXT:
+        return 'video'
+    if ext in IMAGE_EXT:
+        return 'image'
+    return 'other'
+
+
+def media_stem(name):
+    if name.endswith('.info.json'):
+        name = name[:-len('.info.json')]
+    if '.' in name:
+        return name.rsplit('.', 1)[0]
+    return name
+
+
+def real_dir(path):
+    try:
+        return path.is_dir() and not path.is_symlink()
+    except OSError:
+        return False
+
+
+def list_files(folder):
+    found = []
+    try:
+        scan = os.scandir(folder)
+    except OSError:
+        return found
+    with scan:
+        for entry in scan:
+            if entry.name.startswith('.'):
+                continue
+            try:
+                if entry.is_file(follow_symlinks=False):
+                    found.append(entry.name)
+            except OSError:
+                continue
+    return found
+
+
+def load_info(path):
     try:
         with open(path, encoding='utf-8') as handle:
             info = json.load(handle)
     except (OSError, UnicodeError, json.JSONDecodeError):
-        print('bad-json')
-        return
+        return None
     if not isinstance(info, dict):
-        print('no-collection')
+        return None
+    return info
+
+
+def info_for(folder, primary, names):
+    exact = primary + '.info.json'
+    if exact in names:
+        return folder / exact
+    alt = media_stem(primary) + '.info.json'
+    if alt in names:
+        return folder / alt
+    return None
+
+
+def move_one(src, dest_dir, collection, reason):
+    global moved, kept
+    dest = dest_dir / src.name
+    if os.path.abspath(src) == os.path.abspath(dest):
         return
-    for key in ('list_name', 'collection_name', 'collection'):
-        value = info.get(key)
-        if isinstance(value, list):
-            names = []
-            for item in value:
-                name = usable(item)
-                if name and name not in names:
-                    names.append(name)
-            if len(names) > 1:
-                print('many')
-                return
-            if len(names) == 1:
-                print('ok\t' + names[0])
-                return
+    if dest.exists() or dest.is_symlink():
+        kept += 1
+        if collection:
+            emit_err(f"keep {show(src)} (collection {collection}; destination already exists)")
         else:
-            name = usable(value)
-            if name:
-                print('ok\t' + name)
-                return
-    for key in ('original_url', 'webpage_url', 'playlist_webpage_url', 'url'):
-        names = names_from_url(info.get(key))
-        if len(names) > 1:
-            print('many')
+            emit_err(f"keep {show(src)} (destination already exists)")
+        return
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        os.rename(src, dest)
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            kept += 1
+            emit_err(f"keep {show(src)} (could not move: {exc.strerror})")
             return
-        if len(names) == 1:
-            print('ok\t' + names[0])
-            return
-    for key in ('playlist_title', 'playlist'):
-        name = usable(info.get(key))
-        if name:
-            print('ok\t' + name)
-            return
-    print('no-collection')
+        shutil.move(str(src), str(dest))
+    moved += 1
+    if collection:
+        emit(f"moved {show(src)} -> {show(dest)} (collection {collection})")
+    elif reason:
+        emit(f"moved {show(src)} -> {show(dest)} ({reason})")
+    else:
+        emit(f"moved {show(src)} -> {show(dest)}")
+
+
+def place_folder(folder, account, roles):
+    """Move primaries in one directory. roles is (media kind, destination folder name)."""
+    global saved_kept
+    if not real_dir(folder):
+        return
+    names = list_files(folder)
+    name_set = set(names)
+    grouped = {}
+    for name in names:
+        grouped.setdefault(media_stem(name), []).append(name)
+    claimed = set()
+    for want, dest_kind in roles:
+        for stem in sorted(grouped):
+            members = grouped[stem]
+            primaries = [
+                name for name in members
+                if name not in claimed and media_kind(name) == want
+            ]
+            if not primaries:
+                continue
+            sidecars = [name for name in members if name not in primaries and name not in claimed]
+            for index, primary in enumerate(primaries):
+                extras = sidecars if index == 0 else []
+                claimed.add(primary)
+                for extra in extras:
+                    claimed.add(extra)
+                info_path = info_for(folder, primary, name_set)
+                if info_path is None:
+                    collection = None
+                else:
+                    info = load_info(info_path)
+                    if info is None:
+                        collection = None
+                    else:
+                        found = collection_from(info)
+                        collection = None if found in (None, 'many') else found
+                dest = (account / collection / dest_kind) if collection else (account / dest_kind)
+                src = folder / primary
+                if dest == folder:
+                    saved_kept += 1
+                    emit(f"keep {show(src)} ({NO_COLLECTION})")
+                    continue
+                batch = [primary, *extras]
+                for name in batch:
+                    reason = None if collection else NO_COLLECTION
+                    move_one(folder / name, dest, collection, reason)
+
+
+def split_collection(folder, collection):
+    if not real_dir(folder):
+        return
+    names = list_files(folder)
+    grouped = {}
+    for name in names:
+        grouped.setdefault(media_stem(name), []).append(name)
+    for members in grouped.values():
+        kinds = {media_kind(name) for name in members}
+        if 'video' in kinds:
+            target = folder / 'videos'
+        elif 'image' in kinds:
+            target = folder / 'images'
+        else:
+            continue
+        for name in members:
+            move_one(folder / name, target, collection, None)
+
+
+def cleanup_empty(path):
+    try:
+        path.rmdir()
+    except OSError:
+        return
+
+
+def main():
+    global moved, kept, saved_kept
+    root = downloads / 'instagram'
+    if not real_dir(root):
+        emit(f"No Instagram downloads at {show(root)}")
+        return
+    accounts = []
+    try:
+        scan = os.scandir(root)
+    except OSError:
+        emit(f"No Instagram downloads at {show(root)}")
+        return
+    with scan:
+        for entry in scan:
+            if entry.name.startswith('.'):
+                continue
+            path = root / entry.name
+            if real_dir(path):
+                accounts.append(path)
+    for account in sorted(accounts, key=lambda path: path.name):
+        children = []
+        try:
+            scan = os.scandir(account)
+        except OSError:
+            continue
+        with scan:
+            for entry in scan:
+                if entry.name.startswith('.'):
+                    continue
+                path = account / entry.name
+                if real_dir(path):
+                    children.append(path)
+        place_folder(account / 'saved videos', account, [('video', 'saved videos')])
+        place_folder(account / 'saved images', account, [('image', 'saved images')])
+        for child in sorted(children, key=lambda path: path.name):
+            if child.name.casefold() in RESERVED:
+                continue
+            if is_publisher(child.name):
+                place_folder(child / 'saved videos', account, [('video', 'saved videos')])
+                place_folder(child / 'saved images', account, [('image', 'saved images')])
+                place_folder(child / 'videos', account, [('video', 'saved videos')])
+                place_folder(child / 'images', account, [('image', 'saved images')])
+                place_folder(
+                    child, account,
+                    [('video', 'saved videos'), ('image', 'saved images')],
+                )
+                for sub in ('saved videos', 'saved images', 'videos', 'images'):
+                    cleanup_empty(child / sub)
+                cleanup_empty(child)
+                continue
+            split_collection(child, child.name)
+    if moved:
+        emit(
+            f"Moved {moved} file(s). Delete scripts/move-instagram-lists-once.sh "
+            'when you are done. This is one-time and not a reelbox command.'
+        )
+    if kept:
+        emit(f"Left {kept} file(s) in place because the destination already exists.")
+    if saved_kept:
+        emit(
+            f"Left {saved_kept} saved file(s) in place because the info json "
+            'names no single collection.'
+        )
+    if moved == 0 and kept == 0 and saved_kept == 0:
+        emit('No named collection files to move.')
+        emit('A file in saved videos or saved images moves only when its info json names one collection.')
 
 
 main()
 PY
-}
-
-move_stem() {
-  local src_file="$1" dest_dir="$2" collection="$3" dir stem base item list
-  dir=$(dirname -- "$src_file")
-  base=$(basename -- "$src_file")
-  stem=$(file_stem "$base")
-  list=$(mktemp)
-  for item in "$dir"/*; do
-    [[ -e "$item" || -L "$item" ]] || continue
-    [[ -d "$item" ]] && continue
-    base=$(basename -- "$item")
-    if matches_stem "$base" "$stem"; then
-      printf '%s\n' "$item" >> "$list"
-    fi
-  done
-  while IFS= read -r item || [[ -n "$item" ]]; do
-    [[ -n "$item" ]] || continue
-    relocate_file "$item" "$dest_dir" "$collection"
-  done < "$list"
-  rm -f -- "$list"
-}
-
-place_saved_file() {
-  local file="$1" kind="$2" account="$3"
-  local json result status collection rel
-  rel=$(show_path "$file")
-  json=""
-  if json=$(info_json_for "$file"); then
-    :
-  fi
-  if [[ -z "$json" ]]; then
-    result="no-json"
-  else
-    result=$(collection_from_info_json "$json")
-  fi
-  status="${result%%$'\t'*}"
-  if [[ "$result" == *$'\t'* ]]; then
-    collection="${result#*$'\t'}"
-  else
-    collection=""
-  fi
-  case "$status" in
-    ok)
-      case "$collection" in
-        ''|'.'|'..'|*'/'*|*\\*)
-          keep_without_collection "$rel"
-          return 0
-          ;;
-      esac
-      move_stem "$file" "$account/$collection/$kind" "$collection"
-      ;;
-    *)
-      keep_without_collection "$rel"
-      ;;
-  esac
-}
-
-keep_without_collection() {
-  SAVED_KEPT=$((SAVED_KEPT + 1))
-  echo "keep $1 (the info json does not name one collection)"
-}
-
-move_saved_feed_dir() {
-  local src="$1" kind="$2" account="$3" want item base list
-  [[ -d "$src" && ! -L "$src" ]] || return 0
-  if [[ "$kind" == "saved videos" ]]; then
-    want=video
-  else
-    want=image
-  fi
-  list=$(mktemp)
-  for item in "$src"/*; do
-    [[ -f "$item" ]] || continue
-    base=$(basename -- "$item")
-    if [[ "$(media_kind "$base")" == "$want" ]]; then
-      printf '%s\n' "$item" >> "$list"
-    fi
-  done
-  while IFS= read -r item || [[ -n "$item" ]]; do
-    [[ -n "$item" ]] || continue
-    place_saved_file "$item" "$kind" "$account"
-  done < "$list"
-  rm -f -- "$list"
-}
-
-move_instagram_lists() {
-  local root="$DOWNLOADS/instagram" account name list list_name
-  if [[ ! -d "$root" ]]; then
-    echo "No Instagram downloads at $(show_path "$root")"
-    return 0
-  fi
-  SAW_INSTAGRAM=1
-  for account in "$root"/*; do
-    [[ -d "$account" && ! -L "$account" ]] || continue
-    name=$(basename -- "$account")
-    case "$name" in
-      .*) continue ;;
-    esac
-    move_saved_feed_dir "$account/saved videos" "saved videos" "$account"
-    move_saved_feed_dir "$account/saved images" "saved images" "$account"
-    for list in "$account"/*; do
-      [[ -d "$list" && ! -L "$list" ]] || continue
-      list_name=$(basename -- "$list")
-      case "$list_name" in
-        .*) continue ;;
-      esac
-      if is_saved_or_account_folder "$list_name"; then
-        continue
-      fi
-      split_collection_dir "$list"
-    done
-  done
-}
-
-move_instagram_lists
-if [[ "$SAW_INSTAGRAM" != 1 ]]; then
-  exit 0
-fi
-if [[ "$MOVED" -gt 0 ]]; then
-  echo "Moved $MOVED file(s). Delete scripts/move-instagram-lists-once.sh when you are done. This is one-time and not a reelbox command."
-fi
-if [[ "$KEPT" -gt 0 ]]; then
-  echo "Left $KEPT file(s) in place because the destination already exists."
-fi
-if [[ "$SAVED_KEPT" -gt 0 ]]; then
-  echo "Left $SAVED_KEPT saved file(s) in place because the info json names no single collection."
-fi
-if [[ "$MOVED" -eq 0 && "$KEPT" -eq 0 && "$SAVED_KEPT" -eq 0 ]]; then
-  echo "No named collection files to move."
-  echo "A file in saved videos or saved images moves only when its info json names one collection."
-fi
