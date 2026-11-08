@@ -6,11 +6,11 @@
 # One Python process reads each folder once and each .info.json once.
 # It does not call Instagram.
 #
-# A file in saved videos moves to <you>/<collection>/saved videos only when
-# the info json names one real collection. Images in saved images move to
-# <you>/<collection>/saved images the same way. playlist_title values that
-# are publisher labels, such as "Posts by <account>", are not a collection.
-# No real collection means the file stays and the script says so.
+# Every file ends under Posts by <account>. A real collection from the info
+# json is nested under that: Posts by <account>/<collection>/saved videos
+# (or saved images). No real list stays at Posts by <account>/saved videos.
+# "Posts by <account>" is the account folder, not the collection. The script
+# does not call Instagram.
 #
 # A collection that already has files sitting directly in its folder still
 # splits those into videos/ and images/. The download archive is not changed.
@@ -24,12 +24,12 @@ Usage: scripts/move-instagram-lists-once.sh [downloads_dir]
 
 One-time. Move Instagram downloads into the collection named beside each file, then delete this script. It is not a reelbox command.
 
-  downloads/instagram/<you>/saved videos/<file>
-    -> downloads/instagram/<you>/<collection>/saved videos/<file>
-  downloads/instagram/<you>/saved images/<file>
-    -> downloads/instagram/<you>/<collection>/saved images/<file>
+  downloads/instagram/<you>/Posts by <account>/<collection>/saved videos/<file>
+  downloads/instagram/<you>/Posts by <account>/<collection>/saved images/<file>
+  downloads/instagram/<you>/Posts by <account>/saved videos/<file>
+  downloads/instagram/<you>/Posts by <account>/saved images/<file>
 
-The collection is read from the .info.json next to the file: list_name, collection_name, collection, or a saved-collection URL. playlist_title counts only when it is a real list name, not a publisher label such as "Posts by <account>" and not saved videos or saved images. If the file has no real collection, it stays and the script says so.
+The account folder is "Posts by <account>" from the info json (a Posts by / Reels by title, or the uploader). A real list is list_name, collection_name, collection, a saved-collection URL, or playlist_title when that title is not a publisher label and not saved videos or saved images. No real list stays directly under Posts by <account>. If the info json names no account, the file stays and the script says so.
 
 Files already sitting directly in a collection folder still move into videos/ and images/ under that folder. Account folders and YouTube are left alone. The download archive is not changed. One python3 process reads the local info json only. This script does not call Instagram.
 
@@ -79,6 +79,7 @@ PUBLISHER = re.compile(
 moved = 0
 kept = 0
 saved_kept = 0
+_dir_names = {}
 
 
 def show(path):
@@ -100,6 +101,31 @@ def emit(line):
 def emit_err(line):
     sys.stderr.write(line + '\n')
     sys.stderr.flush()
+
+
+def match_existing(parent, name):
+    """Reuse a directory that already exists with the same name, ignoring case."""
+    key = os.path.abspath(parent)
+    names = _dir_names.get(key)
+    if names is None:
+        names = {}
+        if real_dir(parent):
+            try:
+                with os.scandir(parent) as scan:
+                    for entry in scan:
+                        try:
+                            if entry.is_dir(follow_symlinks=False):
+                                names[entry.name.casefold()] = entry.name
+                        except OSError:
+                            continue
+            except OSError:
+                pass
+        _dir_names[key] = names
+    found = names.get(name.casefold())
+    if found:
+        return found
+    names[name.casefold()] = name
+    return name
 
 
 def safe_label(text):
@@ -162,6 +188,46 @@ def field_name(value, ignore_publisher):
     if not name or (ignore_publisher and is_publisher(name)):
         return None
     return name
+
+
+_PUBLISHER_ACCOUNT = re.compile(
+    r'(?i)^(?:tagged posts|posts|reels|videos|stories|highlights|igtv|clips|tagged)\s+by\s+(.+)$'
+)
+
+
+def publisher_account(label):
+    if not isinstance(label, str):
+        return ''
+    match = _PUBLISHER_ACCOUNT.match(label.strip())
+    if not match:
+        return ''
+    return match.group(1).strip()
+
+
+def account_folder(info):
+    """Folder name 'Posts by <account>', or '' when the info json has no account."""
+    for key in ('playlist_title', 'playlist'):
+        raw = info.get(key)
+        if not isinstance(raw, str):
+            continue
+        text = raw.strip()
+        account = publisher_account(text)
+        if not account:
+            continue
+        if text.casefold().startswith('posts by'):
+            folder = safe_label(text)
+        else:
+            folder = safe_label('Posts by ' + account)
+        if folder:
+            return folder
+    for key in ('uploader', 'channel', 'creator', 'playlist_uploader', 'uploader_id'):
+        raw = info.get(key)
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        folder = safe_label('Posts by ' + raw.strip())
+        if folder:
+            return folder
+    return ''
 
 
 def collection_from(info):
@@ -312,25 +378,27 @@ def place_folder(folder, account, roles):
                 for extra in extras:
                     claimed.add(extra)
                 info_path = info_for(folder, primary, name_set)
-                if info_path is None:
-                    collection = None
-                else:
-                    info = load_info(info_path)
-                    if info is None:
-                        collection = None
-                    else:
-                        found = collection_from(info)
-                        collection = None if found in (None, 'many') else found
-                dest = (account / collection / dest_kind) if collection else (account / dest_kind)
+                info = load_info(info_path) if info_path is not None else None
+                posts_by = account_folder(info) if info else ''
+                found = collection_from(info) if info else None
+                collection = None if found in (None, 'many') else found
                 src = folder / primary
-                if dest == folder:
+                if not posts_by:
                     saved_kept += 1
-                    emit(f"keep {show(src)} ({NO_COLLECTION})")
+                    emit(f"keep {show(src)} (the info json does not name an account)")
+                    continue
+                posts_by = match_existing(account, posts_by)
+                base = account / posts_by
+                if collection:
+                    collection = match_existing(base, collection)
+                    dest = base / collection / dest_kind
+                else:
+                    dest = base / dest_kind
+                if os.path.abspath(dest) == os.path.abspath(folder):
                     continue
                 batch = [primary, *extras]
                 for name in batch:
-                    reason = None if collection else NO_COLLECTION
-                    move_one(folder / name, dest, collection, reason)
+                    move_one(folder / name, dest, collection, None)
 
 
 def split_collection(folder, collection):
@@ -405,11 +473,27 @@ def main():
                     child, account,
                     [('video', 'saved videos'), ('image', 'saved images')],
                 )
-                for sub in ('saved videos', 'saved images', 'videos', 'images'):
-                    cleanup_empty(child / sub)
-                cleanup_empty(child)
+                nested = []
+                if real_dir(child):
+                    try:
+                        with os.scandir(child) as scan:
+                            for entry in scan:
+                                if entry.name.startswith('.'):
+                                    continue
+                                if entry.name.casefold() in RESERVED:
+                                    continue
+                                path = child / entry.name
+                                if real_dir(path):
+                                    nested.append(path)
+                    except OSError:
+                        nested = []
+                for sub in nested:
+                    place_folder(sub / 'saved videos', account, [('video', 'saved videos')])
+                    place_folder(sub / 'saved images', account, [('image', 'saved images')])
                 continue
             split_collection(child, child.name)
+            place_folder(child / 'saved videos', account, [('video', 'saved videos')])
+            place_folder(child / 'saved images', account, [('image', 'saved images')])
     if moved:
         emit(
             f"Moved {moved} file(s). Delete scripts/move-instagram-lists-once.sh "
@@ -420,11 +504,11 @@ def main():
     if saved_kept:
         emit(
             f"Left {saved_kept} saved file(s) in place because the info json "
-            'names no single collection.'
+            'does not name an account.'
         )
     if moved == 0 and kept == 0 and saved_kept == 0:
-        emit('No named collection files to move.')
-        emit('A file in saved videos or saved images moves only when its info json names one collection.')
+        emit('No files to move.')
+        emit('A saved file moves under Posts by <account>, and under a collection when the info json names one.')
 
 
 main()
