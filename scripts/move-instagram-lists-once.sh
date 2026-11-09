@@ -9,8 +9,9 @@
 # Every file ends under Posts by <account>. A real collection from the info
 # json is nested under that: Posts by <account>/<collection>/saved videos
 # (or saved images). No real list stays at Posts by <account>/saved videos.
-# "Posts by <account>" is the account folder, not the collection. The script
-# does not call Instagram.
+# "Post by <account>" and "Posts by <account>" are the same account folder.
+# The .info.json and any transcript with the same stem move with the media.
+# The script does not call Instagram.
 #
 # A collection that already has files sitting directly in its folder still
 # splits those into videos/ and images/. The download archive is not changed.
@@ -29,7 +30,7 @@ One-time. Move Instagram downloads into the collection named beside each file, t
   downloads/instagram/<you>/Posts by <account>/saved videos/<file>
   downloads/instagram/<you>/Posts by <account>/saved images/<file>
 
-The account folder is "Posts by <account>" from the info json (a Posts by / Reels by title, or the uploader). A real list is list_name, collection_name, collection, a saved-collection URL, or playlist_title when that title is not a publisher label and not saved videos or saved images. No real list stays directly under Posts by <account>. If the info json names no account, the file stays and the script says so.
+The account folder is always "Posts by <account>" (plural). "Post by <account>" is the same folder, not a list and not a second account. A real list is list_name, collection_name, collection, a saved-collection URL slug, or playlist_title when that title is not a publisher label and not saved videos or saved images. No real list stays directly under Posts by <account>, and the line for that file says the info json does not name one collection. The .info.json and any transcript with the same stem move with the media. If the info json names no account, the file stays and the script says so.
 
 Files already sitting directly in a collection folder still move into videos/ and images/ under that folder. Account folders and YouTube are left alone. The download archive is not changed. One python3 process reads the local info json only. This script does not call Instagram.
 
@@ -73,13 +74,15 @@ RESERVED = {
     'videos', 'images', 'collections', 'saved',
 }
 PUBLISHER = re.compile(
-    r'(?i)^(?:tagged posts|posts|reels|videos|stories|highlights|igtv|clips|tagged)\s+by\s+\S'
+    r'(?i)^(?:tagged posts|posts|post|reels|reel|videos|video|stories|highlights|igtv|clips|tagged)\s+by\s+\S'
 )
 
 moved = 0
 kept = 0
 saved_kept = 0
 _dir_names = {}
+moved_stems = {}
+sidecar_index = {}
 
 
 def show(path):
@@ -155,7 +158,7 @@ def names_from_url(url):
     found = []
     for item in urllib.parse.parse_qs(parsed.query).get('collection') or []:
         name = usable(item)
-        if name and name not in found:
+        if name and not is_publisher(name) and name not in found:
             found.append(name)
     if found:
         return found
@@ -165,7 +168,7 @@ def names_from_url(url):
         if slug in ('all-posts', 'collections', 'by-name'):
             return []
         name = usable(urllib.parse.unquote(slug))
-        if name:
+        if name and not is_publisher(name):
             return [name]
     return []
 
@@ -191,7 +194,7 @@ def field_name(value, ignore_publisher):
 
 
 _PUBLISHER_ACCOUNT = re.compile(
-    r'(?i)^(?:tagged posts|posts|reels|videos|stories|highlights|igtv|clips|tagged)\s+by\s+(.+)$'
+    r'(?i)^(?:tagged posts|posts|post|reels|reel|videos|video|stories|highlights|igtv|clips|tagged)\s+by\s+(.+)$'
 )
 
 
@@ -204,20 +207,42 @@ def publisher_account(label):
     return match.group(1).strip()
 
 
+def account_from_path(account, folder):
+    """Posts by <account> taken from a Post by / Posts by directory in the path.
+
+    Singular and plural are the same account. A later Post by nested under
+    Posts by is not a second account and not a list.
+    """
+    try:
+        parts = folder.relative_to(account).parts
+    except ValueError:
+        return ''
+    chosen = ''
+    for part in parts:
+        account_name = publisher_account(part)
+        if not account_name:
+            continue
+        folder_name = safe_label('Posts by ' + account_name)
+        if not folder_name:
+            continue
+        if part.casefold().startswith('posts by'):
+            return folder_name
+        if not chosen:
+            chosen = folder_name
+    return chosen
+
+
 def account_folder(info):
     """Folder name 'Posts by <account>', or '' when the info json has no account."""
     for key in ('playlist_title', 'playlist'):
         raw = info.get(key)
         if not isinstance(raw, str):
             continue
-        text = raw.strip()
-        account = publisher_account(text)
+        account = publisher_account(raw)
         if not account:
             continue
-        if text.casefold().startswith('posts by'):
-            folder = safe_label(text)
-        else:
-            folder = safe_label('Posts by ' + account)
+        # "Post by" and "Posts by" are the same account folder. Always plural.
+        folder = safe_label('Posts by ' + account)
         if folder:
             return folder
     for key in ('uploader', 'channel', 'creator', 'playlist_uploader', 'uploader_id'):
@@ -233,7 +258,7 @@ def account_folder(info):
 def collection_from(info):
     """One real collection name, 'many', or None. Does not use the network."""
     for key in ('list_name', 'collection_name', 'collection'):
-        found = field_name(info.get(key), False)
+        found = field_name(info.get(key), True)
         if found == 'many':
             return 'many'
         if found:
@@ -267,12 +292,29 @@ def media_kind(name):
     return 'other'
 
 
+_SIDECAR_EXT = {'txt', 'vtt', 'srt', 'json', 'description'}
+
+
 def media_stem(name):
-    if name.endswith('.info.json'):
+    """Stem shared by a media file and its sidecars.
+
+    yt-dlp replaces the media extension with info.json, so
+    "ada.lovelace - id.info.json" belongs with "ada.lovelace - id.mp4".
+    A dotted uploader must not be stripped off after ".info.json" is removed.
+    """
+    if name.lower().endswith('.info.json'):
         name = name[:-len('.info.json')]
-    if '.' in name:
-        return name.rsplit('.', 1)[0]
-    return name
+    if '.' not in name:
+        return name
+    stem, ext = name.rsplit('.', 1)
+    ext = ext.lower()
+    if ext not in VIDEO_EXT and ext not in IMAGE_EXT and ext not in _SIDECAR_EXT:
+        return name
+    if '.' in stem:
+        inner, inner_ext = stem.rsplit('.', 1)
+        if inner_ext.lower() in VIDEO_EXT or inner_ext.lower() in IMAGE_EXT:
+            return inner
+    return stem
 
 
 def real_dir(path):
@@ -318,7 +360,44 @@ def info_for(folder, primary, names):
     alt = media_stem(primary) + '.info.json'
     if alt in names:
         return folder / alt
+    for path in sidecar_index.get(media_stem(primary), []):
+        if path.exists() and path.name.lower().endswith('.info.json'):
+            return path
     return None
+
+
+def extra_sidecars(folder, stem, local_names):
+    """Info json and transcripts that share a stem but are not in this folder."""
+    found = []
+    seen = set()
+    for path in sidecar_index.get(stem, []):
+        if not path.exists():
+            continue
+        if path.parent == folder and path.name in local_names:
+            continue
+        key = os.path.abspath(path)
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append(path)
+    return found
+
+
+def index_sidecars(account):
+    """One walk: stem -> info json and transcripts under this account."""
+    found = {}
+    if not real_dir(account):
+        return found
+    for dirpath, dirnames, filenames in os.walk(account):
+        dirnames[:] = [name for name in dirnames if not name.startswith('.')]
+        folder = Path(dirpath)
+        if folder.name not in ('saved videos', 'saved images', 'videos', 'images'):
+            continue
+        for name in filenames:
+            if not is_sidecar(name):
+                continue
+            found.setdefault(media_stem(name), []).append(folder / name)
+    return found
 
 
 def move_one(src, dest_dir, collection, reason):
@@ -380,6 +459,8 @@ def place_folder(folder, account, roles):
                 info_path = info_for(folder, primary, name_set)
                 info = load_info(info_path) if info_path is not None else None
                 posts_by = account_folder(info) if info else ''
+                if not posts_by:
+                    posts_by = account_from_path(account, folder)
                 found = collection_from(info) if info else None
                 collection = None if found in (None, 'many') else found
                 src = folder / primary
@@ -392,13 +473,75 @@ def place_folder(folder, account, roles):
                 if collection:
                     collection = match_existing(base, collection)
                     dest = base / collection / dest_kind
+                    reason = None
                 else:
                     dest = base / dest_kind
+                    reason = NO_COLLECTION
+                remote = extra_sidecars(folder, stem, set(extras))
                 if os.path.abspath(dest) == os.path.abspath(folder):
+                    for path in remote:
+                        move_one(path, dest, collection, reason)
+                    if reason and stem not in moved_stems:
+                        emit(f"keep {show(src)} ({reason})")
                     continue
                 batch = [primary, *extras]
+                moved_stems[stem] = (dest, collection)
                 for name in batch:
-                    move_one(folder / name, dest, collection, None)
+                    move_one(folder / name, dest, collection, reason)
+                for path in remote:
+                    move_one(path, dest, collection, reason)
+
+
+def is_sidecar(name):
+    lower = name.lower()
+    if lower.endswith('.info.json'):
+        return True
+    if '.' not in name:
+        return False
+    return lower.rsplit('.', 1)[1] in {'txt', 'vtt', 'srt', 'json', 'description'}
+
+
+def sweep_sidecars(account):
+    """Move info json and transcripts still sitting apart from the media."""
+    locations = {}
+    for dirpath, dirnames, filenames in os.walk(account):
+        dirnames[:] = [name for name in dirnames if not name.startswith('.')]
+        for name in filenames:
+            if media_kind(name) in ('video', 'image'):
+                locations.setdefault(media_stem(name), set()).add(os.path.abspath(dirpath))
+    for dirpath, dirnames, filenames in os.walk(account):
+        if os.path.basename(dirpath) not in ('saved videos', 'saved images'):
+            continue
+        folder = Path(dirpath)
+        here = os.path.abspath(folder)
+        for name in filenames:
+            if not is_sidecar(name):
+                continue
+            stem = media_stem(name)
+            found = locations.get(stem) or set()
+            if here in found or len(found) != 1:
+                continue
+            dest = Path(next(iter(found)))
+            info = load_info(folder / name) if name.lower().endswith('.info.json') else None
+            collection = None
+            if info:
+                got = collection_from(info)
+                if got not in (None, 'many'):
+                    collection = got
+            else:
+                recorded = moved_stems.get(stem)
+                collection = recorded[1] if recorded else None
+            move_one(folder / name, dest, collection, None if collection else NO_COLLECTION)
+
+
+def remove_empties(account):
+    for dirpath, _dirnames, _filenames in os.walk(account, topdown=False):
+        if os.path.abspath(dirpath) == os.path.abspath(account):
+            continue
+        try:
+            os.rmdir(dirpath)
+        except OSError:
+            pass
 
 
 def split_collection(folder, collection):
@@ -428,7 +571,7 @@ def cleanup_empty(path):
 
 
 def main():
-    global moved, kept, saved_kept
+    global moved, kept, saved_kept, sidecar_index
     root = downloads / 'instagram'
     if not real_dir(root):
         emit(f"No Instagram downloads at {show(root)}")
@@ -447,6 +590,7 @@ def main():
             if real_dir(path):
                 accounts.append(path)
     for account in sorted(accounts, key=lambda path: path.name):
+        sidecar_index = index_sidecars(account)
         children = []
         try:
             scan = os.scandir(account)
@@ -494,6 +638,8 @@ def main():
             split_collection(child, child.name)
             place_folder(child / 'saved videos', account, [('video', 'saved videos')])
             place_folder(child / 'saved images', account, [('image', 'saved images')])
+        sweep_sidecars(account)
+        remove_empties(account)
     if moved:
         emit(
             f"Moved {moved} file(s). Delete scripts/move-instagram-lists-once.sh "
