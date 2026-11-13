@@ -120,6 +120,10 @@ assert_file "$report" "TOTAL                        10      1    90%"
 assert_file "$report" "coverage.xml line-rate: 0.9"
 assert_absent "$report" "NOT-INLINED-XML"
 assert_file "$report" "Did not push. publish-container was skipped."
+assert_file "$report" "Package cleanup deleted nothing."
+assert_file "$report" "No v* tag fails publish."
+assert_absent "$report" "version is the commit SHA"
+assert_absent "$report" "Version input"
 assert_file "$report" "This ref is refs/heads/feature/x, and only a push to main or master publishes the image."
 assert_file "$report" "Image: ghcr.io/rbe/reelbox:abc123"
 assert_file "$report" "Tag: abc123"
@@ -239,7 +243,8 @@ run_collect "$manual" \
   IMAGE_NAME=ghcr.io/rbe/reelbox \
   VERSION=2026.11.2
 assert_file "$manual/report.txt" "test finished as failure, and publish waits for successful tests."
-assert_file "$manual/report.txt" "Version input: 2026.11.2"
+assert_file "$manual/report.txt" "No v* tag fails publish."
+assert_absent "$manual/report.txt" "Version input"
 assert_file "$manual/report.txt" "Image: ghcr.io/rbe/reelbox:abc123"
 assert_absent "$manual/report.txt" "which does not publish."
 assert_file "$manual/report.txt" "FAIL: unittest exploded"
@@ -260,7 +265,9 @@ run_collect "$alone" \
 assert_file "$alone/report.txt" "Run workflow selected report, which does not publish."
 assert_file "$alone/report.txt" "build finished as skipped, and publish waits for a successful image."
 assert_file "$alone/report.txt" "test finished as skipped, and publish waits for successful tests."
-assert_file "$alone/report.txt" "Version input: empty, so the version is the commit SHA"
+assert_file "$alone/report.txt" "No v* tag fails publish."
+assert_absent "$alone/report.txt" "Version input"
+assert_absent "$alone/report.txt" "version is the commit SHA"
 assert_file "$alone/report.txt" "Not collected."
 assert_file "$alone/report.txt" "No logs were collected."
 assert_file "$alone/report.txt" "python:3.13-slim-bookworm"
@@ -287,6 +294,7 @@ run_collect "$failed" \
 assert_file "$failed/report.txt" "Did not push ghcr.io/rbe/reelbox:abc123. publish-container failed. The log is publish-container.txt."
 assert_file "$failed/report.txt" "denied: push failed"
 assert_file "$failed/report.txt" "publish.result=failed"
+assert_file "$failed/report.txt" "Package cleanup deleted nothing."
 
 surprise="$TMP/surprise"
 mkdir -p "$surprise"
@@ -317,5 +325,68 @@ test -f "$local/report.txt" || fail "make report did not write report.txt"
 assert_file "$local/report.txt" "No publish result was recorded. This report was assembled without a CI publish job result."
 assert_file "$local/report.txt" "publish.result=not-run"
 assert_file "$local/report.txt" "Selected job: not recorded"
+
+tagged="$TMP/tagged"
+write_common_logs "$tagged"
+cat > "$tagged/publish.txt" <<'EOF'
+image_name=ghcr.io/rbe/reelbox
+image_ref=ghcr.io/rbe/reelbox:1.0.0-42
+tag=1.0.0-42
+also_tag=latest
+git_tag=v1.0.0
+semver=1.0.0
+build=42
+engine=docker
+result=pushed
+digest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+EOF
+cat > "$tagged/cleanup-package-versions.txt" <<'EOF'
+result=deleted
+kept=2
+deleted=3
+current_tag=1.0.0-42
+former_tags=1.0.0-41
+EOF
+printf '%s\n' 'pushed 1.0.0-42 and latest' > "$tagged/publish-container.txt"
+run_collect "$tagged" \
+  JOB_SETUP_RESULT=success \
+  JOB_BUILD_RESULT=success \
+  JOB_TEST_RESULT=success \
+  JOB_PUBLISH_RESULT=success \
+  GITHUB_EVENT_NAME=push \
+  GITHUB_REF=refs/heads/main \
+  GITHUB_SHA=abc123 \
+  IMAGE_NAME=ghcr.io/rbe/reelbox \
+  VERSION=abc123
+assert_file "$tagged/report.txt" "Pushed ghcr.io/rbe/reelbox:1.0.0-42 to ghcr.io. The tag is 1.0.0-42. This run is a push to main, and build and test succeeded. Also tagged latest."
+assert_file "$tagged/report.txt" "Package cleanup kept 2 package versions and deleted 3 older versions."
+assert_file "$tagged/report.txt" "Git tag: v1.0.0"
+assert_file "$tagged/report.txt" "Tags: 1.0.0-42, latest"
+assert_file "$tagged/report.txt" "publish.tag=1.0.0-42"
+assert_absent "$tagged/report.txt" "Did not push"
+
+cleanup_failed="$TMP/cleanup-failed"
+write_common_logs "$cleanup_failed"
+cat > "$cleanup_failed/publish.txt" <<'EOF'
+image_name=ghcr.io/rbe/reelbox
+image_ref=ghcr.io/rbe/reelbox:1.0.0-42
+tag=1.0.0-42
+also_tag=latest
+engine=docker
+result=pushed
+EOF
+printf '%s\n' 'pushed 1.0.0-42' > "$cleanup_failed/publish-container.txt"
+run_collect "$cleanup_failed" \
+  JOB_SETUP_RESULT=success \
+  JOB_BUILD_RESULT=success \
+  JOB_TEST_RESULT=success \
+  JOB_PUBLISH_RESULT=failure \
+  GITHUB_EVENT_NAME=push \
+  GITHUB_REF=refs/heads/main \
+  GITHUB_SHA=abc123 \
+  IMAGE_NAME=ghcr.io/rbe/reelbox
+assert_file "$cleanup_failed/report.txt" "Pushed ghcr.io/rbe/reelbox:1.0.0-42 to ghcr.io. The tag is 1.0.0-42."
+assert_file "$cleanup_failed/report.txt" "Package cleanup failed after the push."
+assert_absent "$cleanup_failed/report.txt" "Did not push"
 
 echo "report collects the run"

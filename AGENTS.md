@@ -12,6 +12,8 @@ The image leaves out `.claude/`, `AGENTS.md`, and `docs/`.
 
 `.github/workflows/ci.yml` is the only workflow. Its jobs are `setup`, `build`, `test`, `publish-container`, and `report`. `build` and `test` both need `setup` and run together. `publish-container` needs `build` and `test`. `report` is the last job. It runs after `publish-container` and still runs when publish is skipped or fails. A push to `master` or `main` runs `publish-container` for `ghcr.io/rbe/reelbox`. Any other branch stops before publish and still runs `report`. `workflow_dispatch` can start one job, including `publish-container`. There is no npm job, no GitHub release, and no docs render job.
 
+`publish-container` pushes `ghcr.io/rbe/reelbox` as `MAJOR.MINOR.PATCH-<run>` and `latest`. `MAJOR.MINOR.PATCH` is the nearest `vMAJOR.MINOR.PATCH` tag on the commit, with the leading `v` removed. `<run>` is the GitHub run number. If that commit has no `v*` tag, publish fails and will not invent a version. The job does not publish a sha tag or an edge tag. After the push succeeds, the same job runs `cleanup-package-versions`. That target keeps the current published package version and exactly one former, and deletes every older package version. If only one version exists, delete nothing. A skipped or failed publish deletes nothing. `latest` is a tag on that version, not another package version.
+
 ## Notes
 
 - [BUGS.md](docs/BUGS.md)

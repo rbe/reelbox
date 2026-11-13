@@ -3,10 +3,13 @@
 # needs build and test. report is last. It runs after publish-container
 # and still runs when publish is skipped or fails. A push to main or
 # master runs publish-container for ghcr.io/rbe/reelbox after build and
-# test succeed. Any other branch stops before publish. workflow_dispatch
-# starts one selected job, including publish-container. Choosing
-# publish-container also runs the jobs that produce the tested image,
-# pushes that archive, then runs report.
+# test succeed. The push tags MAJOR.MINOR.PATCH-<run> from the nearest
+# vMAJOR.MINOR.PATCH tag and the GitHub run number, plus latest on that
+# same image. After the push succeeds, that job keeps the published
+# package version and one former. Any other branch stops before publish.
+# workflow_dispatch starts one selected job, including publish-container.
+# Choosing publish-container also runs the jobs that produce the tested
+# image, pushes that image, then runs report.
 
 name: CI
 
@@ -27,15 +30,9 @@ on:
           - test
           - publish-container
           - report
-      version:
-        description: Image version. Empty uses the commit SHA.
-        required: false
-        type: string
-        default: ''
 
 env:
   IMAGE_NAME: ghcr.io/rbe/reelbox
-  VERSION: ${{ github.event.inputs.version != '' && github.event.inputs.version || github.sha }}
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
@@ -211,6 +208,9 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
       - uses: actions/download-artifact@v8
         with:
           name: image
@@ -221,9 +221,19 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - run: |
+      - env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -o pipefail
           mkdir -p reports
           make publish-container 2>&1 | tee reports/publish-container.txt
+      - if: success()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -o pipefail
+          mkdir -p reports
+          make cleanup-package-versions 2>&1 | tee -a reports/publish-container.txt
       - if: failure()
         run: |
           mkdir -p reports
@@ -263,6 +273,7 @@ jobs:
           path: |
             reports/publish.txt
             reports/publish-container.txt
+            reports/cleanup-package-versions.txt
           if-no-files-found: ignore
 
   report:
@@ -299,7 +310,6 @@ jobs:
           JOB_TEST_RESULT: ${{ needs.test.result }}
           JOB_PUBLISH_RESULT: ${{ needs['publish-container'].result }}
           DISPATCH_JOB: ${{ github.event_name == 'workflow_dispatch' && inputs['job'] || '' }}
-          DISPATCH_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
       - uses: actions/upload-artifact@v7
         if: always() && !cancelled()
         with:

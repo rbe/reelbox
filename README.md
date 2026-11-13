@@ -8,7 +8,7 @@ yt-dlp already downloads a single reel (`instagram.com/reel/SHORTCODE/`) and a s
 
 The shippable output is the container image `ghcr.io/rbe/reelbox`. The image contains yt-dlp from PyPI plus the dependencies the yt-dlp README calls strongly recommended: `ffmpeg`, `ffprobe`, `yt-dlp-ejs`, and [Deno](https://github.com/yt-dlp/yt-dlp/wiki/EJS). `curl-cffi` is included so Instagram requests can impersonate a browser TLS fingerprint.
 
-`./reelbox` runs that image with Podman and `--pull=never`. The default name is `reelbox:local`. Point `IMAGE` at a published tag after that tag is already in the local Podman store, for example `IMAGE=ghcr.io/rbe/reelbox:<tag>`. The tag is the commit SHA, or the version you type when you start **Run workflow**.
+`./reelbox` runs that image with Podman and `--pull=never`. The default name is `reelbox:local`. Point `IMAGE` at a published tag after that tag is already in the local Podman store, for example `IMAGE=ghcr.io/rbe/reelbox:1.0.0-<run>` or `IMAGE=ghcr.io/rbe/reelbox:latest`. The version tag is `MAJOR.MINOR.PATCH-<run>` from the nearest git tag `vMAJOR.MINOR.PATCH` and the GitHub run number. `latest` is that same image.
 
 There is no official yt-dlp download image. The Dockerfiles in [`bundle/docker`](https://github.com/yt-dlp/yt-dlp/tree/master/bundle/docker) build the upstream executable. They are not something you run to fetch a video.
 
@@ -234,7 +234,7 @@ WHISPER_MODEL=medium ./reelbox transcribe
 
 ## What the wrapper runs
 
-`make build` builds from the `Containerfile`. Locally the tag is `reelbox:local`. When `CI=true`, the tag is `ghcr.io/rbe/reelbox:$VERSION` and the target writes `dist/image.tar` plus `dist/image-ref`. `make publish-container` loads that archive and pushes the name in `dist/image-ref`.
+`make build` builds from the `Containerfile`. Locally the tag is `reelbox:local`. When `CI=true`, the tag is `ghcr.io/rbe/reelbox:$VERSION` and the target writes `dist/image.tar` plus `dist/image-ref`. That archive tag is not published. `make publish-container` loads the archive, tags `MAJOR.MINOR.PATCH-<run>` and `latest`, and pushes those two names.
 
 `./reelbox instagram-saved YOUR_USERNAME` is this Podman command:
 
@@ -290,9 +290,9 @@ make build ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
 
 Job rules for this repo are in [docs/pipeline-rules.md](docs/pipeline-rules.md).
 
-`.github/workflows/ci.yml` is the only workflow. Each job calls the Makefile target with the same name. The jobs are `setup`, `build`, `test`, `publish-container`, and `report`. `report` is the last job. There is no npm job, no GitHub release, and no docs render job. `setup` installs the yt-dlp pin from the `Containerfile`, plus coverage, into `pydeps/` and uploads that archive. `build` and `test` both need `setup` and start together after it. `test` does not wait for `build`. `build` tags `ghcr.io/rbe/reelbox` with the commit SHA, or with the version you pass to **Run workflow**, and uploads `dist/image.tar`. `test` downloads the `pydeps` archive when `setup` succeeded and writes unittest output, coverage, and the shell-script logs. `publish-container` needs `build` and `test`. It loads that archive and pushes it. `report` runs after `publish-container` and still runs when publish is skipped or fails. It puts make output, script output, test results, coverage, and the publish result into one `report` artifact. Open `report.txt` in that artifact. A push to `main` or `master` runs `publish-container` for `ghcr.io/rbe/reelbox`. Any other branch stops before publish and still runs `report`.
+`.github/workflows/ci.yml` is the only workflow. Each job calls the Makefile target with the same name. The jobs are `setup`, `build`, `test`, `publish-container`, and `report`. `report` is the last job. There is no npm job, no GitHub release, and no docs render job. `setup` installs the yt-dlp pin from the `Containerfile`, plus coverage, into `pydeps/` and uploads that archive. `build` and `test` both need `setup` and start together after it. `test` does not wait for `build`. `build` uploads `dist/image.tar`. The archive tag is not the published tag. `test` downloads the `pydeps` archive when `setup` succeeded and writes unittest output, coverage, and the shell-script logs. `publish-container` needs `build` and `test`. It loads that archive and pushes `MAJOR.MINOR.PATCH-<run>` and `latest`. After the push succeeds, the same job runs `cleanup-package-versions`, which keeps that package version and exactly one former. A skipped or failed publish deletes nothing. `report` runs after `publish-container` and still runs when publish is skipped or fails. It puts make output, script output, test results, coverage, and the publish result into one `report` artifact. Open `report.txt` in that artifact. A push to `main` or `master` runs `publish-container` for `ghcr.io/rbe/reelbox`. Any other branch stops before publish and still runs `report`.
 
-**Run workflow** (`workflow_dispatch`) starts the one job you pick, on the branch you pick. Choosing `publish-container` also runs `setup`, `build`, and `test`, pushes `ghcr.io/rbe/reelbox`, and then runs `report`. That manual run is allowed to publish. Choosing `report` runs `report` after the other jobs are finished or skipped. The image name and version are workflow variables. An empty version uses the commit SHA. That image is the only shippable output.
+**Run workflow** (`workflow_dispatch`) starts the one job you pick, on the branch you pick. Choosing `publish-container` also runs `setup`, `build`, and `test`, pushes `ghcr.io/rbe/reelbox`, and then runs `report`. That manual run is allowed to publish. Choosing `report` runs `report` after the other jobs are finished or skipped. The image name is a workflow variable. The published version comes from the nearest `vMAJOR.MINOR.PATCH` git tag and the GitHub run number. If that tag is missing, publish fails. That image is the only shippable output.
 
 ```mermaid
 flowchart LR
@@ -317,7 +317,8 @@ make setup                           install the test dependencies into pydeps
 make build                           build reelbox:local (CHANNEL=nightly); CI saves dist/image.tar
 make test                            unit tests and coverage, no model download
 make report                          write reports/report.txt from the run logs
-make publish-container               load dist/image.tar and push ghcr.io/rbe/reelbox
+make publish-container               load dist/image.tar and push MAJOR.MINOR.PATCH-<run> and latest
+make cleanup-package-versions        keep the published version and one former
 
 ./reelbox doctor                     Local setup: check Podman, Instagram cookies, ffmpeg, deno, plugins
 ./reelbox instagram-saved USERNAME [collection] [yt-dlp…]
@@ -341,7 +342,7 @@ make publish-container               load dist/image.tar and push ghcr.io/rbe/re
 ```text
 docs/pipeline-rules.md         pipeline job rules
 Containerfile                  Python 3.13, ffmpeg, yt-dlp, deno, faster-whisper
-Makefile                       setup, build, test, report, publish-container
+Makefile                       setup, build, test, report, publish-container, cleanup-package-versions
 reelbox                        host-side Podman wrapper
 image/transcribe.py            speech-to-text, CPU only
 config/yt-dlp.conf             mounted over /etc/yt-dlp/config

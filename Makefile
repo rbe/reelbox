@@ -7,9 +7,12 @@
 #   make build IMAGE=reelbox:local ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
 #   make test
 #   make report              write reports/report.txt from the collected logs
-#   make publish-container
+#   make publish-container   push MAJOR.MINOR.PATCH-<run> and latest
+#   make cleanup-package-versions
+#                            after that push, keep the published version and one former
 
-# Image name and version are overridden by the workflow so a rename is one place.
+# The image name is overridden by the workflow so a rename is one place.
+# The published tag is the nearest vMAJOR.MINOR.PATCH tag plus GITHUB_RUN_NUMBER.
 IMAGE_NAME ?= ghcr.io/rbe/reelbox
 VERSION ?= local
 CHANNEL ?= stable
@@ -20,7 +23,7 @@ REPORTS := reports
 IMAGE_TAR := dist/image.tar
 IMAGE_REF := dist/image-ref
 
-.PHONY: setup build test report publish-container
+.PHONY: setup build test report publish-container cleanup-package-versions
 
 # GitHub runners have Docker. A Mac uses Podman.
 ENGINE_SH = if [ "$(CI)" = "true" ] && command -v docker >/dev/null 2>&1; then printf '%s\n' docker; elif command -v podman >/dev/null 2>&1; then printf '%s\n' podman; elif command -v docker >/dev/null 2>&1; then printf '%s\n' docker; else printf '\n'; fi
@@ -120,38 +123,69 @@ publish-container:
 		echo "publish-container loads the image from the build job and does not build again."; \
 		exit 1; \
 	fi
-	@engine="$$( $(ENGINE_SH) )"; \
+	@version_tag="$$(python3 scripts/publish_version.py)" || { \
+		mkdir -p "$(REPORTS)"; \
+		printf '%s\n' "image_name=$(IMAGE_NAME)" "result=failed" "reason=version" > "$(REPORTS)/publish.txt"; \
+		exit 1; \
+	}; \
+	printf '%s\n' "$$version_tag" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$$' || { \
+		echo "Refusing to publish '$$version_tag'."; \
+		exit 1; \
+	}; \
+	case "$$version_tag" in \
+		latest|edge) \
+			echo "Refusing to publish '$$version_tag'."; \
+			exit 1 ;; \
+	esac; \
+	engine="$$( $(ENGINE_SH) )"; \
 	if [ -z "$$engine" ]; then \
 		echo "Podman or Docker is not installed."; \
 		exit 1; \
 	fi; \
-	image="$$(head -n 1 "$(IMAGE_REF)")"; \
-	tag="$${image##*:}"; \
+	loaded="$$(head -n 1 "$(IMAGE_REF)")"; \
+	semver="$${version_tag%-*}"; \
+	build_number="$${version_tag##*-}"; \
+	git_tag="v$$semver"; \
+	dest_version="$(IMAGE_NAME):$$version_tag"; \
+	dest_latest="$(IMAGE_NAME):latest"; \
 	mkdir -p "$(REPORTS)"; \
 	push_log="$$(mktemp)" || exit 1; \
 	trap 'rm -f "$$push_log"' EXIT; \
-	status=0; \
 	if [ "$$engine" = docker ]; then \
 		docker load -i "$(IMAGE_TAR)" || exit $$?; \
-		docker push "$$image" > "$$push_log" 2>&1 || status=$$?; \
+		docker tag "$$loaded" "$$dest_version" || exit $$?; \
+		docker tag "$$loaded" "$$dest_latest" || exit $$?; \
+		docker push "$$dest_version" > "$$push_log" 2>&1 || { cat "$$push_log"; exit 1; }; \
+		cat "$$push_log"; \
+		docker push "$$dest_latest" || exit $$?; \
 	else \
 		podman load -i "$(IMAGE_TAR)" || exit $$?; \
-		podman push "$$image" > "$$push_log" 2>&1 || status=$$?; \
-	fi; \
-	cat "$$push_log"; \
-	if [ "$$status" -ne 0 ]; then \
-		exit "$$status"; \
+		podman tag "$$loaded" "$$dest_version" || exit $$?; \
+		podman tag "$$loaded" "$$dest_latest" || exit $$?; \
+		podman push "$$dest_version" > "$$push_log" 2>&1 || { cat "$$push_log"; exit 1; }; \
+		cat "$$push_log"; \
+		podman push "$$dest_latest" || exit $$?; \
 	fi; \
 	digest="$$(grep -Eo 'sha256:[0-9a-f]{64}' "$$push_log" | tail -n 1)"; \
 	{ \
 		printf '%s\n' "image_name=$(IMAGE_NAME)"; \
-		printf '%s\n' "image_ref=$$image"; \
-		printf '%s\n' "tag=$$tag"; \
+		printf '%s\n' "image_ref=$$dest_version"; \
+		printf '%s\n' "tag=$$version_tag"; \
+		printf '%s\n' "also_tag=latest"; \
+		printf '%s\n' "git_tag=$$git_tag"; \
+		printf '%s\n' "semver=$$semver"; \
+		printf '%s\n' "build=$$build_number"; \
 		printf '%s\n' "engine=$$engine"; \
 		printf '%s\n' "result=pushed"; \
 		if [ -n "$$digest" ]; then printf '%s\n' "digest=$$digest"; fi; \
 	} > "$(REPORTS)/publish.txt"; \
-	printf '%s\n' "publish.image_ref=$$image"; \
-	printf '%s\n' "publish.tag=$$tag"; \
+	printf '%s\n' "publish.image_ref=$$dest_version"; \
+	printf '%s\n' "publish.tag=$$version_tag"; \
+	printf '%s\n' "publish.also_tag=latest"; \
+	printf '%s\n' "publish.git_tag=$$git_tag"; \
+	printf '%s\n' "publish.build=$$build_number"; \
 	printf '%s\n' "publish.result=pushed"; \
 	if [ -n "$$digest" ]; then printf '%s\n' "publish.digest=$$digest"; fi
+
+cleanup-package-versions:
+	@python3 scripts/cleanup_package_versions.py

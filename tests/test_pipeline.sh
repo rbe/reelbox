@@ -189,6 +189,111 @@ if grep -q 'build -f Containerfile' "$dry"; then
 fi
 grep -q 'docker load -i "dist/image.tar"' "$dry" || fail "publish-container does not load the image archive"
 grep -q 'docker push' "$dry" || fail "publish-container does not push the loaded image"
+grep -F -q 'scripts/publish_version.py' "$dry" || fail "publish-container does not resolve the version from git"
+grep -F -q 'dest_version="ghcr.io/rbe/reelbox:$version_tag"' "$dry" || fail "publish-container does not tag MAJOR.MINOR.PATCH-<run>"
+grep -F -q 'dest_latest="ghcr.io/rbe/reelbox:latest"' "$dry" || fail "publish-container does not tag latest"
+grep -F -q 'docker push "$dest_version"' "$dry" || fail "publish-container does not push the semver build tag"
+grep -F -q 'docker push "$dest_latest"' "$dry" || fail "publish-container does not push latest"
+grep -F -q 'podman push "$dest_version"' "$dry" || fail "podman publish does not push the semver build tag"
+grep -F -q 'podman push "$dest_latest"' "$dry" || fail "podman publish does not push latest"
+if grep -F -q 'docker push "$loaded"' "$dry" || grep -F -q 'podman push "$loaded"' "$dry"; then
+  fail "publish-container pushes the archive tag"
+fi
+if grep -F -q 'docker push "$image"' "$dry" || grep -F -q 'podman push "$image"' "$dry"; then
+  fail "publish-container pushes the archive tag"
+fi
+ver_line=$(grep -n 'scripts/publish_version.py' "$dry" | head -1 | cut -d: -f1)
+push_line=$(grep -n 'docker push "$dest_version"' "$dry" | head -1 | cut -d: -f1)
+if [ -z "$ver_line" ] || [ -z "$push_line" ] || [ "$ver_line" -ge "$push_line" ]; then
+  fail "the version tag is not resolved before the push"
+fi
+if grep -q 'cleanup-package-versions\|cleanup_package_versions' "$dry"; then
+  fail "publish-container cleans up before the push succeeds"
+fi
+make -n cleanup-package-versions >"$dry"
+grep -q 'scripts/cleanup_package_versions.py' "$dry" || fail "cleanup-package-versions does not run its script"
+
+job_body() {
+  awk -v job="$1" '
+    $0 ~ "^  " job ":$" { injob = 1; print; next }
+    injob && /^  [a-z0-9-]+:$/ { exit }
+    injob { print }
+  ' "$workflow"
+}
+
+got_jobs=$(awk '
+  $0 == "jobs:" { injobs = 1; next }
+  injobs && /^  [a-z0-9-]+:$/ { name = $1; sub(/:$/, "", name); print name }
+' "$workflow")
+want_jobs=$(printf '%s\n' setup build test publish-container report)
+if [ "$got_jobs" != "$want_jobs" ]; then
+  fail "unexpected jobs: ${got_jobs}"
+fi
+if grep -q 'github.sha' "$workflow"; then
+  fail "workflow publishes the commit SHA"
+fi
+if grep -q 'inputs.version' "$workflow"; then
+  fail "workflow still accepts a version input"
+fi
+if grep -q 'DISPATCH_VERSION' "$workflow"; then
+  fail "workflow still passes a typed version"
+fi
+if grep -q ':edge' "$workflow"; then
+  fail "workflow publishes an edge tag"
+fi
+
+publish_body=$(job_body publish-container)
+printf '%s\n' "$publish_body" | grep -q 'fetch-depth: 0' || fail "publish cannot see the nearest tag"
+printf '%s\n' "$publish_body" | grep -q 'fetch-tags: true' || fail "publish does not fetch tags"
+printf '%s\n' "$publish_body" | grep -q 'github.run_number' || fail "publish does not use the GitHub run number"
+printf '%s\n' "$publish_body" | grep -q 'password: ${{ secrets.GITHUB_TOKEN }}' || fail "publish does not log in with the GitHub token"
+publish_make=$(printf '%s\n' "$publish_body" | grep -n 'make publish-container' | head -1 | cut -d: -f1)
+cleanup_make=$(printf '%s\n' "$publish_body" | grep -n 'make cleanup-package-versions' | head -1 | cut -d: -f1)
+if [ -z "$publish_make" ] || [ -z "$cleanup_make" ] || [ "$cleanup_make" -le "$publish_make" ]; then
+  fail "cleanup does not run after the push"
+fi
+cleanup_step=$(printf '%s\n' "$publish_body" | awk '
+  /^      - / { block = $0 "\n"; next }
+  { block = block $0 "\n" }
+  /make cleanup-package-versions/ { printf "%s", block; exit }
+')
+printf '%s\n' "$cleanup_step" | grep -q 'success()' || fail "cleanup does not require the push to succeed"
+printf '%s\n' "$cleanup_step" | grep -q 'GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}' || fail "cleanup does not use the publish token"
+if printf '%s\n' "$cleanup_step" | grep -q 'always()'; then
+  fail "cleanup runs when publish is skipped or fails"
+fi
+if printf '%s\n' "$cleanup_step" | grep -q 'failure()'; then
+  fail "cleanup runs when publish fails"
+fi
+if printf '%s\n' "$cleanup_step" | grep -q 'make publish-container'; then
+  fail "cleanup step is mixed with the push"
+fi
+
+for doc in docs/pipeline-rules.md AGENTS.md; do
+  grep -q 'cleanup-package-versions' "$doc" || fail "$doc does not name the cleanup target"
+  grep -F -q 'keeps the current published package version and exactly one former' "$doc" || fail "$doc does not keep one former"
+  grep -F -q 'If only one version exists, delete nothing.' "$doc" || fail "$doc drops the single-version rule"
+  grep -F -q 'A skipped or failed publish deletes nothing.' "$doc" || fail "$doc deletes after a skipped publish"
+  grep -F -q 'not another package version' "$doc" || fail "$doc treats latest as a package version"
+  grep -F -q 'will not invent a version' "$doc" || fail "$doc invents a version when no tag exists"
+  grep -F -q 'does not publish a sha tag or an edge tag' "$doc" || fail "$doc still publishes a sha or edge tag"
+done
+
+for needle in \
+  test_one_version_deletes_nothing \
+  test_keeps_current_and_one_former \
+  test_latest_is_not_a_third_version
+ do
+  grep -q "$needle" tests/test_cleanup_package_versions.py || fail "cleanup contract lost ${needle}"
+done
+for needle in \
+  test_no_tag_fails \
+  test_strips_v_and_appends_run_number \
+  test_ignores_edge_and_sha_tags
+ do
+  grep -q "$needle" tests/test_publish_version.py || fail "version contract lost ${needle}"
+done
+python3 -m unittest tests/test_publish_version.py tests/test_cleanup_package_versions.py || fail "version and cleanup tests failed"
 
 for file in .dockerignore .containerignore; do
   for needle in '.claude' 'AGENTS.md' 'docs' 'secrets' 'tests'; do
