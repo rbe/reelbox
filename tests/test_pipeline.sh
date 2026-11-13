@@ -172,6 +172,16 @@ fi
 grep -q 'actions/checkout@v7' "$workflow" || fail "checkout is not the latest major"
 grep -q 'actions/setup-python@v7' "$workflow" || fail "setup-python is not the latest major"
 grep -q 'actions/upload-artifact@v7' "$workflow" || fail "upload-artifact is not the latest major"
+artifact_kept_one_day() {
+  awk -v artifact="$1" '
+    $0 ~ ("name: " artifact "$") { hit = 1; next }
+    hit && /retention-days: 1/ { found = 1; exit }
+    hit && /^      - / { exit }
+    END { exit found ? 0 : 1 }
+  ' "$workflow"
+}
+artifact_kept_one_day image || fail "image artifact is not kept for one day"
+artifact_kept_one_day pydeps || fail "pydeps artifact is not kept for one day"
 grep -q 'actions/download-artifact@v8' "$workflow" || fail "download-artifact is not the latest major"
 grep -q 'docker/login-action@v4' "$workflow" || fail "docker login is not the latest major"
 
@@ -269,6 +279,36 @@ if printf '%s\n' "$cleanup_step" | grep -q 'make publish-container'; then
   fail "cleanup step is mixed with the push"
 fi
 
+artifact_cleanup_steps=$(awk '
+  /^      - / { block = $0 "\n"; next }
+  { block = block $0 "\n" }
+  /make cleanup-actions-artifacts/ {
+    n++
+    if (block !~ /GITHUB_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/) missing++
+  }
+  END { printf "%d %d\n", n + 0, missing + 0 }
+' "$workflow")
+if [ "$artifact_cleanup_steps" != "5 0" ]; then
+  fail "artifact cleanup is not in every job with the GitHub token (${artifact_cleanup_steps})"
+fi
+awk '
+  /^permissions:/ { inperm = 1; next }
+  inperm && /^jobs:/ { exit }
+  inperm && /actions: write/ { found = 1 }
+  END { exit found ? 0 : 1 }
+' "$workflow" || fail "workflow token cannot delete Actions artifacts"
+printf '%s\n' "$publish_body" | grep -q 'actions: write' || fail "publish token cannot delete Actions artifacts"
+for job in setup build test publish-container report; do
+  job_body "$job" | grep -q 'make cleanup-actions-artifacts' || fail "${job} does not free old image artifacts"
+done
+make -n cleanup-actions-artifacts >"$dry"
+grep -q 'scripts/cleanup_actions_artifacts.py' "$dry" || fail "cleanup-actions-artifacts does not run its script"
+
+for doc in docs/pipeline-rules.md AGENTS.md; do
+  grep -q 'cleanup-actions-artifacts' "$doc" || fail "$doc does not name the artifact cleanup target"
+  grep -F -q 'at least one hour old' "$doc" || fail "$doc does not age out the image artifact"
+done
+
 for doc in docs/pipeline-rules.md AGENTS.md; do
   grep -q 'cleanup-package-versions' "$doc" || fail "$doc does not name the cleanup target"
   grep -F -q 'keeps the current published package version and exactly one former' "$doc" || fail "$doc does not keep one former"
@@ -293,7 +333,14 @@ for needle in \
  do
   grep -q "$needle" tests/test_publish_version.py || fail "version contract lost ${needle}"
 done
-python3 -m unittest tests/test_publish_version.py tests/test_cleanup_package_versions.py || fail "version and cleanup tests failed"
+for needle in \
+  test_deletes_old_image_and_pydeps \
+  test_keeps_the_current_run \
+  test_keeps_a_young_archive_from_another_run
+ do
+  grep -q "$needle" tests/test_cleanup_actions_artifacts.py || fail "artifact cleanup contract lost ${needle}"
+done
+python3 -m unittest tests/test_publish_version.py tests/test_cleanup_package_versions.py tests/test_cleanup_actions_artifacts.py || fail "version and cleanup tests failed"
 
 for file in .dockerignore .containerignore; do
   for needle in '.claude' 'AGENTS.md' 'docs' 'secrets' 'tests'; do

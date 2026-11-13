@@ -10,6 +10,8 @@
 #   make publish-container   push MAJOR.MINOR.PATCH-<run> and latest
 #   make cleanup-package-versions
 #                            after that push, keep the published version and one former
+#   make cleanup-actions-artifacts
+#                            delete image and pydeps artifacts at least one hour old
 
 # The image name is overridden by the workflow so a rename is one place.
 # The published tag is the nearest vMAJOR.MINOR.PATCH tag plus GITHUB_RUN_NUMBER.
@@ -23,7 +25,7 @@ REPORTS := reports
 IMAGE_TAR := dist/image.tar
 IMAGE_REF := dist/image-ref
 
-.PHONY: setup build test report publish-container cleanup-package-versions
+.PHONY: setup build test report publish-container cleanup-package-versions cleanup-actions-artifacts
 
 # GitHub runners have Docker. A Mac uses Podman.
 ENGINE_SH = if [ "$(CI)" = "true" ] && command -v docker >/dev/null 2>&1; then printf '%s\n' docker; elif command -v podman >/dev/null 2>&1; then printf '%s\n' podman; elif command -v docker >/dev/null 2>&1; then printf '%s\n' docker; else printf '\n'; fi
@@ -189,3 +191,6 @@ publish-container:
 
 cleanup-package-versions:
 	@python3 scripts/cleanup_package_versions.py
+
+cleanup-actions-artifacts:
+	@python3 scripts/cleanup_actions_artifacts.py

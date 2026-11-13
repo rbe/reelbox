@@ -20,7 +20,7 @@ Pass artifacts between jobs. Do not repeat a job's work in a later job. A job th
 
 `setup` has no `needs`. It installs the pinned yt-dlp and coverage into `pydeps/` and uploads that archive. `build` and `test` both need `setup`, so they run together after `setup`. `test` does not need `build`. `build` tags `ghcr.io/rbe/reelbox` and uploads `dist/image.tar`. It does not download `pydeps/`. `test` downloads the `pydeps` archive when `setup` succeeded. `publish-container` needs `build` and `test`. It downloads that image archive and pushes `MAJOR.MINOR.PATCH-<run>` and `latest`. `report` needs `setup`, `build`, `test`, and `publish-container`. It runs after `publish-container` and still runs when that job is skipped or fails.
 
-The published archive is the image `build` saved. `.dockerignore` and `.containerignore` keep out `.claude/`, `AGENTS.md`, `docs/`, and other instruction or private files. The report artifact leaves that archive in the `image` artifact.
+The published archive is the image `build` saved. `.dockerignore` and `.containerignore` keep out `.claude/`, `AGENTS.md`, `docs/`, and other instruction or private files. The report artifact leaves that archive in the `image` artifact. `image` and `pydeps` are kept for one day. The image archive is hundreds of megabytes, and a longer keep fills Actions storage. Each job runs `make cleanup-actions-artifacts` before it uploads. That target deletes `image` and `pydeps` artifacts that are at least one hour old. The current run's artifacts stay.
 
 ## Runs
 

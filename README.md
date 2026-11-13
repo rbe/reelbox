@@ -306,7 +306,7 @@ flowchart LR
   publishContainer --> report
 ```
 
-A line is that job's `needs` entry. `setup` has none. `build` and `test` both wait for `setup`, then run at the same time. `test` does not wait for `build`. `publish-container` waits for `build` and `test`. It runs after a push to `main` or `master`, and when **Run workflow** selects `publish-container`. `build` and `test` have to succeed. `report` waits for `setup`, `build`, `test`, and `publish-container`. It still runs when publish is skipped or fails, including on any other branch, and when an earlier job fails. The image archive stays in the `image` artifact.
+A line is that job's `needs` entry. `setup` has none. `build` and `test` both wait for `setup`, then run at the same time. `test` does not wait for `build`. `publish-container` waits for `build` and `test`. It runs after a push to `main` or `master`, and when **Run workflow** selects `publish-container`. `build` and `test` have to succeed. `report` waits for `setup`, `build`, `test`, and `publish-container`. It still runs when publish is skipped or fails, including on any other branch, and when an earlier job fails. The image archive stays in the `image` artifact for one day.
 
 ## Commands
 
