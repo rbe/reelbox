@@ -10,4 +10,9 @@ dist/
 __pycache__/
 *.pyc
 *.pyo
+
+# IntelliJ
+.idea/
+
+# macOS
 .DS_Store

@@ -12,7 +12,9 @@ The image leaves out `.claude/`, `AGENTS.md`, and `docs/`.
 
 `.github/workflows/ci.yml` is the only workflow. Its jobs are `setup`, `build`, `test`, `publish-container`, and `report`. `build` and `test` both need `setup` and run together. `publish-container` needs `build` and `test`. `report` is the last job. It runs after `publish-container` and still runs when publish is skipped or fails. A push to `master` or `main` runs `publish-container` for `ghcr.io/rbe/reelbox`. Any other branch stops before publish and still runs `report`. `workflow_dispatch` can start one job, including `publish-container`. There is no npm job, no GitHub release, and no docs render job.
 
+## Notes
+
+- [BUGS.md](docs/BUGS.md)
+- [WAVES.md](docs/WAVES.md)
+- [FEATURES.md](docs/FEATURES.md)
 - [docs/pipeline-rules.md](docs/pipeline-rules.md)
-- [BUGS.md](BUGS.md)
-- [WAVES.md](WAVES.md)
-- [FEATURES.md](FEATURES.md)
