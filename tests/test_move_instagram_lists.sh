@@ -106,7 +106,7 @@ empty="$TMP/empty-downloads"
 "$SCRIPT" "$empty" >/tmp/move-out3
 grep -q 'No Instagram downloads' /tmp/move-out3
 
-echo "saved feed files move only when the info json names one collection"
+echo "saved feed files move under Posts by the account"
 meta="$TMP/meta"
 vid="$meta/instagram/ada/saved videos"
 img="$meta/instagram/ada/saved images"
@@ -120,6 +120,20 @@ printf 'many' > "$vid/many.mp4"
 printf 'photo' > "$img/pic.jpg"
 printf 'orphan' > "$img/orphan.jpg"
 printf 'yt' > "$meta/youtube/watch-later/videos/clip.mp4"
+printf 'dot' > "$vid/ada.lovelace - ABC.mp4"
+printf 'words' > "$vid/ada.lovelace - ABC.txt"
+printf '%s\n' '{"list_name":"Dots","uploader":"ada.lovelace","playlist_title":"Posts by ada.lovelace"}' > "$vid/ada.lovelace - ABC.info.json"
+mkdir -p "$meta/instagram/ada/Post by ada/saved videos" "$meta/instagram/ada/Posts by ada/Post by ada/saved images"
+printf 'singular' > "$meta/instagram/ada/Post by ada/saved videos/singular.mp4"
+printf 'bare' > "$meta/instagram/ada/Post by ada/saved videos/bare.mp4"
+printf '%s\n' '{"playlist_title":"Post by ada","uploader":"ada"}' > "$meta/instagram/ada/Post by ada/saved videos/singular.mp4.info.json"
+printf 'nested' > "$meta/instagram/ada/Posts by ada/Post by ada/saved images/nested.jpg"
+printf 'inner' > "$meta/instagram/ada/Posts by ada/Post by ada/saved images/inner.jpg"
+printf '%s\n' '{"playlist_title":"Posts by ada","uploader":"ada"}' > "$meta/instagram/ada/Posts by ada/Post by ada/saved images/nested.jpg.info.json"
+mkdir -p "$meta/instagram/ada/Posts by leftuser/saved videos"
+printf 'media' > "$meta/instagram/ada/Posts by leftuser/saved videos/leftuser - Z.mp4"
+printf 'words' > "$vid/leftuser - Z.txt"
+printf '%s\n' '{"list_name":"Kept List","uploader":"leftuser","playlist_title":"Posts by leftuser"}' > "$vid/leftuser - Z.info.json"
 printf 'archive' > "$meta/instagram/.archive.txt"
 printf '%s\n' '{"list_name":"My Reels","playlist_title":"saved videos","uploader":"clipuser","id":"clip"}' > "$vid/clip.mp4.info.json"
 printf '%s\n' '{"playlist_title":"saved videos","id":"plain"}' > "$vid/plain.mp4.info.json"
@@ -147,10 +161,13 @@ grep -q 'keep downloads/instagram/ada/saved videos/plain.mp4 (the info json does
 grep -q 'keep downloads/instagram/ada/saved videos/bad.mp4 (the info json does not name an account)' /tmp/meta-out
 grep -q 'keep downloads/instagram/ada/saved videos/many.mp4 (the info json does not name an account)' /tmp/meta-out
 grep -q 'keep downloads/instagram/ada/saved images/orphan.jpg (the info json does not name an account)' /tmp/meta-out
-grep -q 'moved downloads/instagram/ada/saved videos/posted.mp4 -> downloads/instagram/ada/Posts by ada/saved videos/posted.mp4' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/saved videos/posted.mp4 -> downloads/instagram/ada/Posts by ada/saved videos/posted.mp4 (the info json does not name one collection)' /tmp/meta-out
 grep -q 'moved downloads/instagram/ada/saved videos/override.mp4 -> downloads/instagram/ada/Posts by ada/Road/saved videos/override.mp4 (collection Road)' /tmp/meta-out
 grep -q 'moved downloads/instagram/ada/saved videos/titled.mp4 -> downloads/instagram/ada/Posts by titleuser/Trips/saved videos/titled.mp4 (collection Trips)' /tmp/meta-out
 grep -q 'moved downloads/instagram/ada/Posts by someone/saved videos/real.mp4 -> downloads/instagram/ada/Posts by someone/Trips/saved videos/real.mp4 (collection Trips)' /tmp/meta-out
+grep -q 'keep downloads/instagram/ada/Posts by someone/saved videos/brought.mp4 (the info json does not name one collection)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/Post by ada/saved videos/bare.mp4 -> downloads/instagram/ada/Posts by ada/saved videos/bare.mp4 (the info json does not name one collection)' /tmp/meta-out
+grep -q 'moved downloads/instagram/ada/Posts by ada/Post by ada/saved images/inner.jpg -> downloads/instagram/ada/Posts by ada/saved images/inner.jpg (the info json does not name one collection)' /tmp/meta-out
 if grep -q 'brought.mp4 ->' /tmp/meta-out; then
   fail "a file already in Posts by someone with no list should stay there"
 fi
@@ -168,6 +185,48 @@ if [[ ! -f "$meta/instagram/ada/Posts by someone/Trips/saved videos/real.mp4" ]]
 fi
 if [[ ! -f "$meta/instagram/ada/Posts by ada/Road/saved videos/override.mp4" ]]; then
   fail "list_name should be nested under Posts by ada"
+fi
+if [[ ! -f "$meta/instagram/ada/Posts by ada.lovelace/Dots/saved videos/ada.lovelace - ABC.mp4" ]]; then
+  fail "a dotted uploader stem should still move the video"
+fi
+if [[ ! -f "$meta/instagram/ada/Posts by ada.lovelace/Dots/saved videos/ada.lovelace - ABC.info.json" ]]; then
+  fail "yt-dlp info json must move with the media when the uploader contains a dot"
+fi
+if [[ ! -f "$meta/instagram/ada/Posts by ada.lovelace/Dots/saved videos/ada.lovelace - ABC.txt" ]]; then
+  fail "the transcript must move with the media"
+fi
+if [[ -e "$vid/ada.lovelace - ABC.info.json" || -e "$vid/ada.lovelace - ABC.txt" ]]; then
+  fail "sidecars must not stay in saved videos after the media moves"
+fi
+if [[ ! -f "$meta/instagram/ada/Posts by ada/saved videos/singular.mp4" ]]; then
+  fail "Post by and Posts by are the same account folder"
+fi
+if [[ ! -f "$meta/instagram/ada/Posts by ada/saved videos/bare.mp4" ]]; then
+  fail "a file under Post by should move even when it has no info json"
+fi
+if [[ ! -f "$meta/instagram/ada/Posts by ada/saved images/nested.jpg" ]]; then
+  fail "Posts by / Post by must collapse instead of nesting"
+fi
+if [[ ! -f "$meta/instagram/ada/Posts by ada/saved images/inner.jpg" ]]; then
+  fail "a nested Post by folder should collapse onto Posts by"
+fi
+if [[ -d "$meta/instagram/ada/Post by ada" || -d "$meta/instagram/ada/Posts by ada/Post by ada" ]]; then
+  fail "empty Post by folders should be removed"
+fi
+if [[ ! -f "$meta/instagram/ada/Posts by ada/saved videos/singular.mp4.info.json" ]]; then
+  fail "the info json should leave Post by with the video"
+fi
+if [[ ! -f "$meta/instagram/ada/Posts by leftuser/Kept List/saved videos/leftuser - Z.mp4" ]]; then
+  fail "a list named in a leftover info json should still be used"
+fi
+if [[ ! -f "$meta/instagram/ada/Posts by leftuser/Kept List/saved videos/leftuser - Z.info.json" ]]; then
+  fail "a leftover info json should follow the media into the list folder"
+fi
+if [[ ! -f "$meta/instagram/ada/Posts by leftuser/Kept List/saved videos/leftuser - Z.txt" ]]; then
+  fail "a leftover transcript should follow the media"
+fi
+if [[ -e "$vid/leftuser - Z.info.json" || -e "$vid/leftuser - Z.txt" || -e "$vid/posted.mp4.info.json" ]]; then
+  fail "info json should not stay in saved videos after the media moves"
 fi
 if grep -F -q "$meta" /tmp/meta-out /tmp/meta-err; then
   fail "a printed path was absolute"
