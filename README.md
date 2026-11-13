@@ -25,7 +25,7 @@ make build
 
 `make setup` installs the yt-dlp version pinned in the `Containerfile`, and coverage, into `pydeps/` for the tests. On macOS, when Podman is installed and `podman info` fails, that target creates the machine if it is missing and then starts it. `make build` builds the image and tags `reelbox:local`. When `CI=true` and Docker is installed, `make build` uses Docker. Otherwise it uses Podman when `podman` is on `PATH`, and Docker when Podman is not. On CI the same target tags `ghcr.io/rbe/reelbox` and saves `dist/image.tar`.
 
-`./reelbox` passes `--userns=keep-id` so files written under `downloads/` belong to you. Do not run it with `sudo`.
+`./reelbox` passes `--userns=keep-id` so files written under the downloads directory belong to you. Do not run it with `sudo`. That directory is `DOWNLOADS`. Unset, it is `downloads/` next to this script. `DOWNLOADS=~/Downloads/reelbox` works: a leading `~` is your home directory.
 
 A Podman machine only shares the home directory, `/tmp`, `/private`, and `/var/folders` by default. Keep the repo, the cookies file, and the download folder on one of those paths. A folder outside that set never receives the files, and the download still looks successful.
 
@@ -96,7 +96,7 @@ If a collection is already on disk with the files sitting directly in `downloads
 scripts/move-instagram-lists-once.sh
 ```
 
-That script is one-time. It is not a `reelbox` command. Run it, check the folders, then delete `scripts/move-instagram-lists-once.sh`. Pass another directory if your downloads are not `./downloads`. For each file in `saved videos` or `saved images`, one pass reads the local `.info.json`. The account folder is always `Posts by <account>`. `Post by <account>` is the same folder, not a list and not a second account; the script folds it into `Posts by <account>` and removes the empty directory. A real list (`list_name`, `collection_name`, `collection`, a saved-collection URL slug, or a `playlist_title` that is not a publisher label) is nested under that account. When the info json names no list, the file stays directly under `Posts by <account>` and the line for that file says so. The `.info.json` and any transcript with the same stem move with the video or image, including names like `ada.lovelace - id.info.json`. If the info json names no account, the file stays.
+That script is one-time. It is not a `reelbox` command. Run it, check the folders, then delete `scripts/move-instagram-lists-once.sh`. Pass another directory if your downloads are not `./downloads`. A leading `~` is expanded, and `DOWNLOADS` is used when you omit the directory. For each file in `saved videos` or `saved images`, one pass reads the local `.info.json`. The account folder is always `Posts by <account>`. `Post by <account>` is the same folder, not a list and not a second account; the script folds it into `Posts by <account>` and removes the empty directory. A real list (`list_name`, `collection_name`, `collection`, a saved-collection URL slug, or a `playlist_title` that is not a publisher label) is nested under that account. When the info json names no list, the file stays directly under `Posts by <account>` and the line for that file says so. The `.info.json` and any transcript with the same stem move with the video or image, including names like `ada.lovelace - id.info.json`. If the info json names no account, the file stays.
 
 ```text
 downloads/instagram/<you>/Posts by <account>/<collection>/saved videos/
@@ -217,24 +217,33 @@ The `.txt` file is what was said. The `.vtt` file is the same words with timings
 ./reelbox transcribe --force
 ```
 
-That lists every file before the model loads, then downloads the checkpoint into `.cache/whisper` if those weights are not there yet. Pass one file or folder when you do not want the whole downloads directory:
+That lists every file before the model loads, then downloads the checkpoint into the Hugging Face hub cache if those weights are not there yet. Pass one file or folder when you do not want the whole downloads directory:
 
 ```bash
 ./reelbox transcribe 'downloads/instagram/YOUR_USERNAME/saved videos/someone - ABC123.mp4'
 ```
 
-`--model` selects the checkpoint. The default is Whisper `medium`, the multilingual model, so one download covers English and German. The language is detected from the audio. The first run downloads those weights into `.cache/whisper`. Later runs reuse them. If the Podman machine does not have enough free memory for `medium` (about 4 GiB), the process used to be killed after printing the file list and before writing any transcript. It now uses the largest checkpoint that fits, and a crash on one video does not drop the rest. For `medium`, give the machine more memory with `podman machine set --memory 8192` and run `./reelbox transcribe --force`.
+`--model` selects the checkpoint. The default is Whisper `medium`, the multilingual model, so one download covers English and German. The language is detected from the audio. Weights live in the Hugging Face hub cache that faster-whisper already uses on this machine:
+
+- `HF_HUB_CACHE` or `HUGGINGFACE_HUB_CACHE`, when one of those is set
+- otherwise `$HF_HOME/hub`
+- otherwise `$XDG_CACHE_HOME/huggingface/hub` when `XDG_CACHE_HOME` is set
+- otherwise `~/.cache/huggingface/hub`
+
+`./reelbox transcribe` mounts that directory into the container. A model already there is reused and is not downloaded again. The container does not store a second cache, and the repo does not get a `.cache/whisper` directory. Set `WHISPER_CACHE` to use a different directory. A leading `~` works there too. If the Podman machine does not have enough free memory for `medium` (about 4 GiB), the process used to be killed after printing the file list and before writing any transcript. It now uses the largest checkpoint that fits, and a crash on one video does not drop the rest. For `medium`, give the machine more memory with `podman machine set --memory 8192` and run `./reelbox transcribe --force`.
 
 ```bash
 ./reelbox transcribe --model medium
 WHISPER_MODEL=medium ./reelbox transcribe
 ```
 
-`WHISPER_MODEL` is the same setting as `--model`, and the flag wins when both are set. Other sizes are `tiny`, `base`, `small`, and `large-v3`. `--no-download` refuses to fetch weights and only uses a model already in `.cache/whisper`.
+`WHISPER_MODEL` is the same setting as `--model`, and the flag wins when both are set. Other sizes are `tiny`, `base`, `small`, and `large-v3`. `--no-download` refuses to fetch weights and only uses a model already in that cache.
 
 ## What the wrapper runs
 
 `make build` builds from the `Containerfile`. Locally the tag is `reelbox:local`. When `CI=true`, the tag is `ghcr.io/rbe/reelbox:$VERSION` and the target writes `dist/image.tar` plus `dist/image-ref`. `make publish-container` loads that archive and pushes the name in `dist/image-ref`.
+
+`$DOWNLOADS` is the host downloads directory. Unset, it is the `downloads` folder next to `reelbox`.
 
 `./reelbox instagram-saved YOUR_USERNAME` is this Podman command:
 
@@ -242,7 +251,7 @@ WHISPER_MODEL=medium ./reelbox transcribe
 podman run --rm --pull=never --userns=keep-id \
   -e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache \
   -w /downloads \
-  -v "$PWD/downloads:/downloads" \
+  -v "$DOWNLOADS:/downloads" \
   -v "$PWD/config/yt-dlp.conf:/etc/yt-dlp/config:ro" \
   -v "$PWD/secrets/cookies.txt:/cookies/cookies.txt:ro" \
   reelbox:local \
@@ -257,7 +266,7 @@ podman run --rm --pull=never --userns=keep-id \
   'https://www.instagram.com/YOUR_USERNAME/saved/'
 ```
 
-`playlist_title` is `saved videos` for a video and `saved images` for a photo. The command above is the default, so those clips land in `saved videos`. A collection uses `%(list_name)s/%(playlist_title)s` instead, so files land in `<collection>/videos` and `<collection>/images`. Both still append ids to `downloads/instagram/.archive.txt`.
+`playlist_title` is `saved videos` for a video and `saved images` for a photo. The command above is the default, so those clips land in `saved videos`. A collection uses `%(list_name)s/%(playlist_title)s` instead, so files land in `<collection>/videos` and `<collection>/images`. Both still append ids to `downloads/instagram/.archive.txt` inside the mounted directory. On the host that file is `$DOWNLOADS/instagram/.archive.txt`. `$DOWNLOADS` defaults to the `downloads` folder next to `reelbox`. Log lines print `downloads/...`, relative to that directory, not the absolute host path.
 
 `--pull=never` keeps Podman from looking up the image name on a registry during a download. The left side of each `-v` is a path on the host. The right side is a path inside the container. Cookies and the config file are mounted read-only. On startup the image copies `/cookies/cookies.txt` to a writable file under `/tmp`, because yt-dlp saves the jar on exit and must not rewrite the original.
 
@@ -334,7 +343,7 @@ make publish-container               load dist/image.tar and push ghcr.io/rbe/re
 ./reelbox instagram-check-cookies              Instagram cookies: check the jar without printing secrets
 ```
 
-`INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, `IMAGE`, and `WHISPER_MODEL` can be set in the environment or in a `.env` file (see `.env.example`). The environment wins.
+`INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, `IMAGE`, `WHISPER_MODEL`, and `WHISPER_CACHE` can be set in the environment or in a `.env` file (see `.env.example`). The environment wins. A leading `~` in `DOWNLOADS`, `COOKIES`, or `WHISPER_CACHE` is your home directory.
 
 ## Layout
 
@@ -349,8 +358,8 @@ plugins/instagram-saved/       yt-dlp plugins for /saved/ and one account's post
 scripts/move-instagram-lists-once.sh
                                one-time collection move, then delete this file
 secrets/cookies.txt            your session, not in git
-downloads/                     output, not in git
-.cache/whisper/                Whisper weights, not in git
+downloads/                     default output when DOWNLOADS is unset, not in git
+~/.cache/huggingface/hub/      Whisper weights (host Hugging Face cache)
 ```
 
 The plugin is installed to `/etc/yt-dlp/plugins/instagram-saved/`, which is one of the system plugin locations documented in the yt-dlp README. `yt-dlp --list-extractors` runs before plugins are loaded, so it will not print `instagram:saved`. A real download does load it; `./reelbox doctor` checks that path. `instagram:saved` takes `include=reels|videos|all`:

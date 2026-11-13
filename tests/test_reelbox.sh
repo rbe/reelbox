@@ -167,7 +167,8 @@ grep -q 'make build' /tmp/reelbox-err
 grep -q 'CHANNEL=nightly' /tmp/reelbox-err
 
 echo "dry-run transcribe does not mount cookies or call instagram"
-DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+env -u WHISPER_CACHE -u HF_HUB_CACHE -u HUGGINGFACE_HUB_CACHE -u HF_HOME -u XDG_CACHE_HOME \
+  DOWNLOADS="$TMP/downloads" COOKIES="$file" \
   "$REELBOX" transcribe --dry-run "$TMP/downloads/instagram/ada/saved videos/clip.mp4" >/tmp/reelbox-out
 grep -q 'dry-run: not executing' /tmp/reelbox-out
 grep -q 'reelbox-transcribe' /tmp/reelbox-out
@@ -176,7 +177,15 @@ if grep -q 'saved\\ videos/clip.mp4' /tmp/reelbox-out || grep -q 'saved videos/c
 else
   fail "transcribe did not map the file under downloads"
 fi
-grep -q '/var/cache/whisper' /tmp/reelbox-out
+grep -q "$HOME/.cache/huggingface/hub:/var/cache/huggingface/hub" /tmp/reelbox-out
+grep -q 'HF_HUB_CACHE=/var/cache/huggingface/hub' /tmp/reelbox-out
+grep -q 'HUGGINGFACE_HUB_CACHE=/var/cache/huggingface/hub' /tmp/reelbox-out
+if grep -q '/var/cache/whisper' /tmp/reelbox-out; then
+  fail "transcribe should mount the Hugging Face hub cache, not /var/cache/whisper"
+fi
+if grep -q "$ROOT/.cache/whisper" /tmp/reelbox-out; then
+  fail "transcribe should not keep a whisper cache inside the repo"
+fi
 grep -q 'REELBOX_WHISPER_MODEL=medium ' /tmp/reelbox-out
 if grep -q 'medium\.en' /tmp/reelbox-out; then
   fail "default model must be multilingual medium, not medium.en"
@@ -265,12 +274,15 @@ if ( cd "$ROOT" && make -n saved ) >/tmp/reelbox-out 2>/tmp/reelbox-err; then
 fi
 
 echo "transcribe help mentions the transcript file"
-"$REELBOX" transcribe --help >/tmp/reelbox-out
+env -u WHISPER_CACHE -u HF_HUB_CACHE -u HUGGINGFACE_HUB_CACHE -u HF_HOME -u XDG_CACHE_HOME \
+  "$REELBOX" transcribe --help >/tmp/reelbox-out
 grep -q '\.txt' /tmp/reelbox-out
 grep -q 'does not read cookies' /tmp/reelbox-out
 grep -q 'Local files:' /tmp/reelbox-out
 grep -q 'medium' /tmp/reelbox-out
-grep -q '.cache/whisper' /tmp/reelbox-out
+grep -q "read from $HOME/.cache/huggingface/hub" /tmp/reelbox-out
+grep -q 'WHISPER_CACHE' /tmp/reelbox-out
+grep -q 'not downloaded again' /tmp/reelbox-out
 
 echo "help states the provider and the action"
 "$REELBOX" help >/tmp/reelbox-out
@@ -803,6 +815,106 @@ err=$(DOWNLOADS=/Users/ada/reelbox/downloads bash -c '
 ' bash "$TMP/paths.sh" 2>&1 >/dev/null)
 if [[ "$err" != "failed downloads/instagram/ada/saved videos/clip.mp4" ]]; then
   fail "stderr download path was not shortened: $err"
+fi
+
+echo "DOWNLOADS defaults to the downloads directory next to reelbox"
+mkdir -p "$TMP/checkout"
+cp "$REELBOX" "$TMP/checkout/reelbox"
+chmod +x "$TMP/checkout/reelbox"
+env -u DOWNLOADS -u WHISPER_CACHE -u HF_HUB_CACHE -u HUGGINGFACE_HUB_CACHE -u HF_HOME -u XDG_CACHE_HOME \
+  "$TMP/checkout/reelbox" help >/tmp/reelbox-out
+grep -q "Downloads go to $TMP/checkout/downloads" /tmp/reelbox-out
+grep -q 'downloads/<rest>' /tmp/reelbox-out
+
+echo "tilde in DOWNLOADS is the mounted downloads directory"
+file=$(write_cookies 600)
+HOME="$TMP/home" DOWNLOADS='~/Downloads/reelbox' COOKIES="$file" \
+  "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out
+grep -q "$TMP/home/Downloads/reelbox:/downloads" /tmp/reelbox-out
+grep -q '/downloads/instagram/.archive.txt' /tmp/reelbox-out
+if grep -q "$ROOT/downloads:/downloads" /tmp/reelbox-out; then
+  fail "DOWNLOADS should replace the repo downloads mount"
+fi
+if grep -q '~/Downloads/reelbox' /tmp/reelbox-out; then
+  fail "tilde in DOWNLOADS was not expanded"
+fi
+
+echo "DOWNLOADS in .env expands a tilde and the environment wins"
+printf '%s\n' 'DOWNLOADS=~/Downloads/reelbox' > "$TMP/checkout/.env"
+HOME="$TMP/home" env -u DOWNLOADS "$TMP/checkout/reelbox" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
+grep -q "$TMP/home/Downloads/reelbox:/downloads" /tmp/reelbox-out
+HOME="$TMP/home" DOWNLOADS="$TMP/from-env" "$TMP/checkout/reelbox" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
+grep -q "$TMP/from-env:/downloads" /tmp/reelbox-out
+if grep -q "$TMP/home/Downloads/reelbox:/downloads" /tmp/reelbox-out; then
+  fail "an environment DOWNLOADS should win over .env"
+fi
+
+echo "a downloads path stays relative to that downloads root"
+sed -n '/^# --- path settings (tested) ---$/,/^# --- end path settings ---$/p' "$REELBOX" > "$TMP/settings.sh"
+sed -n '/^# --- download path display (tested) ---$/,/^# --- end download path display ---$/p' "$REELBOX" > "$TMP/paths.sh"
+shown=$(HOME=/Users/ada bash -c '
+  source "$1"
+  source "$2"
+  DOWNLOADS=$(expand_user_path "~/Downloads/reelbox")
+  shorten_download_line "[download] Destination: ${DOWNLOADS}/instagram/ada/saved videos/clip.mp4"
+' bash "$TMP/settings.sh" "$TMP/paths.sh")
+if [[ "$shown" != "[download] Destination: downloads/instagram/ada/saved videos/clip.mp4" ]]; then
+  fail "tilde downloads path was not shortened: $shown"
+fi
+shown=$(HOME=/Users/ada bash -c '
+  source "$1"
+  DOWNLOADS=$(expand_user_path "\$HOME/Downloads/reelbox")
+  printf "%s" "$DOWNLOADS"
+' bash "$TMP/settings.sh")
+if [[ "$shown" != /Users/ada/Downloads/reelbox ]]; then
+  fail "\$HOME in DOWNLOADS was not expanded: $shown"
+fi
+
+echo "whisper cache defaults to the Hugging Face hub cache"
+cache=$(HOME=/Users/ada env -u HF_HUB_CACHE -u HUGGINGFACE_HUB_CACHE -u HF_HOME -u XDG_CACHE_HOME \
+  bash -c 'source "$1"; default_whisper_cache' bash "$TMP/settings.sh")
+if [[ "$cache" != /Users/ada/.cache/huggingface/hub ]]; then
+  fail "default whisper cache should be the Hugging Face hub, got $cache"
+fi
+cache=$(HOME=/Users/ada HF_HUB_CACHE='~/models/hub' \
+  bash -c 'source "$1"; default_whisper_cache' bash "$TMP/settings.sh")
+if [[ "$cache" != /Users/ada/models/hub ]]; then
+  fail "HF_HUB_CACHE should be the whisper cache, got $cache"
+fi
+cache=$(HOME=/Users/ada HF_HOME='~/hf' \
+  bash -c 'source "$1"; unset HF_HUB_CACHE HUGGINGFACE_HUB_CACHE; default_whisper_cache' bash "$TMP/settings.sh")
+if [[ "$cache" != /Users/ada/hf/hub ]]; then
+  fail "HF_HOME/hub should be the whisper cache, got $cache"
+fi
+cache=$(HOME=/Users/ada XDG_CACHE_HOME=/var/xdg \
+  bash -c 'source "$1"; unset HF_HUB_CACHE HUGGINGFACE_HUB_CACHE HF_HOME; default_whisper_cache' bash "$TMP/settings.sh")
+if [[ "$cache" != /var/xdg/huggingface/hub ]]; then
+  fail "XDG_CACHE_HOME should select the whisper cache, got $cache"
+fi
+cache=$(HOME=/Users/ada HF_HUB_CACHE=/explicit/hub HF_HOME=/other \
+  bash -c 'source "$1"; default_whisper_cache' bash "$TMP/settings.sh")
+if [[ "$cache" != /explicit/hub ]]; then
+  fail "HF_HUB_CACHE should win over HF_HOME, got $cache"
+fi
+cache=$(HOME=/Users/ada HUGGINGFACE_HUB_CACHE='~/legacy/hub' \
+  bash -c 'source "$1"; unset HF_HUB_CACHE; default_whisper_cache' bash "$TMP/settings.sh")
+if [[ "$cache" != /Users/ada/legacy/hub ]]; then
+  fail "HUGGINGFACE_HUB_CACHE should be used when HF_HUB_CACHE is unset, got $cache"
+fi
+
+echo "WHISPER_CACHE overrides the Hugging Face location and expands a tilde"
+HOME="$TMP/home" WHISPER_CACHE='~/Library/Caches/whisper' DOWNLOADS="$TMP/downloads" \
+  env -u HF_HUB_CACHE -u HUGGINGFACE_HUB_CACHE -u HF_HOME -u XDG_CACHE_HOME \
+  "$REELBOX" transcribe --dry-run >/tmp/reelbox-out
+grep -q "$TMP/home/Library/Caches/whisper:/var/cache/huggingface/hub" /tmp/reelbox-out
+if grep -q "$TMP/home/.cache/huggingface/hub:/var/cache/huggingface/hub" /tmp/reelbox-out; then
+  fail "WHISPER_CACHE should replace the default hub cache"
+fi
+WHISPER_CACHE="$TMP/custom-cache" HF_HUB_CACHE="$TMP/hf-hub" DOWNLOADS="$TMP/downloads" \
+  "$REELBOX" transcribe --dry-run >/tmp/reelbox-out
+grep -q "$TMP/custom-cache:/var/cache/huggingface/hub" /tmp/reelbox-out
+if grep -q "$TMP/hf-hub:/var/cache/huggingface/hub" /tmp/reelbox-out; then
+  fail "WHISPER_CACHE should win over HF_HUB_CACHE"
 fi
 
 echo "reelbox has no organize command and does not move lists itself"

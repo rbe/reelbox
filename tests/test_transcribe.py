@@ -598,20 +598,86 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertIsNone(note)
         self.assertIn('tiny', chain)
 
-    def test_prepare_replaces_a_symlink_weight(self):
-        def fake_snapshot(*_args, **kwargs):
-            dest = Path(kwargs['local_dir'])
-            dest.mkdir(parents=True, exist_ok=True)
-            blob = dest / 'blob.bin'
-            blob.write_bytes(b'weights')
-            (dest / 'model.bin').symlink_to(blob.name)
-            (dest / 'tokenizer.json').write_text('{}', encoding='utf-8')
+    def _huggingface_snapshot(self, model_name='medium'):
+        repo = 'models--Systran--faster-whisper-' + model_name
+        folder = self.root / repo
+        blob = folder / 'blobs' / 'abc'
+        blob.parent.mkdir(parents=True)
+        blob.write_bytes(b'weights')
+        snapshot = folder / 'snapshots' / 'rev'
+        snapshot.mkdir(parents=True)
+        (snapshot / 'model.bin').symlink_to(Path('../../blobs/abc'))
+        (snapshot / 'tokenizer.json').write_text('{}', encoding='utf-8')
+        return snapshot
+
+    def test_existing_snapshot_is_reused_without_download(self):
+        snapshot = self._huggingface_snapshot()
+
+        def fake_snapshot(**_kwargs):
+            raise AssertionError('a cached model must not be downloaded again')
 
         path = self.mod.prepare_model_dir(
             'medium', self.root, True, snapshot_download=fake_snapshot,
         )
+        self.assertNotEqual(path, snapshot)
+        self.assertNotIn(self.root, path.parents)
         self.assertFalse((path / 'model.bin').is_symlink())
         self.assertEqual((path / 'model.bin').read_bytes(), b'weights')
+        self.assertTrue((snapshot / 'model.bin').is_symlink())
+        self.assertFalse((self.root / 'ct2').exists())
+
+    def test_regular_snapshot_is_the_cache_directory(self):
+        snapshot = self.root / 'models--Systran--faster-whisper-base' / 'snapshots' / 'rev'
+        snapshot.mkdir(parents=True)
+        (snapshot / 'model.bin').write_bytes(b'weights')
+
+        def fake_snapshot(**_kwargs):
+            raise AssertionError('a cached model must not be downloaded again')
+
+        path = self.mod.prepare_model_dir(
+            'base', self.root, False, snapshot_download=fake_snapshot,
+        )
+        self.assertEqual(path, snapshot)
+        self.assertFalse((path / 'model.bin').is_symlink())
+
+    def test_symlink_snapshot_is_not_rewritten(self):
+        snapshot = self._huggingface_snapshot('small')
+        path = self.mod.readable_model_dir(snapshot)
+        self.assertNotEqual(path, snapshot)
+        self.assertNotIn(self.root, path.parents)
+        self.assertFalse((path / 'model.bin').is_symlink())
+        self.assertEqual((path / 'model.bin').read_bytes(), b'weights')
+        self.assertEqual((path / 'tokenizer.json').read_text(encoding='utf-8'), '{}')
+        self.assertTrue((snapshot / 'model.bin').is_symlink())
+
+    def test_download_uses_the_hub_cache_and_not_a_second_directory(self):
+        def fake_snapshot(*_args, **kwargs):
+            self.assertNotIn('local_dir', kwargs)
+            self.assertEqual(kwargs['cache_dir'], str(self.root))
+            self.assertEqual(kwargs['repo_id'], 'Systran/faster-whisper-medium')
+            self.assertFalse(kwargs['local_files_only'])
+            repo = self.root / 'models--Systran--faster-whisper-medium'
+            blob = repo / 'blobs' / 'abc'
+            blob.parent.mkdir(parents=True)
+            blob.write_bytes(b'weights')
+            snapshot = repo / 'snapshots' / 'rev'
+            snapshot.mkdir(parents=True)
+            (snapshot / 'model.bin').symlink_to(Path('../../blobs/abc'))
+
+        path = self.mod.prepare_model_dir(
+            'medium', self.root, True, snapshot_download=fake_snapshot,
+        )
+        self.assertEqual((path / 'model.bin').read_bytes(), b'weights')
+        self.assertFalse((self.root / 'ct2').exists())
+
+    def test_missing_model_does_not_download_when_disabled(self):
+        def fake_snapshot(**_kwargs):
+            raise AssertionError('download is disabled')
+
+        with self.assertRaises(self.mod.ModelNotAvailable):
+            self.mod.prepare_model_dir(
+                'medium', self.root, False, snapshot_download=fake_snapshot,
+            )
 
     def test_killed_model_load_still_transcribes_with_the_next_model(self):
         media = self.root / 'clip.mp4'

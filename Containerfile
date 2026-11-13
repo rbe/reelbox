@@ -24,7 +24,8 @@ ARG YT_DLP_VERSION=2026.10.21
 # impersonation library yt-dlp uses when a site fingerprints TLS (Instagram).
 # faster-whisper transcribes speech on CPU. av is pinned because 1.2.1
 # decodes audio with the PyAV 16 API; PyAV 19 changed av.open. The Whisper
-# weights are not in the image: the first transcribe downloads them.
+# weights are not in the image. ./reelbox mounts the host Hugging Face hub
+# cache, and a model already in that cache is not downloaded again.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \

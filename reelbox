@@ -30,14 +30,92 @@ load_dotenv() {
   done < "$file"
 }
 
+# --- path settings (tested) ---
+# A path from the environment or .env. A leading ~ is $HOME. $VAR and ${VAR}
+# expand the same way Hugging Face expands its cache paths. This does not
+# run the text as a shell command.
+expand_user_path() {
+  local path="$1" i=0 name="" value="" prefix="" rest="" j=0 c=""
+  while [[ $i -lt 8 && "$path" == *'$'* ]]; do
+    if [[ "$path" == *'${'*'}'* ]]; then
+      name="${path#*\$\{}"
+      name="${name%%\}*}"
+      case "$name" in
+        ''|*[!A-Za-z0-9_]*) break ;;
+      esac
+      value="${!name-}"
+      path="${path//\$\{$name\}/$value}"
+    else
+      prefix="${path%%\$*}"
+      rest="${path#*\$}"
+      name=""
+      j=0
+      while [[ $j -lt ${#rest} ]]; do
+        c="${rest:$j:1}"
+        case "$c" in
+          [A-Za-z0-9_]) name="${name}${c}" ;;
+          *) break ;;
+        esac
+        j=$((j + 1))
+      done
+      if [[ -z "$name" ]]; then
+        break
+      fi
+      value="${!name-}"
+      rest="${rest#"$name"}"
+      path="${prefix}${value}${rest}"
+    fi
+    i=$((i + 1))
+  done
+  case "$path" in
+    \~) path="$HOME" ;;
+    \~/*) path="$HOME/${path#\~/}" ;;
+  esac
+  if [[ -n "$path" && "$path" != / && "$path" == */ ]]; then
+    path="${path%/}"
+  fi
+  printf '%s\n' "$path"
+}
+
+# Host directory faster-whisper already uses. huggingface_hub resolves
+# HF_HUB_CACHE, else HUGGINGFACE_HUB_CACHE, else $HF_HOME/hub, else
+# $XDG_CACHE_HOME/huggingface/hub, else ~/.cache/huggingface/hub.
+default_whisper_cache() {
+  local hf_home=""
+  if [[ -n "${HF_HUB_CACHE:-}" ]]; then
+    expand_user_path "$HF_HUB_CACHE"
+    return
+  fi
+  if [[ -n "${HUGGINGFACE_HUB_CACHE:-}" ]]; then
+    expand_user_path "$HUGGINGFACE_HUB_CACHE"
+    return
+  fi
+  if [[ -n "${HF_HOME:-}" ]]; then
+    hf_home=$(expand_user_path "$HF_HOME")
+  elif [[ -n "${XDG_CACHE_HOME:-}" ]]; then
+    hf_home="$(expand_user_path "$XDG_CACHE_HOME")/huggingface"
+  else
+    hf_home="$HOME/.cache/huggingface"
+  fi
+  hf_home="${hf_home%/}"
+  printf '%s/hub\n' "$hf_home"
+}
+# --- end path settings ---
+
 load_dotenv
-COOKIES="${COOKIES:-$ROOT/secrets/cookies.txt}"
-DOWNLOADS="${DOWNLOADS:-$ROOT/downloads}"
+COOKIES=$(expand_user_path "${COOKIES:-$ROOT/secrets/cookies.txt}")
+DOWNLOADS=$(expand_user_path "${DOWNLOADS:-$ROOT/downloads}")
 IMAGE="${IMAGE:-reelbox:local}"
 INCLUDE="${INCLUDE:-reels}"
 TZ="${TZ:-}"
 WHISPER_MODEL="${WHISPER_MODEL:-medium}"
-WHISPER_CACHE="${WHISPER_CACHE:-$ROOT/.cache/whisper}"
+# Container path of the one mounted hub cache. The host directory is WHISPER_CACHE.
+WHISPER_MOUNT=/var/cache/huggingface/hub
+if [[ -n "${WHISPER_CACHE:-}" ]]; then
+  WHISPER_CACHE=$(expand_user_path "$WHISPER_CACHE")
+else
+  WHISPER_CACHE=$(default_whisper_cache)
+fi
 DRY_RUN=0
 EXTRA_ENV_ARGS=()
 EXTRA_VOLUME_ARGS=()
@@ -75,6 +153,10 @@ The published image is ghcr.io/rbe/reelbox. From this directory:
   ./reelbox instagram-saved YOUR_USERNAME --playlist-end 2
 
 Downloads go to $DOWNLOADS.
+Set DOWNLOADS to move that directory. A leading ~ is your home directory.
+When DOWNLOADS is unset, files go to the downloads directory next to this script.
+Log lines print paths relative to that directory, as downloads/<rest>.
+The archives are downloads/instagram/.archive.txt and downloads/youtube/.archive.txt inside it.
 INCLUDE=reels|videos|all selects Instagram media. reels is the default.
 ./reelbox instagram-saved is Instagram saved [collection]. With no collection, videos go to "saved videos".
 INCLUDE=all also saves photos to "saved images".
@@ -545,6 +627,7 @@ cmd_doctor() {
   local status=0
   echo "Image: $IMAGE"
   echo "Downloads: $DOWNLOADS"
+  echo "Whisper cache: $WHISPER_CACHE"
   echo "Cookies: $COOKIES"
   echo "Include: $INCLUDE"
   check_cookies || status=$?
@@ -794,8 +877,13 @@ detected from the audio. WHISPER_MODEL sets the same default. If medium
 does not fit in the Podman machine, a smaller checkpoint is used so the
 run is not killed before it can write transcripts.
 
-This command does not read cookies and does not contact Instagram. The first
-run downloads the weights into $WHISPER_CACHE. CPU only. No API key.
+This command does not read cookies and does not contact Instagram. Weights are
+read from $WHISPER_CACHE. That is the Hugging Face hub cache on this machine
+unless WHISPER_CACHE is set: ~/.cache/huggingface/hub, or
+\$XDG_CACHE_HOME/huggingface/hub when XDG_CACHE_HOME is set, or \$HF_HOME/hub
+when HF_HOME is set. A leading ~ in WHISPER_CACHE is your home directory.
+A model already in that cache is reused and is not downloaded again.
+CPU only. No API key.
 EOF
 }
 
@@ -936,12 +1024,16 @@ cmd_transcribe() {
   MOUNT_COOKIES=0
   EXTRA_ENV_ARGS=(
     -e "REELBOX_WHISPER_MODEL=$WHISPER_MODEL"
-    -e REELBOX_WHISPER_MODEL_DIR=/var/cache/whisper
+    -e "REELBOX_WHISPER_MODEL_DIR=$WHISPER_MOUNT"
     -e "REELBOX_WHISPER_ALLOW_DOWNLOAD=$allow_download"
     -e HF_HUB_DISABLE_TELEMETRY=1
+    -e HF_HOME=/var/cache/huggingface
+    -e "HF_HUB_CACHE=$WHISPER_MOUNT"
+    -e "HUGGINGFACE_HUB_CACHE=$WHISPER_MOUNT"
     -e "REELBOX_WHISPER_CACHE_DISPLAY=$WHISPER_CACHE"
+    -e "REELBOX_DOWNLOADS_DISPLAY=$DOWNLOADS"
   )
-  EXTRA_VOLUME_ARGS=(-v "$WHISPER_CACHE:/var/cache/whisper")
+  EXTRA_VOLUME_ARGS=(-v "$WHISPER_CACHE:$WHISPER_MOUNT")
   if [[ "$DRY_RUN" != 1 ]]; then
     if [[ "$replacing" == 1 ]]; then
       echo "re-transcribing with Whisper ${WHISPER_MODEL}" >&2

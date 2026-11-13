@@ -34,7 +34,7 @@ The account folder is always "Posts by <account>" (plural). "Post by <account>" 
 
 Files already sitting directly in a collection folder still move into videos/ and images/ under that folder. Account folders and YouTube are left alone. The download archive is not changed. One python3 process reads the local info json only. This script does not call Instagram.
 
-downloads_dir defaults to $ROOT/downloads.
+downloads_dir defaults to DOWNLOADS, or to $ROOT/downloads when that is unset. A leading ~ is your home directory.
 EOF
 }
 
@@ -47,7 +47,30 @@ if [[ $# -gt 1 ]]; then
   exit 2
 fi
 
-DOWNLOADS="${1:-$ROOT/downloads}"
+# A leading ~ or $HOME is the home directory. Same rule as ./reelbox.
+expand_user_path() {
+  local path="$1"
+  case "$path" in
+    \~) path="$HOME" ;;
+    \~/*) path="$HOME/${path#\~/}" ;;
+    '$HOME') path="$HOME" ;;
+    '$HOME'/*) path="$HOME/${path#\$HOME/}" ;;
+    '${HOME}') path="$HOME" ;;
+    '${HOME}'/*) path="$HOME/${path#"\${HOME}/"}" ;;
+  esac
+  if [[ -n "$path" && "$path" != / && "$path" == */ ]]; then
+    path="${path%/}"
+  fi
+  printf '%s\n' "$path"
+}
+
+if [[ $# -eq 1 ]]; then
+  DOWNLOADS=$(expand_user_path "$1")
+elif [[ -n "${DOWNLOADS:-}" ]]; then
+  DOWNLOADS=$(expand_user_path "$DOWNLOADS")
+else
+  DOWNLOADS="$ROOT/downloads"
+fi
 
 if ! command -v python3 >/dev/null 2>&1; then
   echo "python3 is required to read the info json next to a download. This script does not call Instagram." >&2
