@@ -148,6 +148,12 @@ if [ -z "$engine" ]; then
   engine=$(field "$REPORTS/build.txt" build.engine)
 fi
 digest=$(field "$REPORTS/publish.txt" digest)
+also_tag=$(field "$REPORTS/publish.txt" also_tag)
+git_tag=$(field "$REPORTS/publish.txt" git_tag)
+image_build=$(field "$REPORTS/publish.txt" build)
+cleanup_result=$(field "$REPORTS/cleanup-package-versions.txt" result)
+cleanup_kept=$(field "$REPORTS/cleanup-package-versions.txt" kept)
+cleanup_deleted=$(field "$REPORTS/cleanup-package-versions.txt" deleted)
 archive_bytes=$(field "$REPORTS/build.txt" build.archive_bytes)
 image_id=$(field "$REPORTS/build.txt" build.image_id)
 build_channel=$(field "$REPORTS/build.txt" build.channel)
@@ -160,7 +166,9 @@ fi
 
 file_result=$(field "$REPORTS/publish.txt" result)
 outcome=""
-if [ "$publish_result" = failure ]; then
+if [ "$publish_result" = failure ] && [ "$file_result" = pushed ]; then
+  outcome=pushed
+elif [ "$publish_result" = failure ]; then
   outcome=failed
 elif [ "$publish_result" = success ]; then
   if [ "$file_result" = pushed ]; then
@@ -212,7 +220,15 @@ case "$outcome" in
     elif [ "$ref" = refs/heads/master ]; then
       pushed_why="${pushed_why} This run is a push to master, and build and test succeeded."
     fi
+    if [ -n "$also_tag" ]; then
+      pushed_why="${pushed_why} Also tagged ${also_tag}."
+    fi
     add_why "$pushed_why"
+    if [ "$cleanup_result" = kept ] || [ "$cleanup_result" = deleted ]; then
+      add_why "Package cleanup kept ${cleanup_kept} package versions and deleted ${cleanup_deleted} older versions."
+    elif [ "$publish_result" = failure ] || [ "$cleanup_result" = failed ] || [ "$cleanup_result" = refused ]; then
+      add_why "Package cleanup failed after the push."
+    fi
     ;;
   failed)
     if [ -n "$image_ref" ]; then
@@ -220,15 +236,18 @@ case "$outcome" in
     else
       add_why "Did not push. publish-container failed. The log is publish-container.txt."
     fi
+    add_why "Package cleanup deleted nothing."
     ;;
   unrecorded)
     add_why "publish-container succeeded, but it did not record publish.txt."
     ;;
   cancelled)
     add_why "Did not push. publish-container was cancelled."
+    add_why "Package cleanup deleted nothing."
     ;;
   not-run)
     add_why "No publish result was recorded. This report was assembled without a CI publish job result."
+    add_why "Package cleanup deleted nothing."
     ;;
   skipped)
     if [ "$allowed" -eq 1 ] && [ "$build_result" = success ] && [ "$test_result" = success ]; then
@@ -253,6 +272,7 @@ case "$outcome" in
       selected=${DISPATCH_JOB:-unknown}
       add_why "Run workflow selected ${selected}, which does not publish."
     fi
+    add_why "Package cleanup deleted nothing."
     ;;
   *)
     add_why "publish-container finished as ${outcome}."
@@ -374,6 +394,9 @@ file_list=$(find "$REPORTS" -type f ! -name report.txt ! -name summary.txt | sor
   else
     printf '%s\n' "Tag: not recorded"
   fi
+  if [ -n "$also_tag" ]; then
+    printf '%s\n' "Also tagged: ${also_tag}"
+  fi
   if [ -n "$image_ref_note" ]; then
     printf '%s\n' "$image_ref_note"
   fi
@@ -402,15 +425,8 @@ file_list=$(find "$REPORTS" -type f ! -name report.txt ! -name summary.txt | sor
   printf '%s\n' "Run number: $(blank "${GITHUB_RUN_NUMBER:-}" "not recorded")"
   printf '%s\n' "Run attempt: $(blank "${GITHUB_RUN_ATTEMPT:-}" "not recorded")"
   printf '%s\n' "Selected job: ${selected_label}"
-  if [ "$event_name" = workflow_dispatch ]; then
-    if [ -n "${DISPATCH_VERSION:-}" ]; then
-      printf '%s\n' "Version input: ${DISPATCH_VERSION}"
-    else
-      printf '%s\n' "Version input: empty, so the version is the commit SHA"
-    fi
-  fi
+  printf '%s\n' "Published tag: MAJOR.MINOR.PATCH-<run number> from the nearest vMAJOR.MINOR.PATCH tag on the commit, plus latest on that same image. No v* tag fails publish."
   printf '%s\n' "Workflow image: ${image_name}"
-  printf '%s\n' "Workflow version: $(blank "$version" "not recorded")"
   printf '%s\n' "Report runner: $(blank "${RUNNER_OS:-}" "unknown")/$(blank "${RUNNER_ARCH:-}" "unknown")"
   printf '%s\n' "Report assembled: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
@@ -433,9 +449,28 @@ file_list=$(find "$REPORTS" -type f ! -name report.txt ! -name summary.txt | sor
   if [ -n "$image_ref_note" ]; then
     printf '%s\n' "$image_ref_note"
   fi
-  printf '%s\n' "Tags: $(blank "$tag" "not recorded")"
+  if [ -n "$also_tag" ] && [ -n "$tag" ]; then
+    printf '%s\n' "Tags: ${tag}, ${also_tag}"
+  else
+    printf '%s\n' "Tags: $(blank "$tag" "not recorded")"
+  fi
+  if [ -n "$git_tag" ]; then
+    printf '%s\n' "Git tag: ${git_tag}"
+  fi
+  if [ -n "$image_build" ]; then
+    printf '%s\n' "Image build: ${image_build}"
+  fi
   printf '%s\n' "Engine: $(blank "$engine" "not recorded")"
   printf '%s\n' "Digest: $(blank "$digest" "not recorded")"
+  if [ "$cleanup_result" = kept ] || [ "$cleanup_result" = deleted ]; then
+    printf '%s\n' "Package cleanup: kept ${cleanup_kept}, deleted ${cleanup_deleted}."
+  elif [ -n "$cleanup_result" ]; then
+    printf '%s\n' "Package cleanup: ${cleanup_result}. Deleted nothing."
+  elif [ "$outcome" = pushed ]; then
+    printf '%s\n' "Package cleanup: not recorded."
+  else
+    printf '%s\n' "Package cleanup: deleted nothing."
+  fi
   printf '%s\n' "The image archive is the image artifact (dist/image.tar). This report does not copy that archive."
 
   printf '\n%s\n%s\n' "Quality" "-------"
@@ -489,9 +524,9 @@ file_list=$(find "$REPORTS" -type f ! -name report.txt ! -name summary.txt | sor
   printf '%s\n' "Deno is installed in the image. This report does not start the image to read its version."
 
   printf '\n%s\n%s\n' "Process" "-------"
-  printf '%s\n' "setup and build have no needs, so a push starts them together. test waits for setup. publish-container waits for build and test. It runs on a push to main or master after those two succeed, and when Run workflow selects publish-container. report is the last job. It waits for setup, build, test, and publish-container, and it still runs when publish-container is skipped or when an earlier job fails. It does not run when the workflow is cancelled."
+  printf '%s\n' "setup has no needs. build and test both wait for setup and run together. publish-container waits for build and test. It runs on a push to main or master after those two succeed, and when Run workflow selects publish-container. It pushes MAJOR.MINOR.PATCH-<run number> from the nearest vMAJOR.MINOR.PATCH tag, and latest on that same image. After the push succeeds it keeps that package version and one former. A skipped or failed publish deletes nothing. report is the last job. It waits for setup, build, test, and publish-container, and it still runs when publish-container is skipped or when an earlier job fails. It does not run when the workflow is cancelled."
   printf '%s\n' "This run: event $(blank "$event_name" "not recorded"), ref $(blank "$ref" "not recorded"), selected job ${selected_label}."
-  printf '%s\n' "make setup output is setup.txt. make build output is build.txt. make test output is make-test.txt, split across unittest.txt, coverage.txt, coverage.xml, and the test-*.txt script logs. make publish-container output is publish-container.txt. publish.txt is the structured push record when the publish job ran."
+  printf '%s\n' "make setup output is setup.txt. make build output is build.txt. make test output is make-test.txt, split across unittest.txt, coverage.txt, coverage.xml, and the test-*.txt script logs. make publish-container output is publish-container.txt. publish.txt is the structured push record when the publish job ran. cleanup-package-versions.txt is the package cleanup record."
 
   quote_file "make setup" "$REPORTS/setup.txt" "Not collected. setup finished as ${setup_result}."
   quote_file "make build" "$REPORTS/build.txt" "Not collected. build finished as ${build_result}."
@@ -509,6 +544,7 @@ file_list=$(find "$REPORTS" -type f ! -name report.txt ! -name summary.txt | sor
   fi
   quote_file "make publish-container" "$REPORTS/publish-container.txt" "Not collected. publish-container finished as ${publish_result}."
   quote_file "publish.txt" "$REPORTS/publish.txt" "Not collected. publish-container finished as ${publish_result}."
+  quote_file "cleanup-package-versions.txt" "$REPORTS/cleanup-package-versions.txt" "Not collected. publish-container finished as ${publish_result}."
 
   printf '\n%s\n%s\n' "Files" "-----"
   if [ -n "$file_list" ]; then
@@ -530,7 +566,12 @@ file_list=$(find "$REPORTS" -type f ! -name report.txt ! -name summary.txt | sor
   printf '%s\n' "publish.image_name=${image_name}"
   printf '%s\n' "publish.image_ref=${image_ref}"
   printf '%s\n' "publish.tag=${tag}"
+  printf '%s\n' "publish.also_tag=${also_tag}"
+  printf '%s\n' "publish.git_tag=${git_tag}"
   printf '%s\n' "publish.engine=${engine}"
+  printf '%s\n' "cleanup.result=${cleanup_result}"
+  printf '%s\n' "cleanup.kept=${cleanup_kept}"
+  printf '%s\n' "cleanup.deleted=${cleanup_deleted}"
   printf '%s\n' "publish.digest=${digest}"
   printf '%s\n' "publish.why=${why_line}"
   printf '%s\n' "build.image_id=${image_id}"
