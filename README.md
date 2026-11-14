@@ -297,11 +297,7 @@ make build ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
 
 ## Pipeline
 
-Job rules for this repo are in [docs/pipeline-rules.md](docs/pipeline-rules.md).
-
-`.github/workflows/ci.yml` is the only workflow. Each job calls the Makefile target with the same name. The jobs are `setup`, `build`, `test`, `publish-container`, and `report`. `report` is the last job. There is no npm job, no GitHub release, and no docs render job. `setup` installs the yt-dlp pin from the `Containerfile`, plus coverage, into `pydeps/` and uploads that archive. `build` and `test` both need `setup` and start together after it. `test` does not wait for `build`. `build` uploads `dist/image.tar`. The archive tag is not the published tag. `test` downloads the `pydeps` archive when `setup` succeeded and writes unittest output, coverage, and the shell-script logs. `publish-container` needs `build` and `test`. It loads that archive and pushes `MAJOR.MINOR.PATCH-<run>` and `latest`. After the push succeeds, the same job runs `cleanup-package-versions`, which keeps that package version and exactly one former. A skipped or failed publish deletes nothing. `report` runs after `publish-container` and still runs when publish is skipped or fails. It puts make output, script output, test results, coverage, and the publish result into one `report` artifact. Open `report.txt` in that artifact. A push to `main` or `master` runs `publish-container` for `ghcr.io/rbe/reelbox`. Any other branch stops before publish and still runs `report`.
-
-**Run workflow** (`workflow_dispatch`) starts the one job you pick, on the branch you pick. Choosing `publish-container` also runs `setup`, `build`, and `test`, pushes `ghcr.io/rbe/reelbox`, and then runs `report`. That manual run is allowed to publish. Choosing `report` runs `report` after the other jobs are finished or skipped. The image name is a workflow variable. The published version comes from the nearest `vMAJOR.MINOR.PATCH` git tag and the GitHub run number. If that tag is missing, publish fails. That image is the only shippable output.
+`.github/workflows/ci.yml` is the only workflow. Each job calls the Makefile target with the same name. The diagram is each job's `needs` entry. A push to `main` or `master` publishes `ghcr.io/rbe/reelbox` after `build` and `test` succeed. Any other branch does not publish, and the report job still writes its artifact. **Run workflow** starts the one job you pick. Choosing `publish-container` also runs `setup`, `build`, and `test`, pushes the image, and then runs `report`. Choosing `report` runs `report` after the other jobs are finished or skipped. The published version comes from the nearest `vMAJOR.MINOR.PATCH` git tag and the GitHub run number. If that tag is missing, publish fails. The image archive stays in the `image` artifact for one day.
 
 ```mermaid
 flowchart LR
@@ -314,8 +310,6 @@ flowchart LR
   test --> report
   publishContainer --> report
 ```
-
-A line is that job's `needs` entry. `setup` has none. `build` and `test` both wait for `setup`, then run at the same time. `test` does not wait for `build`. `publish-container` waits for `build` and `test`. It runs after a push to `main` or `master`, and when **Run workflow** selects `publish-container`. `build` and `test` have to succeed. `report` waits for `setup`, `build`, `test`, and `publish-container`. It still runs when publish is skipped or fails, including on any other branch, and when an earlier job fails. The image archive stays in the `image` artifact for one day.
 
 ## Commands
 
@@ -349,7 +343,7 @@ make cleanup-package-versions        keep the published version and one former
 ## Layout
 
 ```text
-docs/pipeline-rules.md         pipeline job rules
+.cursor/skills/               plan, develop, review, release
 Containerfile                  Python 3.13, ffmpeg, yt-dlp, deno, faster-whisper
 Makefile                       setup, build, test, report, publish-container, cleanup-package-versions
 reelbox                        host-side Podman wrapper
