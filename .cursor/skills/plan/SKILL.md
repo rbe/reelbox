@@ -18,5 +18,5 @@ Questions this repo needs:
 Standing limits for a slice:
 
 - A saved file is a personal copy of something that account can already open. Instagram's terms restrict automated collection. The saved command waits between requests. Do not plan a tight loop, another account's saved posts, or republishing.
-- A wave is one pull-request-sized slice that still ships only the image. Open work is the issue or pull request that started the task. There is no bug, feature, or wave ledger.
+- A wave is one pull-request-sized slice that still ships only the image. Open work is written in `docs/BUGS.md`, `docs/FEATURES.md`, and `docs/WAVES.md`. An empty ledger says so in one sentence.
 - `AGENTS.md` is the standing contract. Do not copy it into this skill.
