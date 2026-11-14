@@ -50,32 +50,32 @@ def head_sha(repo):
     ).stdout.strip()
 
 
-def run_publish_tag(repo, run):
+def run_make(repo, run, *make_args, github_ref=None, default_branch=None):
     env = os.environ.copy()
     if run is None:
         env.pop("GITHUB_RUN_NUMBER", None)
     else:
         env["GITHUB_RUN_NUMBER"] = run
+    env.pop("GITHUB_REF", None)
+    env.pop("SDLC_DEFAULT_BRANCH", None)
+    if github_ref is not None:
+        env["GITHUB_REF"] = github_ref
+    if default_branch is not None:
+        env["SDLC_DEFAULT_BRANCH"] = default_branch
     return subprocess.run(
-        ["make", "-C", str(repo), "--no-print-directory", "publish-tag"],
+        ["make", "-C", str(repo), "--no-print-directory", *make_args],
         env=env,
         text=True,
         capture_output=True,
     )
+
+
+def run_publish_tag(repo, run):
+    return run_make(repo, run, "publish-tag")
 
 
 def run_version(repo, run, *make_args):
-    env = os.environ.copy()
-    if run is None:
-        env.pop("GITHUB_RUN_NUMBER", None)
-    else:
-        env["GITHUB_RUN_NUMBER"] = run
-    return subprocess.run(
-        ["make", "-C", str(repo), "--no-print-directory", "version", *make_args],
-        env=env,
-        text=True,
-        capture_output=True,
-    )
+    return run_make(repo, run, "version", *make_args)
 
 
 class PublishVersionTests(unittest.TestCase):
@@ -266,6 +266,34 @@ class PublishVersionTests(unittest.TestCase):
             proc = run_version(clone, "6")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stdout, "1.0.0-6\n")
+
+    def test_publish_tags_prints_latest_on_the_default_branch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            init_repo(repo)
+            git(repo, "tag", "v1.0.0")
+            proc = run_make(repo, "15", "publish-tags", github_ref="refs/heads/main", default_branch="main")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout, "1.0.0-15\nlatest\n")
+
+    def test_publish_tags_skips_latest_off_the_default_branch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            init_repo(repo)
+            git(repo, "tag", "v1.0.0")
+            proc = run_make(repo, "15", "publish-tags", github_ref="refs/heads/feature", default_branch="main")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout, "1.0.0-15\n")
+        self.assertNotIn("latest", proc.stdout)
+
+    def test_publish_tags_prints_latest_when_the_ref_is_unset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            init_repo(repo)
+            git(repo, "tag", "v1.0.0")
+            proc = run_make(repo, "15", "publish-tags")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout, "1.0.0-15\nlatest\n")
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ yt-dlp already downloads a single reel (`instagram.com/reel/SHORTCODE/`) and a s
 
 The shippable output is the container image `ghcr.io/rbe/reelbox`. The image contains yt-dlp from PyPI plus the dependencies the yt-dlp README calls strongly recommended: `ffmpeg`, `ffprobe`, `yt-dlp-ejs`, and [Deno](https://github.com/yt-dlp/yt-dlp/wiki/EJS). `curl-cffi` is included so Instagram requests can impersonate a browser TLS fingerprint.
 
-`./reelbox` runs that image with Podman and `--pull=never`. The default name is `reelbox:local`. Point `IMAGE` at a published tag after that tag is already in the local Podman store, for example `IMAGE=ghcr.io/rbe/reelbox:1.0.0-<run>` or `IMAGE=ghcr.io/rbe/reelbox:latest`. The version tag is `MAJOR.MINOR.PATCH-<run>` from the nearest git tag `vMAJOR.MINOR.PATCH` and the GitHub run number. When that tag does not exist, the published tag is the commit SHA. `latest` is that same image.
+`./reelbox` runs that image with Podman and `--pull=never`. The default name is `reelbox:local`. Point `IMAGE` at a published tag after that tag is already in the local Podman store, for example `IMAGE=ghcr.io/rbe/reelbox:1.0.0-<run>` or `IMAGE=ghcr.io/rbe/reelbox:latest`. The version tag is `MAJOR.MINOR.PATCH-<run>` from the nearest git tag `vMAJOR.MINOR.PATCH` and the GitHub run number. When that tag does not exist, the published tag is the commit SHA. On the default branch, `latest` is that same image. A publish from another ref does not move `latest`.
 
 There is no official yt-dlp download image. The Dockerfiles in [`bundle/docker`](https://github.com/yt-dlp/yt-dlp/tree/master/bundle/docker) build the upstream executable. They are not something you run to fetch a video.
 
@@ -235,7 +235,7 @@ WHISPER_MODEL=medium ./reelbox transcribe
 
 ## What the wrapper runs
 
-`make build` builds from the `Containerfile` with Podman. The tag is `reelbox:local`, and the target writes `build/image/reelbox-image.tar` plus `build/image/image-ref`. That archive name is not published. `make publish-container` loads the archive, tags `MAJOR.MINOR.PATCH-<run>` or the commit SHA, and `latest`, and pushes those two names.
+`make build` builds from the `Containerfile` with Podman. The tag is `reelbox:local`, and the target writes `build/image/reelbox-image.tar` plus `build/image/image-ref`. That archive name is not published. `make publish-container` loads the archive and pushes `MAJOR.MINOR.PATCH-<run>` or the commit SHA. It also pushes `latest` on the default branch.
 
 `$DOWNLOADS` is the host downloads directory. Unset, it is the `downloads` folder next to `reelbox`.
 
@@ -305,7 +305,7 @@ GitHub Packages also needs `@rbe:registry=https://npm.pkg.github.com` in `.npmrc
 
 ## Pipeline
 
-`.github/workflows/ci.yml` is the image workflow. Each job calls the Makefile target with the same name. There is no docs job, because this repo does not render docs. The diagram is each job's `needs` entry. A push to `main` publishes `ghcr.io/rbe/reelbox` after `build` and `test` succeed. Any other branch does not publish, and the report job still writes its artifact. A tag push does not publish. **Run workflow** starts the one job you pick. Choosing `publish-container` also runs `setup`, `build`, and `test`, pushes the image, and then runs `report`. Choosing `report` runs `report` after the other jobs are finished or skipped. The published version comes from the nearest `vMAJOR.MINOR.PATCH` git tag and the GitHub run number. A nearer pre-release tag fails the publish. When no such tag exists and the clone is not shallow, the tag is the full commit SHA. The image archive stays in the `image` artifact for one day. The report stays for 14. The rules are `docs/pipeline-rules.md`. `.github/workflows/publish-client.yml` publishes `@rbe/reelbox-client` and is not an image job.
+`.github/workflows/ci.yml` is the image workflow. Each job calls the Makefile target with the same name. There is no docs job, because this repo does not render docs. The diagram is each job's `needs` entry. A push to `main` publishes `ghcr.io/rbe/reelbox` after `build` and `test` succeed. Any other branch does not publish, and the report job still writes its artifact. A tag push does not publish. **Run workflow** starts the one job you pick. Choosing `publish-container` also runs `setup`, `build`, and `test`, pushes the image, and then runs `report`. Choosing `report` runs `report` after the other jobs are finished or skipped. The published version comes from the nearest `vMAJOR.MINOR.PATCH` git tag and the GitHub run number. A nearer pre-release tag fails the publish. When no such tag exists and the clone is not shallow, the tag is the full commit SHA. A default-branch publish also tags `latest` and then keeps that run and the next-lower run on the same line. A manual publish from any other ref tags the version only. Cleanup leaves a version that still has `latest` or any other non-rolling tag, and a missing GHCR package is an empty list. The image archive stays in the `image` artifact for one day. The report stays for 14. The rules are `docs/pipeline-rules.md`. `.github/workflows/publish-client.yml` publishes `@rbe/reelbox-client` and is not an image job.
 
 ```mermaid
 flowchart LR
@@ -330,8 +330,8 @@ make build                           build reelbox:local and save build/image/re
 make test                            unit tests and coverage, no model download
 make report                          write build/report/index.md from the run logs
 make login                           log Podman in to ghcr.io
-make publish-container               load the image archive and push MAJOR.MINOR.PATCH-<run> or the commit SHA, and latest
-make cleanup-container-versions      keep the published version and one former
+make publish-container               load the image archive and push the version or the commit SHA, and latest on the default branch
+make cleanup-container-versions      on the default branch, keep this run and the next-lower run
 make cleanup-actions-artifacts       delete artifacts at least one hour old, except this run, report, and docs
 
 ./reelbox doctor                     Local setup: check Podman, Instagram cookies, ffmpeg, deno, plugins

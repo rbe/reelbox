@@ -5,11 +5,15 @@
 # publish-container runs on a push to the default branch and when
 # workflow_dispatch selects it. A tag push does not start a run; after
 # tagging vX.Y.Z, dispatch publish-container. Any other branch skips it.
-# The push tags <X.Y.Z>-<run> and latest. When no v[0-9]* tag exists and
-# the clone is not shallow, the tag is the full commit SHA. A nearer
-# pre-release still fails. Publish does not invent a version number.
-# After the push succeeds, that job keeps that package version and one
-# former. A skipped or failed publish deletes nothing.
+# A default-branch publish tags <X.Y.Z>-<run> and latest, then keeps that
+# run and the next-lower run on the same line. A manual publish from any
+# other ref tags the version only: it does not move latest and cleanup
+# deletes nothing. When no v[0-9]* tag exists and the clone is not shallow,
+# the tag is the full commit SHA. A nearer pre-release still fails.
+# Publish does not invent a version number. A missing GHCR package is an
+# empty list. Cleanup leaves a version that still has latest or any tag
+# other than MAJOR.MINOR.PATCH-<run>. A skipped or failed publish deletes
+# nothing.
 # report is last and still runs when an earlier job fails or is skipped.
 # Every step is checkout, artifact transfer, or make. Registry login is make login.
 
@@ -34,8 +38,9 @@ permissions:
   contents: read
 
 env:
-  IMAGE_NAME: ghcr.io/rbe/reelbox
+  IMAGE: ghcr.io/rbe/reelbox
   PYTHON_VERSION: "3.13"
+  SDLC_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
 
 jobs:
   setup:

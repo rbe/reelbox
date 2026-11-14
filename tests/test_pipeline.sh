@@ -36,7 +36,7 @@ if grep -q 'publish-client.yml' "$workflow"; then
   fail "image workflow runs the client publish"
 fi
 
-expected_hash=9796e280095031c655d3e7f409db2abcc547fcf9067da3dc2c0da926e1c03bc7
+expected_hash=45c6cf23664d030c61f0fedd2d0639cd9dc2dc7bb03c14167dce61fed9d495d6
 actual_hash=$(sha256sum sdlc.mk | awk '{print $1}')
 if [[ "$actual_hash" != "$expected_hash" ]]; then
   fail "sdlc.mk hash is ${actual_hash}"
@@ -96,8 +96,11 @@ if grep -q 'podman build' "$dry"; then
 fi
 grep -q 'podman load -i' "$dry" || fail "publish-container does not load the image archive"
 grep -q 'podman push' "$dry" || fail "publish-container does not push"
-grep -F -q 'podman push "ghcr.io/rbe/reelbox:$version"' "$dry" || fail "publish-container does not push MAJOR.MINOR.PATCH-<run>"
-grep -F -q 'podman push "ghcr.io/rbe/reelbox:latest"' "$dry" || fail "publish-container does not push latest"
+grep -q 'publish-tags' "$dry" || fail "publish-container does not push the publish-tags list"
+grep -F -q 'no-print-directory publish-tag ' "$dry" || fail "publish-container dropped the commit SHA tag"
+grep -F -q 'podman push "ghcr.io/rbe/reelbox:$tag"' "$dry" || fail "publish-container does not push each tag"
+grep -q 'on_default' "$dry" || fail "publish-container always moves latest"
+grep -q 'latest' "$dry" || fail "publish-container does not push latest on the default branch"
 grep -F -q 'build/publish-version.txt' "$dry" || fail "publish-container does not record the version before cleanup"
 if grep -q 'docker' "$dry"; then
   fail "publish recipe still uses Docker"
@@ -106,7 +109,7 @@ if grep -q 'cleanup-container-versions\|cleanup-package-versions' "$dry"; then
   fail "publish-container cleans up before the push succeeds"
 fi
 ver_line=$(grep -n 'version' "$dry" | head -1 | cut -d: -f1)
-push_line=$(grep -n 'podman push "ghcr.io/rbe/reelbox:$version"' "$dry" | head -1 | cut -d: -f1)
+push_line=$(grep -n 'podman push' "$dry" | head -1 | cut -d: -f1)
 record_line=$(grep -n 'build/publish-version.txt' "$dry" | head -1 | cut -d: -f1)
 if [[ -z "$ver_line" || -z "$push_line" || -z "$record_line" ]]; then
   fail "could not see version, the version file, and the push"
@@ -150,7 +153,8 @@ if [[ "$got_jobs" != "$want_jobs" ]]; then
 fi
 
 grep -q 'workflow_dispatch:' "$workflow" || fail "missing workflow_dispatch"
-grep -q 'IMAGE_NAME: ghcr.io/rbe/reelbox' "$workflow" || fail "image name is not a workflow variable"
+grep -q 'IMAGE: ghcr.io/rbe/reelbox' "$workflow" || fail "image name is not a workflow variable"
+grep -F -q 'SDLC_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}' "$workflow" || fail "cleanup cannot see the default branch"
 grep -q 'PYTHON_VERSION: "3.13"' "$workflow" || fail "host Python 3.13 is not recorded"
 if grep -q 'pull_request:' "$workflow"; then
   fail "a pull request starts a run"
@@ -441,8 +445,12 @@ done
 for needle in \
   test_one_version_deletes_nothing \
   test_keeps_current_and_one_former \
-  test_commit_sha_keeps_current_and_one_former \
+  test_commit_sha_is_current_and_has_no_run_line \
   test_latest_is_not_a_third_version \
+  test_former_is_the_next_lower_run \
+  test_leaves_a_version_that_wears_latest_or_a_non_rolling_tag \
+  test_missing_package_is_an_empty_list \
+  test_non_default_ref_deletes_nothing \
   test_bad_tag_deletes_nothing
  do
   grep -q "$needle" tests/test_cleanup_package_versions.py || fail "cleanup contract lost ${needle}"
@@ -452,7 +460,10 @@ for needle in \
   test_strips_v_and_appends_run_number \
   test_ignores_edge_and_sha_tags \
   test_nearer_prerelease_fails \
-  test_publish_tag_uses_the_commit_sha_when_no_version_tag
+  test_publish_tag_uses_the_commit_sha_when_no_version_tag \
+  test_publish_tags_prints_latest_on_the_default_branch \
+  test_publish_tags_skips_latest_off_the_default_branch \
+  test_publish_tags_prints_latest_when_the_ref_is_unset
  do
   grep -q "$needle" tests/test_publish_version.py || fail "version contract lost ${needle}"
 done
