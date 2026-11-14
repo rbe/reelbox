@@ -10,7 +10,7 @@ Do not commit private data. Cookies, `downloads/`, and `.env` stay out of git. T
 
 `.github/workflows/ci.yml` is the only workflow. Its jobs are `setup`, `build`, `test`, `publish-container`, and `report`. There is no docs job, because this repo does not render docs. `build` and `test` both need `setup` and run together. `publish-container` needs `build` and `test`. It runs on a push to `main` and when `workflow_dispatch` selects it. A tag push does not publish. `report` is the last job. It still runs when an earlier job fails or is skipped, and it does not run when the workflow is cancelled.
 
-`publish-container` pushes `ghcr.io/rbe/reelbox` as `MAJOR.MINOR.PATCH-<run>` and `latest`. The version comes from `make version`: the nearest `vMAJOR.MINOR.PATCH` tag, without the `v`, plus the GitHub run number. No such tag, or a nearer pre-release tag, fails the publish. It will not invent a version. After the push succeeds, the same job runs `cleanup-container-versions`, which keeps that version and one former. A skipped or failed publish deletes nothing. `setup` starts with `cleanup-actions-artifacts`.
+`publish-container` pushes `ghcr.io/rbe/reelbox` as `MAJOR.MINOR.PATCH-<run>` and `latest` when a `vMAJOR.MINOR.PATCH` tag is nearest. The version comes from `make version`: that tag, without the `v`, plus the GitHub run number. A nearer pre-release tag fails the publish. It will not invent a version. When no `v[0-9]*` tag exists and the clone is not shallow, the tag is the full commit SHA, and `latest`. After the push succeeds, the same job runs `cleanup-container-versions`, which keeps that version and one former. A skipped or failed publish deletes nothing. `setup` starts with `cleanup-actions-artifacts`.
 
 ## Notes
 

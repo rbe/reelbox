@@ -6,7 +6,6 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SDLC = ROOT / "sdlc.mk"
 
 FAKE_GH = r"""#!/usr/bin/env python3
 import json, os, subprocess, sys
@@ -64,10 +63,8 @@ class CleanupPlanTests(unittest.TestCase):
             encoding="utf-8",
         )
         log = root / "gh.log"
-        (root / "Makefile").write_text(
-            "IMAGE ?= " + image + "\nPACKAGE ?= rbe/reelbox\nKEEP_VERSIONS ?= 2\ninclude " + str(SDLC) + "\n",
-            encoding="utf-8",
-        )
+        (root / "Makefile").write_bytes((ROOT / "Makefile").read_bytes())
+        (root / "sdlc.mk").write_bytes((ROOT / "sdlc.mk").read_bytes())
         env = os.environ.copy()
         env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
         env["GH_FAKE_FIXTURE"] = str(fixture)
@@ -79,7 +76,14 @@ class CleanupPlanTests(unittest.TestCase):
         else:
             env.pop("DRY_RUN", None)
         proc = subprocess.run(
-            ["make", "-C", str(root), "--no-print-directory", "cleanup-container-versions"],
+            [
+                "make",
+                "-C",
+                str(root),
+                "--no-print-directory",
+                f"IMAGE={image}",
+                "cleanup-container-versions",
+            ],
             env=env,
             text=True,
             capture_output=True,
@@ -128,6 +132,26 @@ class CleanupPlanTests(unittest.TestCase):
             "users/rbe/packages/container/reelbox/versions/3",
         ]))
 
+    def test_commit_sha_keeps_current_and_one_former(self):
+        sha = "0123456789abcdef0123456789abcdef01234567"
+        proc, deletes = self.run_cleanup(
+            [
+                version(1, "2024-01-01T00:00:00Z", ["1.0.0-1"]),
+                version(2, "2024-02-01T00:00:00Z", ["1.0.0-2"]),
+                version(3, "2024-03-01T00:00:00Z", [sha, "latest"]),
+            ],
+            sha,
+            dry_run="",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("status=deleted", proc.stdout)
+        self.assertIn("kept=2", proc.stdout)
+        self.assertIn("deleted=1", proc.stdout)
+        self.assertEqual(
+            deletes,
+            ["users/rbe/packages/container/reelbox/versions/1"],
+        )
+
     def test_latest_is_not_a_third_version(self):
         proc, deletes = self.run_cleanup(
             [
@@ -147,7 +171,7 @@ class CleanupPlanTests(unittest.TestCase):
         self.assertEqual(deletes, [])
 
     def test_bad_tag_deletes_nothing(self):
-        for tag in ("latest", "edge", "a" * 40, "v1.0.0-4", "abc123"):
+        for tag in ("latest", "edge", "A" * 40, "v1.0.0-4", "abc123"):
             with self.subTest(tag=tag):
                 proc, deletes = self.run_cleanup(
                     [version(1, "2024-01-01T00:00:00Z", ["1.0.0-4", "latest"])],

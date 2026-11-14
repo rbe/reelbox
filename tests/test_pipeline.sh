@@ -374,7 +374,8 @@ for needle in \
   'A skipped or failed publish deletes nothing.' \
   'not another package version' \
   'will not invent a version' \
-  'does not publish a sha tag or an edge tag' \
+  'does not publish an edge tag' \
+  'the full commit SHA' \
   'make login' \
   'once they are an hour old' \
   'kept for 1 day' \
@@ -425,6 +426,7 @@ done
 for needle in \
   test_one_version_deletes_nothing \
   test_keeps_current_and_one_former \
+  test_commit_sha_keeps_current_and_one_former \
   test_latest_is_not_a_third_version \
   test_bad_tag_deletes_nothing
  do
@@ -434,7 +436,8 @@ for needle in \
   test_no_tag_fails \
   test_strips_v_and_appends_run_number \
   test_ignores_edge_and_sha_tags \
-  test_nearer_prerelease_fails
+  test_nearer_prerelease_fails \
+  test_publish_tag_uses_the_commit_sha_when_no_version_tag
  do
   grep -q "$needle" tests/test_publish_version.py || fail "version contract lost ${needle}"
 done

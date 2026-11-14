@@ -5,8 +5,11 @@
 # publish-container runs on a push to the default branch and when
 # workflow_dispatch selects it. A tag push does not start a run; after
 # tagging vX.Y.Z, dispatch publish-container. Any other branch skips it.
-# The push tags <X.Y.Z>-<run> and latest, then keeps that package version
-# and one former. A skipped or failed publish deletes nothing.
+# The push tags <X.Y.Z>-<run> and latest. When no v[0-9]* tag exists and
+# the clone is not shallow, the tag is the full commit SHA. A nearer
+# pre-release still fails. Publish does not invent a version number.
+# After the push succeeds, that job keeps that package version and one
+# former. A skipped or failed publish deletes nothing.
 # report is last and still runs when an earlier job fails or is skipped.
 # Every step is checkout, artifact transfer, or make. Registry login is make login.
 
