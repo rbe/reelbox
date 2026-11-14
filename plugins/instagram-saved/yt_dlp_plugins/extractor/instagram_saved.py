@@ -89,7 +89,8 @@ def image_formats(media):
             'width': width if isinstance(width, int) else None,
             'height': height if isinstance(height, int) else None,
             'ext': _image_ext(url),
-            'format_id': f'image-{width if isinstance(width, int) else index}',
+            # Width is not unique: Instagram serves several crops at one width.
+            'format_id': f'image-{index}',
             'http_headers': {'Referer': 'https://www.instagram.com/'},
         })
     return formats
@@ -146,21 +147,52 @@ def keep_every_slide(downloader):
     params['playlist_items'] = None
 
 
+def _slide_is_reel(source, *, assume_reels=False):
+    """True when this carousel slide is a reel.
+
+    A saved-feed slide counts only when product_type is clips. The reels tab
+    omits product_type on real reels; assume_reels keeps those videos and
+    still drops a slide that says it is a feed video.
+    """
+    if not isinstance(source, dict) or not source:
+        return bool(assume_reels)
+    product = str(source.get('product_type') or '').lower()
+    if product == 'clips':
+        return True
+    if product:
+        return False
+    return bool(assume_reels and _is_video(source))
+
+
+def _stamp_channel(info, media):
+    """Folder name uses the username (channel), not the display name (uploader)."""
+    if not isinstance(info, dict) or info.get('channel'):
+        return
+    user = media.get('user') if isinstance(media, dict) else None
+    if not isinstance(user, dict):
+        return
+    username = user.get('username')
+    if isinstance(username, str) and username.strip():
+        info['channel'] = username.strip()
+
+
 def attach_images(info, media, *, images=True, split_folders=False, folder_title=None,
                   playlist_id=None, video_folder=_SAVED_VIDEOS, image_folder=_SAVED_IMAGES,
-                  list_name=None, extractor=None):
+                  list_name=None, extractor=None, reel_only=False, assume_reels=False):
     """Fill empty formats on photo posts and photo slides.
 
-    split_folders sets playlist_title on each file. The saved feed uses
-    saved videos and saved images. A collection uses videos and images, and
-    list_name is that collection's folder. video_folder and image_folder
-    override the saved-feed names. folder_title sets one playlist title.
-    playlist_id keeps a carousel slide under that account instead of the
-    carousel id. extractor is (IE_NAME, ie_key) for the nested playlist.
+    split_folders sets playlist_title on each file. Saved posts and a named
+    collection both use saved videos and saved images. list_name is the
+    collection folder. video_folder and image_folder override those names.
+    folder_title sets one playlist title. playlist_id keeps a carousel slide
+    under that account instead of the carousel id. extractor is
+    (IE_NAME, ie_key) for the nested playlist. reel_only drops feed-video
+    slides inside a carousel when INCLUDE=reels.
     """
     if not isinstance(info, dict):
         return info
     info = dict(info)
+    _stamp_channel(info, media)
     if list_name:
         info['list_name'] = list_name
     ie_name, ie_key = extractor or (InstagramSavedIE.IE_NAME, InstagramSavedIE.ie_key())
@@ -168,11 +200,12 @@ def attach_images(info, media, *, images=True, split_folders=False, folder_title
         sources = [item for item in (media.get('carousel_media') or []) if isinstance(item, dict)]
         entries = list(info.get('entries') or [])
         if len(entries) == len(sources):
-            pairs = zip(entries, sources)
+            pairs = list(zip(entries, sources))
         else:
-            pairs = ((entry, {}) for entry in entries)
-        info['entries'] = [
-            attach_images(
+            pairs = [(entry, {}) for entry in entries]
+        kept = []
+        for entry, source in pairs:
+            attached = attach_images(
                 entry,
                 source,
                 images=images,
@@ -183,9 +216,14 @@ def attach_images(info, media, *, images=True, split_folders=False, folder_title
                 image_folder=image_folder,
                 list_name=list_name,
                 extractor=extractor,
+                reel_only=reel_only,
+                assume_reels=assume_reels,
             )
-            for entry, source in pairs
-        ]
+            if reel_only and (not isinstance(attached, dict) or attached.get('_type') != 'playlist'):
+                if not _slide_is_reel(source, assume_reels=assume_reels):
+                    continue
+            kept.append(attached)
+        info['entries'] = kept
         if not images:
             # A clip carousel can include a photo slide. Leave that slide
             # out unless this run asked for photos.
@@ -304,7 +342,12 @@ def collection_query_from_url(url):
 
 
 def _image_ext(url):
-    path = urllib.parse.urlparse(url).path.lower()
+    parsed = urllib.parse.urlparse(url)
+    # The CDN path often ends in .heic or .webp while stp=dst-jpg serves JPEG bytes.
+    query = parsed.query.lower()
+    if 'dst-jpg' in query or 'dst-jpeg' in query:
+        return 'jpg'
+    path = parsed.path.lower()
     for ext in _IMAGE_EXTS:
         if path.endswith('.' + ext):
             return 'jpg' if ext == 'jpeg' else ext
@@ -517,6 +560,7 @@ class InstagramSavedIE(InstagramBaseIE):
                     video_folder=video_folder,
                     image_folder=image_folder,
                     list_name=list_name,
+                    reel_only=(mode == 'reels'),
                 )
                 if isinstance(info, dict) and info.get('_type') == 'playlist':
                     if not info.get('entries'):
@@ -565,33 +609,59 @@ class InstagramSavedIE(InstagramBaseIE):
                 collection_name, collection_id = self._resolve_collection(username, query_name)
         mode = self._include_mode()
         if collection_id:
-            # videos/ and images/ sit under the collection folder (list_name).
+            # Posts by <account>/<collection>/saved videos (or saved images).
             list_name = safe_label(urllib.parse.unquote(collection_name or collection_id))
-            title = 'videos'
-            split_folders = True
-            folder_title = None
-            video_folder = 'videos'
-            image_folder = 'images'
         else:
-            # The whole saved feed. Photos override this with saved images.
             list_name = None
-            title = _SAVED_VIDEOS
-            split_folders = True
-            folder_title = None
-            video_folder = _SAVED_VIDEOS
-            image_folder = _SAVED_IMAGES
         return self.playlist_result(
             self._saved_entries(
                 username,
                 collection_name,
                 collection_id,
                 mode,
-                split_folders=split_folders,
-                folder_title=folder_title,
-                video_folder=video_folder,
-                image_folder=image_folder,
+                split_folders=True,
+                folder_title=None,
+                video_folder=_SAVED_VIDEOS,
+                image_folder=_SAVED_IMAGES,
                 list_name=list_name,
             ),
             playlist_id=username,
-            playlist_title=title,
+            playlist_title=_SAVED_VIDEOS,
         )
+
+
+_INSTAGRAM_ARCHIVE_KEYS = ('instagram', 'instagramsaved', 'instagramaccount')
+
+
+def install_shared_instagram_archive():
+    """Saved, account, and a single post share downloads/instagram/.archive.txt.
+
+    yt-dlp records the extractor key and the id. Those three keys are one
+    post. A hit on any of them skips the download.
+    """
+    from yt_dlp import YoutubeDL
+
+    if getattr(YoutubeDL, '_reelbox_shared_instagram_archive', False):
+        return
+    original = YoutubeDL.in_download_archive
+
+    def in_download_archive(self, info_dict):
+        if original(self, info_dict):
+            return True
+        if not getattr(self, 'archive', None) or not isinstance(info_dict, dict):
+            return False
+        archive_id = self._make_archive_id(info_dict)
+        if not archive_id or ' ' not in archive_id:
+            return False
+        key, _, video_id = archive_id.partition(' ')
+        if key not in _INSTAGRAM_ARCHIVE_KEYS or not video_id:
+            return False
+        return any(
+            f'{prefix} {video_id}' in self.archive for prefix in _INSTAGRAM_ARCHIVE_KEYS
+        )
+
+    YoutubeDL.in_download_archive = in_download_archive
+    YoutubeDL._reelbox_shared_instagram_archive = True
+
+
+install_shared_instagram_archive()
