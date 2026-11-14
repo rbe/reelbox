@@ -247,6 +247,38 @@ class ExtractTests(unittest.TestCase):
         self.assertEqual(info['extractor'], 'instagram:account')
         self.assertEqual(info['extractor_key'], 'InstagramAccount')
 
+    def test_reels_mode_drops_feed_video_slides(self):
+        ie = _ie('reels')
+        bare = {
+            'pk': 9300003,
+            'media_type': 2,
+            'video_versions': [{
+                'url': 'https://cdn.example/bare.mp4',
+                'width': 720,
+                'height': 1280,
+                'type': 101,
+            }],
+        }
+        carousel = {
+            'pk': 9300000,
+            'media_type': 8,
+            'product_type': 'carousel_container',
+            'user': {'username': 'nasa', 'pk': 9, 'full_name': 'NASA'},
+            'carousel_media': [
+                _api_video(9300001, 'https://cdn.example/reel.mp4', 'clips'),
+                _api_video(9300002, 'https://cdn.example/feed.mp4', 'feed'),
+                bare,
+            ],
+        }
+        info = ie._entry(carousel, 'nasa', 'reels', from_clips=True)
+        urls = [entry['formats'][0]['url'] for entry in info['entries']]
+        self.assertTrue(any(url.endswith('reel.mp4') for url in urls), urls)
+        self.assertTrue(any(url.endswith('bare.mp4') for url in urls), urls)
+        self.assertFalse(any(url.endswith('feed.mp4') for url in urls), urls)
+        strict = ie._entry(carousel, 'nasa', 'reels')
+        strict_urls = [entry['formats'][0]['url'] for entry in strict['entries']]
+        self.assertEqual(strict_urls, ['https://cdn.example/reel.mp4'])
+
     def test_video_mode_drops_photo_slides(self):
         ie = _ie('videos')
         carousel = {
