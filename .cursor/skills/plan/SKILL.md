@@ -19,6 +19,5 @@ Standing limits for a slice:
 
 - A saved file is a personal copy of something that account can already open. Instagram's terms restrict automated collection. The saved command waits between requests. Do not plan a tight loop, another account's saved posts, or republishing.
 - `Post by <username>` is the same folder as `Posts by <username>`. It is not a second layout, not a list, and not another account.
-- On `main`, `./reelbox` and `plugins/instagram-saved/` still write the previous folders: the whole feed in `downloads/instagram/<you>/saved videos` and `saved images`, and a named list in `<you>/<collection>/videos` and `images`. The sibling branch that edits those files is what writes `Posts by <username>`. Until it lands, the previous folders are not the contract.
-- A wave is one pull-request-sized slice that still ships only the image. Open work is the issue or pull request that started the task. There is no bug, feature, or wave ledger.
+- A wave is one pull-request-sized slice that still ships only the image. Open work is written in `docs/BUGS.md`, `docs/FEATURES.md`, and `docs/WAVES.md`. An empty ledger says so in one sentence.
 - `AGENTS.md` is the standing contract. Do not copy it into this skill.

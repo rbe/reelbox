@@ -267,7 +267,7 @@ class InstagramAccountIE(InstagramBaseIE):
                 f'@{actual} is private. Only posts this login can already see will download.')
         return user_id, actual
 
-    def _entry(self, media, username, mode):
+    def _entry(self, media, username, mode, *, from_clips=False):
         info = attach_images(
             self._extract_product(media, get_comments=False),
             media,
@@ -277,6 +277,8 @@ class InstagramAccountIE(InstagramBaseIE):
             video_folder=_VIDEO_FOLDER,
             image_folder=_IMAGE_FOLDER,
             extractor=(self.IE_NAME, self.ie_key()),
+            reel_only=(mode == 'reels'),
+            assume_reels=from_clips,
         )
         if isinstance(info, dict) and info.get('_type') == 'playlist':
             if not info.get('entries'):
@@ -305,7 +307,7 @@ class InstagramAccountIE(InstagramBaseIE):
                     if not key or key in seen:
                         continue
                     seen.add(key)
-                    info = self._entry(chosen, username, mode)
+                    info = self._entry(chosen, username, mode, from_clips=from_clips)
                     if info is None:
                         continue
                     matched += 1

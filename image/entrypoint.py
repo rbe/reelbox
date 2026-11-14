@@ -33,11 +33,25 @@ def rewrite_cookie_args(argv):
     return rewritten
 
 
+def uses_cookie_mount(argv):
+    """True when this command asked to read the mounted cookie jar."""
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        if arg == '--cookies' and index + 1 < len(argv) and argv[index + 1] == COOKIE_MOUNT:
+            return True
+        if arg == f'--cookies={COOKIE_MOUNT}':
+            return True
+        index += 1
+    return False
+
+
 def main():
-    if os.path.isfile(COOKIE_MOUNT):
+    argv = list(sys.argv[1:])
+    if uses_cookie_mount(argv) and os.path.isfile(COOKIE_MOUNT):
         shutil.copyfile(COOKIE_MOUNT, COOKIE_COPY)
         os.chmod(COOKIE_COPY, 0o600)
-    argv = rewrite_cookie_args(sys.argv[1:])
+    argv = rewrite_cookie_args(argv)
     os.execvp('yt-dlp', ['yt-dlp', *argv])
 
 

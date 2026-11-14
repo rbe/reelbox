@@ -1,6 +1,6 @@
 # Runtime image for yt-dlp. The published name is ghcr.io/rbe/reelbox.
-# Build it with make build. A local build tags reelbox:local. CI tags
-# ghcr.io/rbe/reelbox and saves dist/image.tar.
+# Build it with make build. That tags reelbox:local and saves
+# build/image/reelbox-image.tar. publish-container loads that archive.
 #
 # The Dockerfiles under yt-dlp's bundle/docker directory build the upstream
 # executable. They are not an image you run to download anything. There is

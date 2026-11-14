@@ -8,7 +8,7 @@ yt-dlp already downloads a single reel (`instagram.com/reel/SHORTCODE/`) and a s
 
 The shippable output is the container image `ghcr.io/rbe/reelbox`. The image contains yt-dlp from PyPI plus the dependencies the yt-dlp README calls strongly recommended: `ffmpeg`, `ffprobe`, `yt-dlp-ejs`, and [Deno](https://github.com/yt-dlp/yt-dlp/wiki/EJS). `curl-cffi` is included so Instagram requests can impersonate a browser TLS fingerprint.
 
-`./reelbox` runs that image with Podman and `--pull=never`. The default name is `reelbox:local`. Point `IMAGE` at a published tag after that tag is already in the local Podman store, for example `IMAGE=ghcr.io/rbe/reelbox:1.0.0-<run>` or `IMAGE=ghcr.io/rbe/reelbox:latest`. The version tag is `MAJOR.MINOR.PATCH-<run>` from the nearest git tag `vMAJOR.MINOR.PATCH` and the GitHub run number. `latest` is that same image.
+`./reelbox` runs that image with Podman and `--pull=never`. The default name is `reelbox:local`. Point `IMAGE` at a published tag after that tag is already in the local Podman store, for example `IMAGE=ghcr.io/rbe/reelbox:1.0.0-<run>` or `IMAGE=ghcr.io/rbe/reelbox:latest`. The version tag is `MAJOR.MINOR.PATCH-<run>` from the nearest git tag `vMAJOR.MINOR.PATCH` and the GitHub run number. When that tag does not exist, the published tag is the commit SHA. `latest` is that same image.
 
 There is no official yt-dlp download image. The Dockerfiles in [`bundle/docker`](https://github.com/yt-dlp/yt-dlp/tree/master/bundle/docker) build the upstream executable. They are not something you run to fetch a video.
 
@@ -23,7 +23,7 @@ make setup
 make build
 ```
 
-`make setup` installs the yt-dlp version pinned in the `Containerfile`, and coverage, into `pydeps/` for the tests. On macOS, when Podman is installed and `podman info` fails, that target creates the machine if it is missing and then starts it. `make build` builds the image and tags `reelbox:local`. When `CI=true` and Docker is installed, `make build` uses Docker. Otherwise it uses Podman when `podman` is on `PATH`, and Docker when Podman is not. On CI the same target tags `ghcr.io/rbe/reelbox` and saves `dist/image.tar`.
+`make setup` installs the yt-dlp version pinned in the `Containerfile`, and coverage, into `pydeps/` for the tests. On macOS, when Podman is installed and `podman info` fails, that target creates the machine if it is missing and then starts it. `make build` builds the image with Podman, tags `reelbox:local`, and saves `build/image/reelbox-image.tar`. Podman is the only engine.
 
 `./reelbox` passes `--userns=keep-id` so files written under the downloads directory belong to you. Do not run it with `sudo`. That directory is `DOWNLOADS`. Unset, it is `downloads/` next to this script. `DOWNLOADS=~/Downloads/reelbox` works: a leading `~` is your home directory.
 
@@ -73,8 +73,6 @@ downloads/instagram/<you>/Posts by <username>/<collection>/saved videos/
 downloads/instagram/<you>/Posts by <username>/<collection>/saved images/
 ```
 
-On `main`, `./reelbox` and `plugins/instagram-saved/` still write the previous folders: the whole feed in `downloads/instagram/<you>/saved videos/` and `saved images/`, and a named list in `downloads/instagram/<you>/<collection>/videos/` and `images/`. The sibling branch that edits those files writes the `Posts by <username>` paths. This page records that contract.
-
 The saved-feed plugin is part of the image. After you pull a new version, run `make build` before the next download.
 
 The username must be the account that owns the cookies. The saved-feed API does not take a username; it returns whichever account is logged in. If the URL names someone else, the plugin stops instead of saving your media under their name.
@@ -99,7 +97,7 @@ If files are still in the previous folders, move them once into the paths above:
 scripts/move-instagram-lists-once.sh
 ```
 
-That script is one-time. It is not a `reelbox` command. Run it, check the folders, then delete `scripts/move-instagram-lists-once.sh`. Pass another directory if your downloads are not `./downloads`. A leading `~` is expanded, and `DOWNLOADS` is used when you omit the directory. It reads each local `.info.json`. `Post by` is folded into `Posts by`. When the info json names no list, the file stays directly under `Posts by <account>`. When it names no account, the file stays. The `.info.json` and any transcript with the same stem move with the video or image. It does not change `downloads/instagram/.archive.txt`. YouTube has no old list layout, so those files are left alone. On `main` the script can still name the folder from `uploader`, which may be a display name. New downloads use the username.
+That script is one-time. It is not a `reelbox` command. Run it, check the folders, then delete `scripts/move-instagram-lists-once.sh`. Pass another directory if your downloads are not `./downloads`. A leading `~` is expanded, and `DOWNLOADS` is used when you omit the directory. It reads each local `.info.json`. `Post by` is folded into `Posts by`. When the info json names no list, the file stays directly under `Posts by <account>`. When it names no account, the file stays. The `.info.json` and any transcript with the same stem move with the video or image. It does not change `downloads/instagram/.archive.txt`. YouTube has no old list layout, so those files are left alone. The folder comes from `channel`, the username. `uploader` is only a fallback when the info json has no username, and that value may be a display name. New downloads use the username.
 
 ### Videos and images
 
@@ -237,7 +235,7 @@ WHISPER_MODEL=medium ./reelbox transcribe
 
 ## What the wrapper runs
 
-`make build` builds from the `Containerfile`. Locally the tag is `reelbox:local`. When `CI=true`, the tag is `ghcr.io/rbe/reelbox:$VERSION` and the target writes `dist/image.tar` plus `dist/image-ref`. That archive tag is not published. `make publish-container` loads the archive, tags `MAJOR.MINOR.PATCH-<run>` and `latest`, and pushes those two names.
+`make build` builds from the `Containerfile` with Podman. The tag is `reelbox:local`, and the target writes `build/image/reelbox-image.tar` plus `build/image/image-ref`. That archive name is not published. `make publish-container` loads the archive, tags `MAJOR.MINOR.PATCH-<run>` or the commit SHA, and `latest`, and pushes those two names.
 
 `$DOWNLOADS` is the host downloads directory. Unset, it is the `downloads` folder next to `reelbox`.
 
@@ -295,7 +293,7 @@ make build ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
 
 ## Pipeline
 
-`.github/workflows/ci.yml` is the only workflow. Each job calls the Makefile target with the same name. The diagram is each job's `needs` entry. A push to `main` or `master` publishes `ghcr.io/rbe/reelbox` after `build` and `test` succeed. Any other branch does not publish, and the report job still writes its artifact. **Run workflow** starts the one job you pick. Choosing `publish-container` also runs `setup`, `build`, and `test`, pushes the image, and then runs `report`. Choosing `report` runs `report` after the other jobs are finished or skipped. The published version comes from the nearest `vMAJOR.MINOR.PATCH` git tag and the GitHub run number. If that tag is missing, publish fails. The image archive stays in the `image` artifact for one day.
+`.github/workflows/ci.yml` is the only workflow. Each job calls the Makefile target with the same name. There is no docs job, because this repo does not render docs. The diagram is each job's `needs` entry. A push to `main` publishes `ghcr.io/rbe/reelbox` after `build` and `test` succeed. Any other branch does not publish, and the report job still writes its artifact. A tag push does not publish. **Run workflow** starts the one job you pick. Choosing `publish-container` also runs `setup`, `build`, and `test`, pushes the image, and then runs `report`. Choosing `report` runs `report` after the other jobs are finished or skipped. The published version comes from the nearest `vMAJOR.MINOR.PATCH` git tag and the GitHub run number. A nearer pre-release tag fails the publish. When no such tag exists and the clone is not shallow, the tag is the full commit SHA. The image archive stays in the `image` artifact for one day. The report stays for 14. The rules are `docs/pipeline-rules.md`.
 
 ```mermaid
 flowchart LR
@@ -314,13 +312,15 @@ flowchart LR
 `make` runs the pipeline targets. Downloads and transcripts stay on `./reelbox`.
 
 ```text
+make                                 list the targets
 make setup                           install the test dependencies into pydeps
-make build                           build reelbox:local (CHANNEL=nightly); CI saves dist/image.tar
+make build                           build reelbox:local and save build/image/reelbox-image.tar
 make test                            unit tests and coverage, no model download
-make report                          write reports/report.txt from the run logs
-make publish-container               load dist/image.tar and push MAJOR.MINOR.PATCH-<run> and latest
-make cleanup-package-versions        keep the published version and one former
-make cleanup-actions-artifacts       delete image and pydeps artifacts at least one hour old
+make report                          write build/report/index.md from the run logs
+make login                           log Podman in to ghcr.io
+make publish-container               load the image archive and push MAJOR.MINOR.PATCH-<run> or the commit SHA, and latest
+make cleanup-container-versions      keep the published version and one former
+make cleanup-actions-artifacts       delete artifacts at least one hour old, except this run, report, and docs
 
 ./reelbox doctor                     Local setup: check Podman, Instagram cookies, ffmpeg, deno, plugins
 ./reelbox instagram-saved USERNAME [collection] [yt-dlp…]
@@ -344,7 +344,8 @@ make cleanup-actions-artifacts       delete image and pydeps artifacts at least 
 ```text
 .cursor/skills/               plan, develop, review, release
 Containerfile                  Python 3.13, ffmpeg, yt-dlp, deno, faster-whisper
-Makefile                       setup, build, test, report, publish-container, cleanup-package-versions, cleanup-actions-artifacts
+Makefile                       setup, build, test, report, publish-container
+sdlc.mk                        shared version, cleanup, report, and help
 reelbox                        host-side Podman wrapper
 image/transcribe.py            speech-to-text, CPU only
 config/yt-dlp.conf             mounted over /etc/yt-dlp/config
