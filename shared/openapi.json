@@ -1,0 +1,885 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Reelbox",
+    "version": "0.0.0",
+    "description": "HTTP API for the reelbox commands. This repo had no HTTP API; each path runs one existing ./reelbox command and does not add operations. There is no authentication. Callers are machines we control. Requests do not carry cookies. The process reads the cookie file the same way ./reelbox does."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8787"
+    }
+  ],
+  "paths": {
+    "/doctor": {
+      "post": {
+        "operationId": "doctor",
+        "summary": "Runs ./reelbox doctor.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DoctorRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The command ran. exit_code is the ./reelbox status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DoctorResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/download": {
+      "post": {
+        "operationId": "download",
+        "summary": "Runs ./reelbox download. extra is passed through to yt-dlp, and the URL stays last.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The command ran. exit_code is the ./reelbox status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/instagram/saved": {
+      "post": {
+        "operationId": "instagramSaved",
+        "summary": "Runs ./reelbox instagram-saved. target is a username or a saved URL.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstagramSavedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The command ran. exit_code is the ./reelbox status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstagramSavedResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/instagram/account": {
+      "post": {
+        "operationId": "instagramAccount",
+        "summary": "Runs ./reelbox instagram-account.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstagramAccountRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The command ran. exit_code is the ./reelbox status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstagramAccountResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/instagram/collections": {
+      "post": {
+        "operationId": "instagramCollections",
+        "summary": "Runs ./reelbox instagram-collections.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstagramCollectionsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The command ran. exit_code is the ./reelbox status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstagramCollectionsResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/youtube/saved": {
+      "post": {
+        "operationId": "youtubeSaved",
+        "summary": "Runs ./reelbox youtube-saved. With no playlist, that command is Watch Later.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/YoutubeSavedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The command ran. exit_code is the ./reelbox status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YoutubeSavedResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/youtube/account": {
+      "post": {
+        "operationId": "youtubeAccount",
+        "summary": "Runs ./reelbox youtube-account.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/YoutubeAccountRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The command ran. exit_code is the ./reelbox status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YoutubeAccountResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/run": {
+      "post": {
+        "operationId": "run",
+        "summary": "Runs ./reelbox run. args are yt-dlp arguments with no extra flags added by the wrapper.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The command ran. exit_code is the ./reelbox status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/transcribe": {
+      "post": {
+        "operationId": "transcribe",
+        "summary": "Runs ./reelbox transcribe.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TranscribeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The command ran. exit_code is the ./reelbox status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscribeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/instagram/cookies": {
+      "post": {
+        "operationId": "instagramCookies",
+        "summary": "Runs ./reelbox instagram-check-cookies. The response names the cookies it found and does not include their values.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstagramCookiesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The command ran. exit_code is the ./reelbox status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstagramCookiesResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "StringList": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "Include": {
+        "type": "string",
+        "enum": [
+          "reels",
+          "videos",
+          "all"
+        ]
+      },
+      "CommandResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "doctor",
+              "download",
+              "instagram-saved",
+              "instagram-account",
+              "instagram-collections",
+              "youtube-saved",
+              "youtube-account",
+              "run",
+              "transcribe",
+              "instagram-check-cookies"
+            ]
+          },
+          "exit_code": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "exit_code",
+          "stdout",
+          "stderr"
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ]
+      },
+      "DoctorRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "dry_run": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DownloadRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1
+          },
+          "extra": {
+            "$ref": "#/components/schemas/StringList"
+          },
+          "dry_run": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "InstagramSavedRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "minLength": 1
+          },
+          "collection": {
+            "type": "string",
+            "minLength": 1
+          },
+          "include": {
+            "$ref": "#/components/schemas/Include"
+          },
+          "extra": {
+            "$ref": "#/components/schemas/StringList"
+          },
+          "dry_run": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "target"
+        ]
+      },
+      "InstagramAccountRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 1
+          },
+          "include": {
+            "$ref": "#/components/schemas/Include"
+          },
+          "extra": {
+            "$ref": "#/components/schemas/StringList"
+          },
+          "dry_run": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "InstagramCollectionsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 1
+          },
+          "dry_run": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "YoutubeSavedRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "playlist": {
+            "type": "string",
+            "minLength": 1
+          },
+          "extra": {
+            "$ref": "#/components/schemas/StringList"
+          },
+          "dry_run": {
+            "type": "boolean"
+          }
+        }
+      },
+      "YoutubeAccountRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "type": "string",
+            "minLength": 1
+          },
+          "extra": {
+            "$ref": "#/components/schemas/StringList"
+          },
+          "dry_run": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
+      "RunRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/StringList"
+          },
+          "dry_run": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TranscribeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "paths": {
+            "$ref": "#/components/schemas/StringList"
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "language": {
+            "type": "string",
+            "minLength": 1
+          },
+          "force": {
+            "type": "boolean"
+          },
+          "no_download": {
+            "type": "boolean"
+          },
+          "dry_run": {
+            "type": "boolean"
+          }
+        }
+      },
+      "InstagramCookiesRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "dry_run": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DoctorResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandResult"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "doctor"
+                ]
+              }
+            },
+            "required": [
+              "command"
+            ]
+          }
+        ]
+      },
+      "DownloadResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandResult"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "download"
+                ]
+              }
+            },
+            "required": [
+              "command"
+            ]
+          }
+        ]
+      },
+      "InstagramSavedResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandResult"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "instagram-saved"
+                ]
+              }
+            },
+            "required": [
+              "command"
+            ]
+          }
+        ]
+      },
+      "InstagramAccountResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandResult"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "instagram-account"
+                ]
+              }
+            },
+            "required": [
+              "command"
+            ]
+          }
+        ]
+      },
+      "InstagramCollectionsResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandResult"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "instagram-collections"
+                ]
+              }
+            },
+            "required": [
+              "command"
+            ]
+          }
+        ]
+      },
+      "YoutubeSavedResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandResult"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "youtube-saved"
+                ]
+              }
+            },
+            "required": [
+              "command"
+            ]
+          }
+        ]
+      },
+      "YoutubeAccountResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandResult"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "youtube-account"
+                ]
+              }
+            },
+            "required": [
+              "command"
+            ]
+          }
+        ]
+      },
+      "RunResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandResult"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "run"
+                ]
+              }
+            },
+            "required": [
+              "command"
+            ]
+          }
+        ]
+      },
+      "TranscribeResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandResult"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "transcribe"
+                ]
+              }
+            },
+            "required": [
+              "command"
+            ]
+          }
+        ]
+      },
+      "InstagramCookiesResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommandResult"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "instagram-check-cookies"
+                ]
+              }
+            },
+            "required": [
+              "command"
+            ]
+          }
+        ]
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "The command did not run, or the server could not return its result.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    }
+  }
+}

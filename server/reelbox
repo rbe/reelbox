@@ -1,0 +1,2009 @@
+#!/usr/bin/env bash
+# Podman wrapper for the reelbox image. Written for macOS bash 3.2.
+# Do not run this with sudo. Podman on a Mac is rootless inside the machine VM.
+set -euo pipefail
+
+# This file lives in server/. The checkout root still holds .env, secrets, and downloads.
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+
+# --- path settings (tested) ---
+# Unquoted values drop a trailing # comment. Quoted values keep it.
+dotenv_value() {
+  local raw="$1" i=0 c="" out="" quote=""
+  while [[ $i -lt ${#raw} ]]; do
+    c="${raw:$i:1}"
+    if [[ -z "$quote" && "$c" == '#' ]]; then
+      if [[ -z "$out" || "$out" == *[[:space:]] ]]; then
+        break
+      fi
+    fi
+    if [[ -z "$quote" && ( "$c" == '"' || "$c" == "'" ) ]]; then
+      quote="$c"
+      i=$((i + 1))
+      continue
+    fi
+    if [[ -n "$quote" && "$c" == "$quote" ]]; then
+      quote=""
+      i=$((i + 1))
+      continue
+    fi
+    out="${out}${c}"
+    i=$((i + 1))
+  done
+  if [[ -z "$quote" && -n "$out" ]]; then
+    out="${out%"${out##*[![:space:]]}"}"
+  fi
+  printf '%s' "$out"
+}
+
+load_dotenv() {
+  local file="$ROOT/.env"
+  [[ -f "$file" ]] || return 0
+  local line key val
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    case "$line" in
+      ''|\#*) continue ;;
+    esac
+    case "$line" in
+      export[[:space:]]*)
+        line="${line#export}"
+        line="${line#"${line%%[![:space:]]*}"}"
+        ;;
+    esac
+    case "$line" in
+      *=*) ;;
+      *) continue ;;
+    esac
+    key="${line%%=*}"
+    val="${line#*=}"
+    key="${key%"${key##*[![:space:]]}"}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val=$(dotenv_value "$val")
+    case "$key" in
+      INSTAGRAM_USERNAME|INCLUDE|DOWNLOADS|COOKIES|IMAGE|TZ|WHISPER_MODEL|WHISPER_CACHE)
+        if [[ -z "${!key+x}" ]]; then
+          printf -v "$key" '%s' "$val"
+        fi
+        ;;
+    esac
+  done < "$file"
+}
+
+# A path from the environment or .env. A leading ~ is $HOME. $VAR and ${VAR}
+# expand when the name starts with a letter or underscore. $1, $$, and other
+# leftovers stay as written. This does not run the text as a shell command.
+expand_user_path() {
+  local path="$1" i=0 out="" rest="" name="" value="" c="" j=0 changed=0
+  while [[ $i -lt 8 ]]; do
+    out=""
+    changed=0
+    rest="$path"
+    while [[ "$rest" == *'$'* ]]; do
+      out="${out}${rest%%\$*}"
+      rest="${rest#*\$}"
+      if [[ "$rest" == '{'*'}'* ]]; then
+        name="${rest#\{}"
+        name="${name%%\}*}"
+        case "$name" in
+          [A-Za-z_]*)
+            case "$name" in
+              *[!A-Za-z0-9_]*)
+                out="${out}"'$'"${rest%%\}*}"'}'
+                rest="${rest#*\}}"
+                ;;
+              *)
+                value="${!name-}"
+                rest="${rest#*"${name}"\}}"
+                rest="${rest#\{}"
+                out="${out}${value}"
+                changed=1
+                ;;
+            esac
+            ;;
+          *)
+            out="${out}"'$'"${rest%%\}*}"'}'
+            rest="${rest#*\}}"
+            ;;
+        esac
+      else
+        name=""
+        j=0
+        while [[ $j -lt ${#rest} ]]; do
+          c="${rest:$j:1}"
+          case "$c" in
+            [A-Za-z0-9_]) name="${name}${c}" ;;
+            *) break ;;
+          esac
+          j=$((j + 1))
+        done
+        case "$name" in
+          [A-Za-z_]*)
+            value="${!name-}"
+            rest="${rest#"$name"}"
+            out="${out}${value}"
+            changed=1
+            ;;
+          *)
+            out="${out}"'$'"${name}"
+            rest="${rest#"$name"}"
+            ;;
+        esac
+      fi
+    done
+    out="${out}${rest}"
+    path="$out"
+    if [[ "$changed" -eq 0 ]]; then
+      break
+    fi
+    i=$((i + 1))
+  done
+  case "$path" in
+    \~) path="$HOME" ;;
+    \~/*) path="$HOME/${path#\~/}" ;;
+  esac
+  if [[ -n "$path" && "$path" != / && "$path" == */ ]]; then
+    path="${path%/}"
+  fi
+  printf '%s\n' "$path"
+}
+
+# Host directory faster-whisper already uses. huggingface_hub resolves
+# HF_HUB_CACHE, else HUGGINGFACE_HUB_CACHE, else $HF_HOME/hub, else
+# $XDG_CACHE_HOME/huggingface/hub, else ~/.cache/huggingface/hub.
+default_whisper_cache() {
+  local hf_home=""
+  if [[ -n "${HF_HUB_CACHE:-}" ]]; then
+    expand_user_path "$HF_HUB_CACHE"
+    return
+  fi
+  if [[ -n "${HUGGINGFACE_HUB_CACHE:-}" ]]; then
+    expand_user_path "$HUGGINGFACE_HUB_CACHE"
+    return
+  fi
+  if [[ -n "${HF_HOME:-}" ]]; then
+    hf_home=$(expand_user_path "$HF_HOME")
+  elif [[ -n "${XDG_CACHE_HOME:-}" ]]; then
+    hf_home="$(expand_user_path "$XDG_CACHE_HOME")/huggingface"
+  else
+    hf_home="$HOME/.cache/huggingface"
+  fi
+  hf_home="${hf_home%/}"
+  printf '%s/hub\n' "$hf_home"
+}
+# --- end path settings ---
+
+load_dotenv
+COOKIES=$(expand_user_path "${COOKIES:-$ROOT/secrets/cookies.txt}")
+DOWNLOADS=$(expand_user_path "${DOWNLOADS:-$ROOT/downloads}")
+IMAGE="${IMAGE:-reelbox:local}"
+INCLUDE="${INCLUDE:-reels}"
+TZ="${TZ:-}"
+WHISPER_MODEL="${WHISPER_MODEL:-medium}"
+# Container path of the one mounted hub cache. The host directory is WHISPER_CACHE.
+WHISPER_MOUNT=/var/cache/huggingface/hub
+if [[ -n "${WHISPER_CACHE:-}" ]]; then
+  WHISPER_CACHE=$(expand_user_path "$WHISPER_CACHE")
+else
+  WHISPER_CACHE=$(default_whisper_cache)
+fi
+DRY_RUN=0
+EXTRA_ENV_ARGS=()
+EXTRA_VOLUME_ARGS=()
+
+usage() {
+  cat <<EOF
+Usage: ./reelbox [--dry-run] <command> [arguments]
+
+  doctor                Local setup: check Podman, Instagram cookies, ffmpeg, deno, and plugins
+  download [options] URL
+                        Any yt-dlp URL: YouTube and other sites, by URL
+  instagram-saved [username|URL] [collection] [yt-dlp options]
+                        Instagram saved [collection]: your saved videos and photos
+  instagram-account <username> [yt-dlp options]
+                        Instagram account posts: one account, no list
+                        Instagram only. A YouTube channel is ./reelbox youtube-account CHANNEL
+  instagram-collections [username]
+                        Instagram saved collections: list each name and URL
+  youtube-saved [playlist] [yt-dlp options]
+                        YouTube saved [playlist]: Watch Later, Liked, or any playlist
+  youtube-account <channel> [yt-dlp options]
+                        YouTube account: one channel, no list, by name, @handle, or URL
+  run [yt-dlp options]  Any yt-dlp URL: yt-dlp with no extra flags
+  transcribe [path...]  Local files: speech transcript beside a downloaded video
+  instagram-check-cookies
+                        Instagram cookies: check the jar without printing secrets
+
+saved, account, collections, and check-cookies still work. Each prints its new name, then runs.
+
+The published image is ghcr.io/rbe/reelbox. From this directory:
+  make build
+  # export secrets/cookies.txt from an instagram.com browser tab, then:
+  chmod 600 secrets/cookies.txt
+  ./reelbox doctor
+  ./reelbox instagram-saved YOUR_USERNAME --playlist-end 2
+
+Downloads go to $DOWNLOADS.
+Set DOWNLOADS to move that directory. A leading ~ is your home directory.
+When DOWNLOADS is unset, files go to the downloads directory next to this script.
+Log lines print paths relative to that directory, as downloads/<rest>.
+The archives are downloads/instagram/.archive.txt and downloads/youtube/.archive.txt inside it.
+INCLUDE=reels|videos|all selects Instagram media. reels is the default.
+./reelbox instagram-saved is Instagram saved [collection]. With no collection, files go to
+downloads/instagram/<you>/Posts by <account>/saved videos (photos: saved images).
+A collection name or URL goes to downloads/instagram/<you>/Posts by <account>/<collection>/saved videos
+(photos: saved images). The account folder is the username, plural "Posts by".
+./reelbox instagram-account is Instagram account posts only. One account, no list. Videos go to videos/ and photos to images/.
+./reelbox youtube-saved is YouTube saved [playlist]. With no playlist, this is Watch Later.
+Files go to downloads/youtube/<playlist>/videos/. Watch Later stays downloads/youtube/watch-later/videos/.
+./reelbox youtube-account CHANNEL is YouTube account: one channel, no list, in downloads/youtube/CHANNEL/videos/.
+An image file is moved to images/ when YouTube returns one.
+A single video URL stays on ./reelbox download URL.
+A carousel saves every slide of that post. --playlist-end limits posts, not slides.
+Cookies are read from $COOKIES and mounted read-only.
+
+./reelbox transcribe is local files: what is said in a downloaded video, as a .txt file
+beside it (and a .vtt file with timings). It does not read cookies.
+EOF
+}
+
+strip_dry_run() {
+  local kept
+  kept=()
+  local arg
+  for arg in "$@"; do
+    if [[ "$arg" == "--dry-run" ]]; then
+      DRY_RUN=1
+    else
+      kept+=("$arg")
+    fi
+  done
+  if [[ ${#kept[@]} -gt 0 ]]; then
+    STRIPPED=("${kept[@]}")
+  else
+    STRIPPED=()
+  fi
+}
+
+warn_shared_path() {
+  local path="$1"
+  local label="$2"
+  [[ "$(uname -s)" == "Darwin" ]] || return 0
+  case "$path" in
+    "$HOME"|"$HOME"/*|/tmp|/tmp/*|/private|/private/*|/var/folders/*) ;;
+    *)
+      echo "warning: $label ($path) is outside the folders a Podman machine shares by default (/Users, /private, /tmp, /var/folders)." >&2
+      echo "         The container can succeed while the files never appear on the Mac." >&2
+      ;;
+  esac
+}
+
+cookie_mode() {
+  # macOS stat and GNU stat do not share a format flag.
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    stat -f '%OLp' "$COOKIES"
+  else
+    stat -c '%a' "$COOKIES"
+  fi
+}
+
+# Prints a status report and never prints cookie values.
+# Returns 0 when the jar is usable.
+check_cookies() {
+  if [[ ! -f "$COOKIES" ]]; then
+    echo "Missing $COOKIES" >&2
+    echo "Export a Netscape cookies.txt from a browser tab open on https://www.instagram.com." >&2
+    echo "See secrets/cookies.txt.example. Do not use the old \"Get cookies.txt\" extension; yt-dlp's FAQ flags it as malware." >&2
+    return 2
+  fi
+  if [[ ! -r "$COOKIES" ]]; then
+    echo "Cannot read $COOKIES" >&2
+    return 2
+  fi
+  local mode bits other group status=0
+  mode=$(cookie_mode)
+  mode=${mode//[^0-7]/}
+  bits=$((8#$mode))
+  other=$((bits & 7))
+  group=$(((bits >> 3) & 7))
+  if [[ "$group" -ne 0 || "$other" -ne 0 ]]; then
+    echo "cookies.txt is readable by someone other than you (mode $mode)." >&2
+    echo "Run: chmod 600 \"$COOKIES\"" >&2
+    status=1
+  fi
+  if grep -q $'\r' "$COOKIES"; then
+    echo "warning: cookies.txt has Windows CRLF line endings. yt-dlp then often fails with HTTP 400." >&2
+    echo "         Convert it with: tr -d '\\r' < \"$COOKIES\" > \"$COOKIES.lf\" && mv \"$COOKIES.lf\" \"$COOKIES\"" >&2
+    status=1
+  fi
+  local parsed session csrf ds domains other_domains missing=0
+  # $7 is the cookie value. The awk script never prints it.
+  parsed=$(awk -F '\t' '
+    BEGIN { session = 0; csrf = 0; ds = 0; domains = 0; other = 0 }
+    /^#HttpOnly_/ { sub(/^#HttpOnly_/, "", $1) }
+    /^#/ || NF < 7 { next }
+    {
+      domain = $1
+      name = $6
+      sub(/\r$/, "", name)
+      host = domain
+      sub(/^\./, "", host)
+      if (host == "instagram.com" || host ~ /(^|\.)instagram\.com$/) {
+        if (name == "sessionid") session = 1
+        if (name == "csrftoken") csrf = 1
+        if (name == "ds_user_id") ds = 1
+      } else if (!(domain in other_seen)) {
+        other_seen[domain] = 1
+        other++
+      }
+      if (!(domain in seen)) {
+        seen[domain] = 1
+        domains++
+      }
+    }
+    END { printf "%d %d %d %d %d\n", session, csrf, ds, domains, other }
+  ' "$COOKIES")
+  read -r session csrf ds domains other_domains <<EOF
+$parsed
+EOF
+  session="${session:-0}"
+  csrf="${csrf:-0}"
+  ds="${ds:-0}"
+  domains="${domains:-0}"
+  other_domains="${other_domains:-0}"
+  if [[ "$session" != 1 ]]; then
+    echo "cookies.txt sessionid:MISSING" >&2
+    missing=1
+  fi
+  if [[ "$csrf" != 1 ]]; then
+    echo "cookies.txt csrftoken:MISSING" >&2
+    missing=1
+  fi
+  if [[ "$ds" != 1 ]]; then
+    echo "cookies.txt ds_user_id:MISSING" >&2
+    missing=1
+  fi
+  if [[ "$missing" -ne 0 ]]; then
+    echo "Export cookies again from https://www.instagram.com while you are logged in." >&2
+    status=1
+  fi
+  if [[ "$other_domains" -gt 0 ]]; then
+    echo "warning: cookies.txt has $other_domains domain(s) besides instagram.com. Export only instagram.com. A full browser jar is a password-equivalent for every site in it." >&2
+    status=1
+  fi
+  if [[ "$status" -eq 0 ]]; then
+    echo "cookies.txt looks like an Instagram session ($domains domain(s); sessionid, csrftoken, ds_user_id present)."
+  fi
+  return "$status"
+}
+
+need_podman() {
+  if ! command -v podman >/dev/null 2>&1; then
+    cat >&2 <<'EOF'
+Podman is not installed. ./reelbox runs the image with Podman.
+The published image is ghcr.io/rbe/reelbox. From a checkout, make build tags reelbox:local.
+EOF
+    exit 2
+  fi
+  if [[ "$(uname -s)" == "Darwin" ]] && ! podman info >/dev/null 2>&1; then
+    echo "Podman is installed, but the machine is not running. Start it with: podman machine start" >&2
+    exit 2
+  fi
+}
+
+need_image() {
+  if ! podman image exists "$IMAGE" >/dev/null 2>&1; then
+    echo "Image $IMAGE is not built yet. Run: make build" >&2
+    exit 2
+  fi
+}
+
+# --- download path display (tested) ---
+# Printed paths are downloads/<rest>. Replace the host folder first: it ends
+# in /downloads/, and replacing that suffix first would glue the parent name
+# onto "downloads". Writing still uses the real directory.
+replace_literal() {
+  local text="$1" search="$2" repl="$3" result=""
+  if [[ -z "$search" || -z "$text" ]]; then
+    printf '%s' "$text"
+    return 0
+  fi
+  while [[ "$text" == *"$search"* ]]; do
+    result+="${text%%"$search"*}${repl}"
+    text="${text#*"$search"}"
+  done
+  printf '%s%s' "$result" "$text"
+}
+
+# Container paths are /downloads/... at the start of a path. A host path that
+# merely contains the letters /downloads/ is left alone.
+replace_container_downloads() {
+  local text="$1" result="" prefix=""
+  while [[ "$text" == *'/downloads/'* ]]; do
+    prefix="${text%%/downloads/*}"
+    if [[ -z "$prefix" || "$prefix" == *[[:space:]] || "$prefix" == *'"' || "$prefix" == *"'" ]]; then
+      result="${result}${prefix}downloads/"
+    else
+      result="${result}${prefix}/downloads/"
+    fi
+    text="${text#*/downloads/}"
+  done
+  printf '%s%s' "$result" "$text"
+}
+
+shorten_download_line() {
+  local line="$1" host
+  host="${DOWNLOADS:-}"
+  host="${host%/}"
+  if [[ -n "$host" ]]; then
+    line=$(replace_literal "$line" "${host}/" "downloads/")
+  fi
+  line=$(replace_container_downloads "$line")
+  printf '%s' "$line"
+}
+
+shorten_download_stream() {
+  local line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    printf '%s\n' "$(shorten_download_line "$line")"
+  done
+}
+
+shorten_podman_output() {
+  local status fifo_dir out_pid err_pid
+  status=0
+  fifo_dir=$(mktemp -d "${TMPDIR:-/tmp}/reelbox-paths.XXXXXX")
+  mkfifo "$fifo_dir/out" "$fifo_dir/err"
+  shorten_download_stream < "$fifo_dir/out" &
+  out_pid=$!
+  shorten_download_stream >&2 < "$fifo_dir/err" &
+  err_pid=$!
+  "$@" > "$fifo_dir/out" 2> "$fifo_dir/err" || status=$?
+  wait "$out_pid" || true
+  wait "$err_pid" || true
+  rm -rf "$fifo_dir"
+  return "$status"
+}
+# --- end download path display ---
+
+# -v splits on colon. A colon in the host path uses --mount, which splits on
+# comma. A path with both is left on -v.
+set_bind() {
+  local src="$1" dst="$2" mode="${3:-}"
+  if [[ "$src" == *:* || "$dst" == *:* ]] && [[ "$src" != *,* && "$dst" != *,* ]]; then
+    BIND_FLAG=--mount
+    if [[ -n "$mode" ]]; then
+      BIND_SPEC="type=bind,src=${src},dst=${dst},${mode}"
+    else
+      BIND_SPEC="type=bind,src=${src},dst=${dst}"
+    fi
+  else
+    BIND_FLAG=-v
+    if [[ -n "$mode" ]]; then
+      BIND_SPEC="${src}:${dst}:${mode}"
+    else
+      BIND_SPEC="${src}:${dst}"
+    fi
+  fi
+}
+
+run_podman() {
+  local cmd
+  cmd=(podman run --rm --pull=never --userns=keep-id)
+  cmd+=(-e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache -e PYTHONUNBUFFERED=1)
+  if [[ -n "$TZ" ]]; then
+    cmd+=(-e "TZ=$TZ")
+  fi
+  if [[ ${#EXTRA_ENV_ARGS[@]} -gt 0 ]]; then
+    cmd+=("${EXTRA_ENV_ARGS[@]}")
+  fi
+  cmd+=(-w /downloads)
+  set_bind "$DOWNLOADS" /downloads
+  cmd+=("$BIND_FLAG" "$BIND_SPEC")
+  set_bind "$ROOT/server/config/yt-dlp.conf" /etc/yt-dlp/config ro
+  cmd+=("$BIND_FLAG" "$BIND_SPEC")
+  if [[ ${#EXTRA_VOLUME_ARGS[@]} -gt 0 ]]; then
+    cmd+=("${EXTRA_VOLUME_ARGS[@]}")
+  fi
+  if [[ "${MOUNT_COOKIES:-0}" == 1 ]]; then
+    set_bind "$COOKIES" /cookies/cookies.txt ro
+    cmd+=("$BIND_FLAG" "$BIND_SPEC")
+  fi
+  if [[ $# -gt 0 ]]; then
+    cmd+=("$@")
+  fi
+  if [[ "$DRY_RUN" == 1 ]]; then
+    echo "dry-run: not executing"
+    printf '%q ' "${cmd[@]}"
+    printf '\n'
+    return 0
+  fi
+  need_podman
+  need_image
+  mkdir -p "$DOWNLOADS"
+  if [[ ${#EXTRA_VOLUME_ARGS[@]} -gt 0 ]]; then
+    mkdir -p "$WHISPER_CACHE"
+    warn_shared_path "$WHISPER_CACHE" "whisper model cache"
+  fi
+  warn_shared_path "$DOWNLOADS" "downloads"
+  if [[ "${MOUNT_COOKIES:-0}" == 1 ]]; then
+    warn_shared_path "$COOKIES" "cookies"
+  fi
+  # yt-dlp prints the container path it writes. Show downloads/<rest> instead.
+  shorten_podman_output "${cmd[@]}"
+}
+
+run_yt() {
+  local cmd
+  cmd=("$IMAGE")
+  if [[ $# -gt 0 ]]; then
+    cmd+=("$@")
+  fi
+  run_podman "${cmd[@]}"
+}
+
+require_include() {
+  case "$INCLUDE" in
+    reels|videos|all) ;;
+    *)
+      echo "INCLUDE must be reels, videos, or all (got $INCLUDE)." >&2
+      exit 2
+      ;;
+  esac
+}
+
+instagram_encode_segment() {
+  local LC_ALL=C
+  local s="$1" i=0 c hex out=""
+  while [[ $i -lt ${#s} ]]; do
+    c=${s:$i:1}
+    case "$c" in
+      [A-Za-z0-9._~-]) out="${out}${c}" ;;
+      *)
+        printf -v hex '%%%02X' "'$c"
+        out="${out}${hex}"
+        ;;
+    esac
+    i=$((i + 1))
+  done
+  printf '%s' "$out"
+}
+
+instagram_is_http() {
+  case "$1" in
+    http://*|https://*) return 0 ;;
+  esac
+  return 1
+}
+
+# Prints "username<TAB>tail" for an instagram.com/<user>/saved URL.
+# tail is the path after /saved/, without a query or trailing slash.
+instagram_saved_tail() {
+  local raw="$1" rest host path user after
+  raw="${raw%%#*}"
+  rest="${raw#*://}"
+  case "$rest" in
+    *@*) return 1 ;;
+  esac
+  host="${rest%%/*}"
+  case "$rest" in
+    */*) path="${rest#*/}" ;;
+    *) return 1 ;;
+  esac
+  host="${host%%:*}"
+  host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+  case "$host" in
+    instagram.com|www.instagram.com) ;;
+    *) return 1 ;;
+  esac
+  path="${path%%\?*}"
+  user="${path%%/*}"
+  if [[ ! "$user" =~ ^[A-Za-z0-9._]{1,30}$ ]]; then
+    return 1
+  fi
+  case "$path" in
+    "$user"/saved|"$user"/saved/*) ;;
+    *) return 1 ;;
+  esac
+  after="${path#"$user"/saved}"
+  after="${after#/}"
+  while [[ "$after" == */ ]]; do
+    after="${after%/}"
+  done
+  printf '%s\t%s\n' "$user" "$after"
+}
+
+instagram_tail_kind() {
+  local tail="$1" rest
+  case "$tail" in
+    ''|all-posts) printf 'feed\n' ;;
+    collections) printf 'collections\n' ;;
+    */*)
+      rest="${tail#*/}"
+      if [[ "$rest" == */* || -z "${tail%%/*}" || -z "$rest" ]]; then
+        printf 'other\n'
+      else
+        printf 'collection\n'
+      fi
+      ;;
+    *) printf 'other\n' ;;
+  esac
+}
+
+instagram_has_collection_query() {
+  local raw="$1" query part key val
+  case "$raw" in
+    *\?*) ;;
+    *) return 1 ;;
+  esac
+  query="${raw#*\?}"
+  query="${query%%#*}"
+  while [[ -n "$query" ]]; do
+    part="${query%%&*}"
+    if [[ "$query" == *'&'* ]]; then
+      query="${query#*&}"
+    else
+      query=""
+    fi
+    key="${part%%=*}"
+    val="${part#*=}"
+    if [[ "$key" == collection && "$part" == *=* && -n "$val" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Sets SAVED_URL and SAVED_HAS_LIST. A collection is a list; the whole saved feed is not.
+instagram_saved_resolve() {
+  local target="$1" collection="$2" parts user tail kind encoded other_user
+  SAVED_URL=""
+  SAVED_HAS_LIST=0
+  if [[ -z "$collection" ]]; then
+    if instagram_is_http "$target"; then
+      if parts=$(instagram_saved_tail "$target"); then
+        tail="${parts#*$'\t'}"
+        kind=$(instagram_tail_kind "$tail")
+        if [[ "$kind" == collection ]] || { [[ "$kind" != collections ]] && instagram_has_collection_query "$target"; }; then
+          SAVED_HAS_LIST=1
+        fi
+      fi
+      SAVED_URL="$target"
+      return 0
+    fi
+    if [[ ! "$target" =~ ^[A-Za-z0-9._]{1,30}$ ]]; then
+      echo "Not an Instagram username or a saved URL: $target" >&2
+      exit 2
+    fi
+    SAVED_URL="https://www.instagram.com/${target}/saved/"
+    return 0
+  fi
+  if instagram_is_http "$target"; then
+    if ! parts=$(instagram_saved_tail "$target"); then
+      echo "Not an Instagram username or a saved URL: $target" >&2
+      exit 2
+    fi
+    user="${parts%%$'\t'*}"
+    tail="${parts#*$'\t'}"
+    kind=$(instagram_tail_kind "$tail")
+    if [[ "$kind" == collection ]]; then
+      echo "That saved URL already names a collection. Drop the extra list, or pass the username and one collection." >&2
+      exit 2
+    fi
+  else
+    if [[ ! "$target" =~ ^[A-Za-z0-9._]{1,30}$ ]]; then
+      echo "Not an Instagram username or a saved URL: $target" >&2
+      exit 2
+    fi
+    user="$target"
+  fi
+  if instagram_is_http "$collection"; then
+    if ! parts=$(instagram_saved_tail "$collection"); then
+      echo "Not an Instagram collection URL: $collection" >&2
+      exit 2
+    fi
+    other_user="${parts%%$'\t'*}"
+    tail="${parts#*$'\t'}"
+    kind=$(instagram_tail_kind "$tail")
+    if [[ "$kind" != collection ]]; then
+      echo "Not an Instagram collection URL: $collection" >&2
+      exit 2
+    fi
+    if [[ "$(printf '%s' "$other_user" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$user" | tr '[:upper:]' '[:lower:]')" ]]; then
+      echo "That collection URL is for @${other_user}, not @${user}." >&2
+      exit 2
+    fi
+    SAVED_URL="$collection"
+    SAVED_HAS_LIST=1
+    return 0
+  fi
+  case "$collection" in
+    *$'\n'*|*$'\r'*|*'\\'*|*'`'*)
+      echo "Not an Instagram collection name: $collection" >&2
+      exit 2
+      ;;
+  esac
+  if [[ -z "${collection//[[:space:]]/}" ]]; then
+    echo "Not an Instagram collection name: $collection" >&2
+    exit 2
+  fi
+  encoded=$(instagram_encode_segment "$collection")
+  if [[ -z "$encoded" ]]; then
+    echo "Not an Instagram collection name: $collection" >&2
+    exit 2
+  fi
+  SAVED_URL="https://www.instagram.com/${user}/saved/?collection=${encoded}"
+  SAVED_HAS_LIST=1
+}
+
+cmd_doctor() {
+  local status=0
+  echo "Image: $IMAGE"
+  echo "Downloads: $DOWNLOADS"
+  echo "Whisper cache: $WHISPER_CACHE"
+  echo "Cookies: $COOKIES"
+  echo "Include: $INCLUDE"
+  check_cookies || status=$?
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    warn_shared_path "$DOWNLOADS" "downloads"
+    if [[ -f "$COOKIES" ]]; then
+      warn_shared_path "$COOKIES" "cookies"
+    fi
+  fi
+  if [[ "$DRY_RUN" == 1 ]]; then
+    echo "dry-run: skipping the container checks"
+    return "$status"
+  fi
+  need_podman || status=$?
+  if ! podman image exists "$IMAGE" >/dev/null 2>&1; then
+    echo "Image $IMAGE is not built yet. Run: make build" >&2
+    return 2
+  fi
+  mkdir -p "$DOWNLOADS"
+  MOUNT_COOKIES=0
+  # --list-extractors runs before yt-dlp loads plugins, so it cannot see
+  # instagram:saved. Constructing YoutubeDL is the same path a download uses.
+  run_podman --entrypoint python "$IMAGE" -c 'import subprocess, sys
+from yt_dlp import YoutubeDL
+subprocess.check_call(["yt-dlp", "--version"])
+subprocess.check_call(["deno", "--version"])
+subprocess.check_call(["ffprobe", "-version"], stdout=subprocess.DEVNULL)
+try:
+    import faster_whisper
+except ImportError:
+    sys.exit("faster-whisper is missing from the image. Run: make build")
+with YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
+    names = {ie.IE_NAME for ie in ydl._ies.values()}
+missing = [name for name in ("instagram:saved", "instagram:account") if name not in names]
+if missing:
+    sys.exit("plugin was not loaded from /etc/yt-dlp/plugins: " + ", ".join(missing))
+print("instagram:saved")
+print("instagram:account")
+print("faster-whisper")' \
+    || status=$?
+  return "$status"
+}
+
+cmd_download() {
+  if [[ $# -eq 0 ]]; then
+    echo "Usage: ./reelbox download [yt-dlp options] URL" >&2
+    echo "Any yt-dlp URL: YouTube and other sites, by URL." >&2
+    echo "Instagram account posts use ./reelbox instagram-account USERNAME." >&2
+    echo "YouTube Watch Later is ./reelbox youtube-saved. A channel is ./reelbox youtube-account CHANNEL." >&2
+    exit 2
+  fi
+  mkdir -p "$DOWNLOADS"
+  MOUNT_COOKIES=0
+  local cmd
+  cmd=()
+  if [[ -f "$COOKIES" ]]; then
+    # A YouTube-only jar is the login youtube-saved and youtube-account use.
+    # Anything else, including an Instagram jar, keeps the Instagram check.
+    if cookies_look_like_youtube; then
+      check_youtube_cookies || return $?
+    else
+      check_cookies || return $?
+    fi
+    MOUNT_COOKIES=1
+    cmd=(--cookies /cookies/cookies.txt)
+  fi
+  if instagram_download_archive "$@"; then
+    cmd+=(--download-archive /downloads/instagram/.archive.txt)
+  fi
+  if [[ ${#cmd[@]} -gt 0 ]]; then
+    run_yt "${cmd[@]}" "$@"
+  else
+    run_yt "$@"
+  fi
+}
+
+# 0 when this download is an Instagram URL and the caller did not already
+# name an archive. The shared Instagram archive then skips that id.
+instagram_download_archive() {
+  local arg lower seen_archive=0
+  for arg in "$@"; do
+    case "$arg" in
+      --download-archive|--download-archive=*) seen_archive=1 ;;
+    esac
+  done
+  if [[ "$seen_archive" -eq 1 ]]; then
+    return 1
+  fi
+  for arg in "$@"; do
+    lower=$(printf '%s' "$arg" | tr '[:upper:]' '[:lower:]')
+    case "$lower" in
+      http://instagram.com/*|https://instagram.com/*|http://www.instagram.com/*|https://www.instagram.com/*|http://m.instagram.com/*|https://m.instagram.com/*)
+        return 0
+        ;;
+    esac
+  done
+  return 1
+}
+
+cmd_saved() {
+  require_include
+  local target="" collection=""
+  if [[ $# -gt 0 && "$1" != -* ]]; then
+    target="$1"
+    shift
+  fi
+  if [[ $# -gt 0 && "$1" != -* ]]; then
+    collection="$1"
+    shift
+  fi
+  if [[ $# -gt 0 && "$1" != -* ]]; then
+    echo "Usage: ./reelbox instagram-saved USERNAME_OR_SAVED_URL [collection] [yt-dlp options]" >&2
+    echo "Instagram saved [collection]: one collection name or URL, then yt-dlp options." >&2
+    exit 2
+  fi
+  target="${target:-${INSTAGRAM_USERNAME:-}}"
+  if [[ -z "$target" ]]; then
+    echo "Usage: ./reelbox instagram-saved USERNAME_OR_SAVED_URL [collection] [yt-dlp options]" >&2
+    echo "Instagram saved [collection]: your saved videos and photos." >&2
+    echo "With no collection, this is the whole saved feed." >&2
+    echo "Or set INSTAGRAM_USERNAME in the environment or .env." >&2
+    exit 2
+  fi
+  local url status=0
+  instagram_saved_resolve "$target" "$collection"
+  url="$SAVED_URL"
+  mkdir -p "$DOWNLOADS"
+  check_cookies || return $?
+  MOUNT_COOKIES=1
+  local cmd
+  cmd=(--cookies /cookies/cookies.txt)
+  cmd+=(--extractor-args "instagramsaved:include=${INCLUDE}")
+  cmd+=(--download-archive /downloads/instagram/.archive.txt)
+  cmd+=(--ignore-errors)
+  cmd+=(--sleep-requests 2)
+  if [[ "$SAVED_HAS_LIST" == 1 ]]; then
+    # <you>/Posts by <username>/<collection>/saved videos (or saved images).
+    cmd+=(-o "/downloads/instagram/%(playlist_id)s/Posts by %(channel|unknown)s/%(list_name)s/%(playlist_title)s/%(uploader|unknown)s - %(id)s.%(ext)s")
+  else
+    # <you>/Posts by <username>/saved videos (or saved images). channel is the username.
+    cmd+=(-o "/downloads/instagram/%(playlist_id)s/Posts by %(channel|unknown)s/%(playlist_title,saved)s/%(uploader|unknown)s - %(id)s.%(ext)s")
+  fi
+  if [[ "$INCLUDE" != "all" ]]; then
+    cmd+=(--merge-output-format mp4 --embed-metadata)
+  fi
+  if [[ $# -gt 0 ]]; then
+    cmd+=("$@")
+  fi
+  cmd+=("$url")
+  run_yt "${cmd[@]}" || status=$?
+  return "$status"
+}
+
+account_url() {
+  local name="$1" tab="$2"
+  if [[ ! "$name" =~ ^[A-Za-z0-9._]{1,30}$ || "$name" =~ ^\.+$ ]]; then
+    echo "Not an Instagram username: $name" >&2
+    exit 2
+  fi
+  case "$name" in
+    p|tv|reel|reels|stories|explore|accounts|direct)
+      echo "Not an Instagram username: $name" >&2
+      exit 2
+      ;;
+  esac
+  case "$tab" in
+    posts|reels) ;;
+    *)
+      echo "Not an Instagram account tab: $tab" >&2
+      exit 2
+      ;;
+  esac
+  printf 'https://www.instagram.com/%s/%s/\n' "$name" "$tab"
+}
+
+cmd_account() {
+  require_include
+  local name=""
+  if [[ $# -gt 0 && "$1" != -* ]]; then
+    name="$1"
+    shift
+  fi
+  if [[ -z "$name" ]]; then
+    echo "Usage: ./reelbox instagram-account USERNAME [yt-dlp options]" >&2
+    echo "Instagram account posts for that username. One account, no list. Instagram only." >&2
+    echo "A YouTube channel is ./reelbox youtube-account CHANNEL." >&2
+    exit 2
+  fi
+  local tab="posts"
+  if [[ "$INCLUDE" == "reels" ]]; then
+    tab="reels"
+  fi
+  local url status=0
+  url=$(account_url "$name" "$tab")
+  mkdir -p "$DOWNLOADS"
+  check_cookies || return $?
+  MOUNT_COOKIES=1
+  local cmd
+  cmd=(--cookies /cookies/cookies.txt)
+  cmd+=(--extractor-args "instagramaccount:include=${INCLUDE}")
+  cmd+=(--download-archive /downloads/instagram/.archive.txt)
+  cmd+=(--ignore-errors)
+  cmd+=(--sleep-requests 2)
+  # playlist_title is "videos" or "images". The default is videos.
+  cmd+=(-o "/downloads/instagram/%(playlist_id)s/%(playlist_title|videos)s/%(uploader|unknown)s - %(id)s.%(ext)s")
+  if [[ "$INCLUDE" != "all" ]]; then
+    cmd+=(--match-filter 'ext ~= (?i)^(mp4|m4v|mov|mkv|webm|avi|mpeg|mpg)$')
+    cmd+=(--merge-output-format mp4 --embed-metadata)
+  fi
+  if [[ $# -gt 0 ]]; then
+    cmd+=("$@")
+  fi
+  cmd+=("$url")
+  run_yt "${cmd[@]}" || status=$?
+  return "$status"
+}
+
+cmd_collections() {
+  local target=""
+  if [[ $# -gt 0 && "$1" != -* ]]; then
+    target="$1"
+    shift
+  fi
+  target="${target:-${INSTAGRAM_USERNAME:-}}"
+  if [[ -z "$target" ]]; then
+    echo "Usage: ./reelbox instagram-collections USERNAME" >&2
+    echo "Instagram saved collections: list each name and URL." >&2
+    exit 2
+  fi
+  if [[ ! "$target" =~ ^[A-Za-z0-9._]{1,30}$ ]]; then
+    echo "Not an Instagram username: $target" >&2
+    exit 2
+  fi
+  check_cookies || return $?
+  mkdir -p "$DOWNLOADS"
+  MOUNT_COOKIES=1
+  run_yt --cookies /cookies/cookies.txt --flat-playlist --print '%(title)s | %(id)s | %(url)s' \
+    "https://www.instagram.com/${target}/saved/collections/"
+}
+
+cmd_run() {
+  mkdir -p "$DOWNLOADS"
+  MOUNT_COOKIES=0
+  if [[ -f "$COOKIES" ]]; then
+    if cookies_look_like_youtube; then
+      check_youtube_cookies || return $?
+    else
+      check_cookies || return $?
+    fi
+    MOUNT_COOKIES=1
+  fi
+  if [[ $# -eq 0 ]]; then
+    echo "Any yt-dlp URL: yt-dlp with no extra flags." >&2
+    echo "YouTube and other sites pass a URL. Instagram account posts use ./reelbox instagram-account." >&2
+    echo "YouTube Watch Later is ./reelbox youtube-saved. A channel is ./reelbox youtube-account CHANNEL." >&2
+    run_yt --help
+    return
+  fi
+  run_yt "$@"
+}
+
+transcribe_usage() {
+  cat <<EOF
+Usage: ./reelbox transcribe [--model NAME] [--language CODE] [--force] [--no-download] [PATH...]
+
+Local files: write a speech transcript next to each downloaded video. PATH is
+a file or folder under $DOWNLOADS. With no PATH, every video and audio file
+there is transcribed. Photos are skipped. This does not call YouTube or Instagram.
+
+The transcript is the media file with a .txt extension, in the same folder.
+A .vtt file with timings is written too. An existing .txt is left in place
+unless --force is set. --force lists each file, then loads the model,
+so a re-run is visible while the weights download.
+
+--model selects the Whisper checkpoint. The default is medium, the
+multilingual model, so one download covers English and German. Language is
+detected from the audio. WHISPER_MODEL sets the same default. If medium
+does not fit in the Podman machine, a smaller checkpoint is used so the
+run is not killed before it can write transcripts.
+
+This command does not read cookies and does not contact Instagram. Weights are
+read from $WHISPER_CACHE. That is the Hugging Face hub cache on this machine
+unless WHISPER_CACHE is set: ~/.cache/huggingface/hub, or
+\$XDG_CACHE_HOME/huggingface/hub when XDG_CACHE_HOME is set, or \$HF_HOME/hub
+when HF_HOME is set. A leading ~ in WHISPER_CACHE is your home directory.
+A model already in that cache is reused and is not downloaded again.
+CPU only. No API key.
+EOF
+}
+
+# Collapse . and .. without requiring the path to exist.
+normalize_path() {
+  local path="$1"
+  if [[ "$path" != /* ]]; then
+    path="$PWD/$path"
+  fi
+  local out="" part rest
+  rest="${path#/}"
+  while [[ -n "$rest" ]]; do
+    part="${rest%%/*}"
+    if [[ "$rest" == */* ]]; then
+      rest="${rest#*/}"
+    else
+      rest=""
+    fi
+    case "$part" in
+      ''|.) ;;
+      ..) out="${out%/*}" ;;
+      *) out="$out/$part" ;;
+    esac
+  done
+  if [[ -z "$out" ]]; then
+    out="/"
+  fi
+  printf '%s\n' "$out"
+}
+
+# Resolve symlinks that exist. A missing leaf keeps the resolved parent,
+# so /tmp (a symlink to /private/tmp on macOS) still matches.
+physical_path() {
+  local path="$1" depth="${2:-0}" dir base target
+  if [[ "$depth" -gt 32 ]]; then
+    normalize_path "$path"
+    return
+  fi
+  path=$(normalize_path "$path")
+  if [[ "$path" == / ]]; then
+    printf '/\n'
+    return
+  fi
+  dir=$(dirname -- "$path")
+  base=$(basename -- "$path")
+  if [[ "$dir" != "/" ]]; then
+    dir=$(physical_path "$dir" "$depth")
+  fi
+  path=$(normalize_path "$dir/$base")
+  if [[ -L "$path" ]]; then
+    target=$(readlink "$path")
+    case "$target" in
+      /*) path="$target" ;;
+      *) path="$dir/$target" ;;
+    esac
+    physical_path "$path" $((depth + 1))
+    return
+  fi
+  printf '%s\n' "$path"
+}
+
+# Map a host path under DOWNLOADS to the container path /downloads/...
+container_media_path() {
+  local input="$1"
+  local downloads norm rel
+  if [[ -z "$input" ]]; then
+    echo "transcribe needs a file or folder under downloads." >&2
+    return 2
+  fi
+  downloads=$(physical_path "$DOWNLOADS")
+  case "$input" in
+    /downloads|/downloads/*)
+      norm=$(normalize_path "$input")
+      case "$norm" in
+        /downloads|/downloads/*)
+          printf '%s\n' "$norm"
+          return 0
+          ;;
+      esac
+      echo "transcribe only reads files inside the downloads directory (got $(shorten_download_line "$input"))." >&2
+      return 2
+      ;;
+  esac
+  if [[ "$input" != /* ]]; then
+    norm=$(physical_path "$PWD/$input")
+    case "$norm" in
+      "$downloads"|"$downloads"/*)
+        rel="${norm#"$downloads"}"
+        printf '/downloads%s\n' "$rel"
+        return 0
+        ;;
+    esac
+    norm=$(physical_path "$downloads/$input")
+  else
+    norm=$(physical_path "$input")
+  fi
+  case "$norm" in
+    "$downloads"|"$downloads"/*)
+      rel="${norm#"$downloads"}"
+      printf '/downloads%s\n' "$rel"
+      return 0
+      ;;
+  esac
+  echo "transcribe only reads files inside the downloads directory (got $(shorten_download_line "$input"))." >&2
+  return 2
+}
+
+cmd_transcribe() {
+  local -a pass
+  pass=()
+  local taking_paths=0 arg key val mapped allow_download=1 replacing=0
+  local model="$WHISPER_MODEL"
+  while [[ $# -gt 0 ]]; do
+    arg="$1"
+    shift
+    if [[ "$taking_paths" == 1 ]]; then
+      if ! mapped=$(container_media_path "$arg"); then
+        exit 2
+      fi
+      pass+=("$mapped")
+      continue
+    fi
+    case "$arg" in
+      -h|--help)
+        transcribe_usage
+        return 0
+        ;;
+      --force)
+        replacing=1
+        pass+=("$arg")
+        ;;
+      --no-download)
+        allow_download=0
+        pass+=("$arg")
+        ;;
+      --model|--language)
+        if [[ $# -eq 0 || "$1" == -* ]]; then
+          echo "Missing value for $arg" >&2
+          exit 2
+        fi
+        if [[ "$arg" == --model ]]; then
+          model="$1"
+        fi
+        pass+=("$arg" "$1")
+        shift
+        ;;
+      --model=*|--language=*)
+        key="${arg%%=*}"
+        val="${arg#*=}"
+        if [[ -z "$val" ]]; then
+          echo "Missing value for $key" >&2
+          exit 2
+        fi
+        if [[ "$key" == --model ]]; then
+          model="$val"
+        fi
+        pass+=("$key" "$val")
+        ;;
+      --)
+        taking_paths=1
+        ;;
+      -*)
+        echo "Unknown transcribe option: $arg" >&2
+        transcribe_usage >&2
+        exit 2
+        ;;
+      *)
+        if ! mapped=$(container_media_path "$arg"); then
+          exit 2
+        fi
+        pass+=("$mapped")
+        ;;
+    esac
+  done
+  # Local files only. Do not mount the cookie jar and do not call Instagram.
+  MOUNT_COOKIES=0
+  EXTRA_ENV_ARGS=(
+    -e "REELBOX_WHISPER_MODEL=$WHISPER_MODEL"
+    -e "REELBOX_WHISPER_MODEL_DIR=$WHISPER_MOUNT"
+    -e "REELBOX_WHISPER_ALLOW_DOWNLOAD=$allow_download"
+    -e HF_HUB_DISABLE_TELEMETRY=1
+    -e HF_HOME=/var/cache/huggingface
+    -e "HF_HUB_CACHE=$WHISPER_MOUNT"
+    -e "HUGGINGFACE_HUB_CACHE=$WHISPER_MOUNT"
+    -e "REELBOX_WHISPER_CACHE_DISPLAY=$WHISPER_CACHE"
+    -e "REELBOX_DOWNLOADS_DISPLAY=$DOWNLOADS"
+  )
+  set_bind "$WHISPER_CACHE" "$WHISPER_MOUNT"
+  EXTRA_VOLUME_ARGS=("$BIND_FLAG" "$BIND_SPEC")
+  if [[ "$replacing" == 1 ]]; then
+    echo "re-transcribing with Whisper ${model}" >&2
+  else
+    echo "transcribing with Whisper ${model}" >&2
+  fi
+  if [[ ${#pass[@]} -gt 0 ]]; then
+    run_podman --entrypoint /usr/local/bin/reelbox-transcribe "$IMAGE" "${pass[@]}"
+  else
+    run_podman --entrypoint /usr/local/bin/reelbox-transcribe "$IMAGE"
+  fi
+}
+
+# Prints nothing. Sets YOUTUBE_ACCOUNT and YOUTUBE_URL, or exits 2.
+youtube_channel_target() {
+  local raw="$1"
+  YOUTUBE_ACCOUNT=
+  YOUTUBE_URL=
+  if [[ -z "$raw" ]]; then
+    echo "Usage: ./reelbox youtube-account CHANNEL [yt-dlp options]" >&2
+    echo "YouTube account: one channel, no list. A name, @handle, or channel URL." >&2
+    exit 2
+  fi
+  case "$raw" in
+    *$'\n'*|*$'\r'*|*'\\'*|*'`'*|*' '*|*$'\t'*|*\'*|*\"*|*'<'*|*'>'*|*'|'*)
+      echo "Not a YouTube channel: $raw" >&2
+      exit 2
+      ;;
+  esac
+  raw="${raw%%#*}"
+  raw="${raw%%\?*}"
+  while [[ "$raw" == */ ]]; do
+    raw="${raw%/}"
+  done
+  case "$raw" in
+    *'$'*|*';'*|*'&'*|*'('*|*')'*|*'{'*|*'['*|*'!'*|*'#'*|*'\\'*|*'`'*)
+      echo "Not a YouTube channel: $raw" >&2
+      exit 2
+      ;;
+  esac
+  case "$raw" in
+    https://*|http://*)
+      youtube_channel_from_url "$raw"
+      ;;
+    *)
+      youtube_channel_from_name "$raw"
+      ;;
+  esac
+}
+
+youtube_decode_segment() {
+  local s="$1" out="" hex byte
+  if [[ -z "$s" ]]; then
+    return 1
+  fi
+  while [[ "$s" == *%* ]]; do
+    out+="${s%%\%*}"
+    s="${s#*%}"
+    if [[ ${#s} -lt 2 ]]; then
+      return 1
+    fi
+    hex="${s:0:2}"
+    if [[ ! "$hex" =~ ^[0-9A-Fa-f]{2}$ ]]; then
+      return 1
+    fi
+    if [[ "$((16#$hex))" -eq 0 ]]; then
+      return 1
+    fi
+    printf -v byte '%b' "\\$(printf '%03o' "$((16#$hex))")"
+    case "$byte" in
+      ''|$'/'|$'\\'|*[$'\n\r']*)
+        return 1
+        ;;
+    esac
+    out+="$byte"
+    s="${s:2}"
+  done
+  out+="$s"
+  if [[ -z "$out" || "$out" == *%* || "$out" == *'/'* ]]; then
+    return 1
+  fi
+  printf '%s' "$out"
+}
+
+youtube_reserved_name() {
+  case "$1" in
+    channel|c|user|playlist|watch|w|v|embed|e|live|watch_popup|clip|shorts|movies|results|search|shared|hashtag|trending|explore|feed|feeds|browse|oembed|storefront|oops|index|account|about|upload|signin|logout)
+      return 0
+      ;;
+  esac
+  return 1
+}
+
+youtube_slug() {
+  local name="$1"
+  [[ "$name" =~ ^[A-Za-z0-9._-]{1,80}$ ]] || return 1
+  [[ "$name" =~ [A-Za-z0-9] ]] || return 1
+  [[ "$name" == .* || "$name" == *. || "$name" == *..* || "$name" == -* ]] && return 1
+  return 0
+}
+
+youtube_handle_body() {
+  local name="$1"
+  youtube_slug "$name" || return 1
+  [[ ${#name} -ge 3 && ${#name} -le 30 ]] || return 1
+  youtube_reserved_name "$name" && return 1
+  return 0
+}
+
+youtube_channel_id() {
+  [[ "$1" =~ ^UC[A-Za-z0-9_-]{22}$ ]]
+}
+
+youtube_video_tab() {
+  case "$1" in
+    videos|shorts|streams|live) return 0 ;;
+  esac
+  return 1
+}
+
+youtube_reject_channel() {
+  echo "Not a YouTube channel: $1" >&2
+  exit 2
+}
+
+youtube_set_target() {
+  local kind="$1" body="$2" tab="$3"
+  case "$tab" in
+    '') tab=videos ;;
+  esac
+  if ! youtube_video_tab "$tab"; then
+    echo "Not a YouTube channel video tab: $tab" >&2
+    echo "Use the channel, or a videos, shorts, streams, or live URL." >&2
+    exit 2
+  fi
+  YOUTUBE_ACCOUNT="$body"
+  case "$kind" in
+    handle) YOUTUBE_URL="https://www.youtube.com/@${body}/${tab}" ;;
+    channel) YOUTUBE_URL="https://www.youtube.com/channel/${body}/${tab}" ;;
+    c) YOUTUBE_URL="https://www.youtube.com/c/${body}/${tab}" ;;
+    user) YOUTUBE_URL="https://www.youtube.com/user/${body}/${tab}" ;;
+    direct) YOUTUBE_URL="https://www.youtube.com/${body}/${tab}" ;;
+    *) youtube_reject_channel "$body" ;;
+  esac
+}
+
+youtube_channel_from_name() {
+  local raw="$1" body
+  case "$raw" in
+    */*)
+      youtube_reject_channel "$raw"
+      ;;
+  esac
+  if youtube_channel_id "$raw"; then
+    youtube_set_target channel "$raw" videos
+    return 0
+  fi
+  if [[ "$raw" == @* ]]; then
+    body="${raw#@}"
+  else
+    body="$raw"
+  fi
+  if ! youtube_handle_body "$body"; then
+    youtube_reject_channel "$raw"
+  fi
+  youtube_set_target handle "$body" videos
+}
+
+youtube_channel_from_url() {
+  local raw="$1" rest authority host path
+  rest="${raw#*://}"
+  authority="${rest%%/*}"
+  case "$authority" in
+    *@*)
+      youtube_reject_channel "$raw"
+      ;;
+  esac
+  host="${authority%%:*}"
+  host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+  case "$host" in
+    youtube.com|www.youtube.com|m.youtube.com) ;;
+    *)
+      youtube_reject_channel "$raw"
+      ;;
+  esac
+  if [[ "$rest" != */* ]]; then
+    youtube_reject_channel "$raw"
+  fi
+  path="${rest#*/}"
+  local seg1="" seg2="" seg3="" extra="" kind body tab=""
+  IFS=/ read -r seg1 seg2 seg3 extra <<EOF
+$path
+EOF
+  if [[ -n "$extra" || -z "$seg1" ]]; then
+    youtube_reject_channel "$raw"
+  fi
+  if ! seg1=$(youtube_decode_segment "$seg1"); then
+    youtube_reject_channel "$raw"
+  fi
+  if [[ -n "$seg2" ]]; then
+    if ! seg2=$(youtube_decode_segment "$seg2"); then
+      youtube_reject_channel "$raw"
+    fi
+  fi
+  if [[ -n "$seg3" ]]; then
+    if ! seg3=$(youtube_decode_segment "$seg3"); then
+      youtube_reject_channel "$raw"
+    fi
+  fi
+  case "$seg1" in
+    channel|c|user)
+      kind="$seg1"
+      body="$seg2"
+      tab="$seg3"
+      if [[ -z "$body" ]]; then
+        youtube_reject_channel "$raw"
+      fi
+      if [[ "$kind" == channel ]]; then
+        if ! youtube_channel_id "$body"; then
+          youtube_reject_channel "$raw"
+        fi
+      elif ! youtube_slug "$body"; then
+        youtube_reject_channel "$raw"
+      fi
+      ;;
+    @*)
+      if [[ -n "$seg3" ]]; then
+        youtube_reject_channel "$raw"
+      fi
+      kind=handle
+      body="${seg1#@}"
+      tab="$seg2"
+      if ! youtube_handle_body "$body"; then
+        youtube_reject_channel "$raw"
+      fi
+      ;;
+    *)
+      if [[ -n "$seg3" ]]; then
+        youtube_reject_channel "$raw"
+      fi
+      kind=direct
+      body="$seg1"
+      tab="$seg2"
+      if ! youtube_slug "$body" || [[ ${#body} -lt 3 ]] || youtube_reserved_name "$body"; then
+        youtube_reject_channel "$raw"
+      fi
+      ;;
+  esac
+  youtube_set_target "$kind" "$body" "$tab"
+}
+
+# 0 when this jar is a YouTube login and not an Instagram session.
+# Prints nothing. Does not print cookie values.
+cookies_look_like_youtube() {
+  [[ -r "$COOKIES" ]] || return 1
+  local flag
+  flag=$(awk -F '\t' '
+    BEGIN { login = 0; session = 0 }
+    /^#HttpOnly_/ { sub(/^#HttpOnly_/, "", $1) }
+    /^#/ || NF < 7 { next }
+    {
+      name = $6
+      sub(/\r$/, "", name)
+      host = $1
+      sub(/^\./, "", host)
+      if ((host == "youtube.com" || host ~ /\.youtube\.com$/) && name == "LOGIN_INFO") login = 1
+      if ((host == "instagram.com" || host ~ /\.instagram\.com$/) && name == "sessionid") session = 1
+    }
+    END { print (login && !session) ? 1 : 0 }
+  ' "$COOKIES") || return 1
+  [[ "$flag" == 1 ]]
+}
+
+# Same file checks as the Instagram jar: mode 600, no values printed.
+# YouTube login is LOGIN_INFO plus SAPISID or a __Secure-*PAPISID cookie
+# on youtube.com, which is what yt-dlp treats as an authenticated session.
+# google.com may sit in the same export. Any other site is refused.
+check_youtube_cookies() {
+  if [[ ! -f "$COOKIES" ]]; then
+    echo "Missing $COOKIES" >&2
+    echo "Export a Netscape cookies.txt from a browser tab open on https://www.youtube.com." >&2
+    echo "See the yt-dlp wiki on exporting YouTube cookies. Do not use the old \"Get cookies.txt\" extension; yt-dlp's FAQ flags it as malware." >&2
+    return 2
+  fi
+  if [[ ! -r "$COOKIES" ]]; then
+    echo "Cannot read $COOKIES" >&2
+    return 2
+  fi
+  local mode bits other group status=0
+  mode=$(cookie_mode)
+  mode=${mode//[^0-7]/}
+  bits=$((8#$mode))
+  other=$((bits & 7))
+  group=$(((bits >> 3) & 7))
+  if [[ "$group" -ne 0 || "$other" -ne 0 ]]; then
+    echo "cookies.txt is readable by someone other than you (mode $mode)." >&2
+    echo "Run: chmod 600 \"$COOKIES\"" >&2
+    status=1
+  fi
+  if grep -q $'\r' "$COOKIES"; then
+    echo "warning: cookies.txt has Windows CRLF line endings. yt-dlp then often fails with HTTP 400." >&2
+    echo "         Convert it with: tr -d '\\r' < \"$COOKIES\" > \"$COOKIES.lf\" && mv \"$COOKIES.lf\" \"$COOKIES\"" >&2
+    status=1
+  fi
+  local parsed login sapisid domains other_domains
+  # $7 is the cookie value. The awk script never prints it.
+  parsed=$(awk -F '\t' '
+    BEGIN { login = 0; sapisid = 0; domains = 0; other = 0 }
+    /^#HttpOnly_/ { sub(/^#HttpOnly_/, "", $1) }
+    /^#/ || NF < 7 { next }
+    {
+      domain = $1
+      name = $6
+      sub(/\r$/, "", name)
+      host = domain
+      sub(/^\./, "", host)
+      if (host == "youtube.com" || host ~ /\.youtube\.com$/) {
+        if (name == "LOGIN_INFO") login = 1
+        if (name == "SAPISID" || name == "__Secure-1PAPISID" || name == "__Secure-3PAPISID") sapisid = 1
+      } else if (!(host == "google.com" || host ~ /\.google\.com$/)) {
+        if (!(domain in other_seen)) {
+          other_seen[domain] = 1
+          other++
+        }
+      }
+      if (!(domain in seen)) {
+        seen[domain] = 1
+        domains++
+      }
+    }
+    END { printf "%d %d %d %d\n", login, sapisid, domains, other }
+  ' "$COOKIES")
+  read -r login sapisid domains other_domains <<EOF
+$parsed
+EOF
+  login="${login:-0}"
+  sapisid="${sapisid:-0}"
+  domains="${domains:-0}"
+  other_domains="${other_domains:-0}"
+  if [[ "$login" != 1 ]]; then
+    echo "cookies.txt LOGIN_INFO:MISSING" >&2
+    status=1
+  fi
+  if [[ "$sapisid" != 1 ]]; then
+    echo "cookies.txt SAPISID:MISSING" >&2
+    status=1
+  fi
+  if [[ "$login" != 1 || "$sapisid" != 1 ]]; then
+    echo "Export cookies again from https://www.youtube.com while you are logged in." >&2
+  fi
+  if [[ "$other_domains" -gt 0 ]]; then
+    echo "warning: cookies.txt has $other_domains domain(s) besides youtube.com and google.com. Export only youtube.com. A full browser jar is a password-equivalent for every site in it." >&2
+    status=1
+  fi
+  if [[ "$status" -eq 0 ]]; then
+    echo "cookies.txt looks like a YouTube session ($domains domain(s); LOGIN_INFO and a SAPISID cookie present)."
+  fi
+  return "$status"
+}
+
+cmd_youtube_fetch() {
+  local account="$1"
+  local url="$2"
+  shift 2
+  local status=0
+  mkdir -p "$DOWNLOADS/youtube"
+  if [[ "${YOUTUBE_COOKIES_CHECKED:-0}" != 1 ]]; then
+    check_youtube_cookies || return $?
+  fi
+  MOUNT_COOKIES=1
+  local cmd
+  cmd=(--cookies /cookies/cookies.txt)
+  cmd+=(--download-archive /downloads/youtube/.archive.txt)
+  cmd+=(--ignore-errors)
+  cmd+=(--sleep-requests 2)
+  # videos/ is where yt-dlp writes the list. An image file is moved to
+  # images/ afterwards, and only when YouTube returned one.
+  cmd+=(-o "/downloads/youtube/${account}/videos/%(title).80B [%(id)s].%(ext)s")
+  cmd+=(--merge-output-format mp4 --embed-metadata)
+  if [[ $# -gt 0 ]]; then
+    cmd+=("$@")
+  fi
+  cmd+=("$url")
+  run_yt "${cmd[@]}" || status=$?
+  if [[ "$DRY_RUN" != 1 ]]; then
+    youtube_move_images "$account"
+  fi
+  return "$status"
+}
+
+# Watch Later and a channel video tab are videos. If a saved file is an
+# image, move it (and a sidecar such as .info.json) to images/.
+youtube_move_images() {
+  local account="$1"
+  local src dest
+  src="$DOWNLOADS/youtube/${account}/videos"
+  dest="$DOWNLOADS/youtube/${account}/images"
+  [[ -d "$src" ]] || return 0
+  local restore_nullglob=0
+  if ! shopt -q nullglob; then
+    shopt -s nullglob
+    restore_nullglob=1
+  fi
+  local f base stem extra suffix
+  for f in "$src"/*.jpg "$src"/*.jpeg "$src"/*.png "$src"/*.webp "$src"/*.gif; do
+    [[ -f "$f" ]] || continue
+    mkdir -p "$dest"
+    base=$(basename "$f")
+    stem="${base%.*}"
+    mv "$f" "$dest/"
+    # yt-dlp replaces the extension: still.info.json, not still.jpg.info.json.
+    for suffix in .info.json .description .txt .vtt .srt; do
+      extra="$src/${stem}${suffix}"
+      if [[ -f "$extra" ]]; then
+        mv "$extra" "$dest/"
+      fi
+    done
+    for extra in "$src/$base".*; do
+      [[ -f "$extra" ]] || continue
+      mv "$extra" "$dest/"
+    done
+  done
+  if [[ "$restore_nullglob" == 1 ]]; then
+    shopt -u nullglob
+  fi
+}
+
+# --- youtube playlist match (tested) ---
+youtube_playlist_id() {
+  local id="$1"
+  case "$id" in
+    WL|LL|LM|RDMM) return 0 ;;
+  esac
+  [[ "$id" =~ ^(PL|LL|EC|UU|FL|RD|UL|TL|PU)[0-9A-Za-z_-]{10,}$ ]] && return 0
+  [[ "$id" =~ ^OLAK5uy_[0-9A-Za-z_-]{10,}$ ]] && return 0
+  return 1
+}
+
+# stdin: "title | id | url" lines from a flat playlist listing.
+# Prints the playlist id. 0 one match, 1 none, 2 several.
+youtube_match_playlist_catalog() {
+  local query="$1"
+  local line title id url rest norm_query norm_title
+  local chosen="" count=0
+  norm_query=$(printf '%s' "$query" | tr '[:upper:]' '[:lower:]' | tr -d ' -_')
+  [[ -n "$norm_query" ]] || return 2
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    case "$line" in
+      *' | '*' | '*) ;;
+      *) continue ;;
+    esac
+    url="${line##* | }"
+    rest="${line% | *}"
+    id="${rest##* | }"
+    title="${rest% | *}"
+    case "$url" in
+      *youtube.com*|*youtu.be*) ;;
+      *) continue ;;
+    esac
+    youtube_playlist_id "$id" || continue
+    norm_title=$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]' | tr -d ' -_')
+    [[ "$norm_title" == "$norm_query" ]] || continue
+    case " $chosen " in
+      *" $id "*) continue ;;
+    esac
+    chosen="${chosen} ${id}"
+    count=$((count + 1))
+  done
+  if [[ "$count" -eq 1 ]]; then
+    printf '%s' "${chosen# }"
+    return 0
+  fi
+  if [[ "$count" -eq 0 ]]; then
+    return 1
+  fi
+  return 2
+}
+# --- end youtube playlist match ---
+
+youtube_alias_key() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -d ' -_'
+}
+
+youtube_playlist_folder_for_id() {
+  case "$1" in
+    WL) printf '%s' watch-later ;;
+    LL) printf '%s' liked ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+youtube_list_folder() {
+  local LC_ALL=C
+  local s="$1" i=0 c cleaned=""
+  while [[ $i -lt ${#s} ]]; do
+    c=${s:$i:1}
+    case "$c" in
+      [[:cntrl:]]|'<'|'>'|':'|'"'|'/'|'\\'|'|'|'?'|'*'|'%'|'$'|'`') c='-' ;;
+    esac
+    cleaned="${cleaned}${c}"
+    i=$((i + 1))
+  done
+  while [[ "$cleaned" == [\ ._-]* ]]; do
+    cleaned="${cleaned:1}"
+  done
+  while [[ "$cleaned" == *[\ ._-] ]]; do
+    cleaned="${cleaned%?}"
+  done
+  if [[ ${#cleaned} -gt 80 ]]; then
+    cleaned="${cleaned:0:80}"
+    while [[ "$cleaned" == *[\ ._-] ]]; do
+      cleaned="${cleaned%?}"
+    done
+  fi
+  case "$cleaned" in
+    ''|.|..) return 1 ;;
+    */*) return 1 ;;
+  esac
+  printf '%s' "$cleaned"
+}
+
+youtube_query_list() {
+  local query="$1" part key val decoded
+  [[ -n "$query" ]] || return 1
+  while [[ -n "$query" ]]; do
+    part="${query%%&*}"
+    if [[ "$query" == *'&'* ]]; then
+      query="${query#*&}"
+    else
+      query=""
+    fi
+    key="${part%%=*}"
+    if [[ "$key" != list || "$part" != *=* ]]; then
+      continue
+    fi
+    val="${part#*=}"
+    case "$val" in
+      *+*) return 1 ;;
+    esac
+    if ! decoded=$(youtube_decode_segment "$val"); then
+      return 1
+    fi
+    printf '%s' "$decoded"
+    return 0
+  done
+  return 1
+}
+
+youtube_playlist_from_url() {
+  local raw="$1" rest authority host path query id
+  raw="${raw%%#*}"
+  case "$raw" in
+    *' '*|*$'\t'*)
+      echo "Not a YouTube playlist: $raw" >&2
+      exit 2
+      ;;
+  esac
+  rest="${raw#*://}"
+  authority="${rest%%/*}"
+  case "$authority" in
+    *@*)
+      echo "Not a YouTube playlist: $raw" >&2
+      exit 2
+      ;;
+  esac
+  case "$rest" in
+    */*) path="${rest#*/}" ;;
+    *) path="" ;;
+  esac
+  host="${authority%%:*}"
+  host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+  case "$host" in
+    youtube.com|www.youtube.com|m.youtube.com|music.youtube.com) ;;
+    *)
+      echo "Not a YouTube playlist: $raw" >&2
+      exit 2
+      ;;
+  esac
+  query=""
+  case "$path" in
+    *\?*)
+      query="${path#*\?}"
+      path="${path%%\?*}"
+      ;;
+  esac
+  while [[ "$path" == */ ]]; do
+    path="${path%/}"
+  done
+  case "$path" in
+    playlist|watch) ;;
+    *)
+      echo "Not a YouTube playlist: $raw" >&2
+      echo "One channel is ./reelbox youtube-account CHANNEL." >&2
+      exit 2
+      ;;
+  esac
+  if ! id=$(youtube_query_list "$query"); then
+    echo "Not a YouTube playlist: $raw" >&2
+    exit 2
+  fi
+  if ! youtube_playlist_id "$id"; then
+    echo "Not a YouTube playlist id: $id" >&2
+    exit 2
+  fi
+  YOUTUBE_LIST_URL="https://www.youtube.com/playlist?list=${id}"
+  YOUTUBE_LIST_FOLDER=$(youtube_playlist_folder_for_id "$id")
+  YOUTUBE_LIST_KIND=url
+}
+
+# Sets YOUTUBE_LIST_URL, YOUTUBE_LIST_FOLDER, and YOUTUBE_LIST_KIND.
+# kind is alias, id, url, or name. A name is resolved from the logged-in library.
+youtube_playlist_target() {
+  local raw="$1" key
+  YOUTUBE_LIST_URL=""
+  YOUTUBE_LIST_FOLDER=""
+  YOUTUBE_LIST_KIND=""
+  if [[ -z "$raw" ]]; then
+    YOUTUBE_LIST_URL='https://www.youtube.com/playlist?list=WL'
+    YOUTUBE_LIST_FOLDER='watch-later'
+    YOUTUBE_LIST_KIND=alias
+    return 0
+  fi
+  case "$raw" in
+    *$'\n'*|*$'\r'*|*'\\'*|*'`'*)
+      echo "Not a YouTube playlist: $raw" >&2
+      exit 2
+      ;;
+  esac
+  case "$raw" in
+    http://*|https://*)
+      youtube_playlist_from_url "$raw"
+      return 0
+      ;;
+  esac
+  key=$(youtube_alias_key "$raw")
+  case "$key" in
+    watchlater|wl|:ytwatchlater:|:ytwatchlater)
+      YOUTUBE_LIST_URL='https://www.youtube.com/playlist?list=WL'
+      YOUTUBE_LIST_FOLDER='watch-later'
+      YOUTUBE_LIST_KIND=alias
+      return 0
+      ;;
+    liked|likedvideos|ll|favorites|favourites|:ytfav:|:ytfav|:ytfavs:|:ytfavs|:ytfavorite:|:ytfavorite|:ytfavorites:|:ytfavorites|:ytfavourite:|:ytfavourite|:ytfavourites:|:ytfavourites)
+      YOUTUBE_LIST_URL='https://www.youtube.com/playlist?list=LL'
+      YOUTUBE_LIST_FOLDER='liked'
+      YOUTUBE_LIST_KIND=alias
+      return 0
+      ;;
+  esac
+  if youtube_playlist_id "$raw"; then
+    YOUTUBE_LIST_URL="https://www.youtube.com/playlist?list=${raw}"
+    YOUTUBE_LIST_FOLDER=$(youtube_playlist_folder_for_id "$raw")
+    YOUTUBE_LIST_KIND=id
+    return 0
+  fi
+  if ! YOUTUBE_LIST_FOLDER=$(youtube_list_folder "$raw"); then
+    echo "Not a YouTube playlist name: $raw" >&2
+    exit 2
+  fi
+  YOUTUBE_LIST_KIND=name
+  YOUTUBE_LIST_URL=""
+}
+
+youtube_resolve_named_playlist() {
+  local query="$1" listing id status=0
+  listing=$(run_yt --cookies /cookies/cookies.txt \
+    --flat-playlist --skip-download --no-write-info-json \
+    --ignore-errors \
+    --print '%(title)s | %(id)s | %(url)s' \
+    'https://www.youtube.com/feed/playlists') || status=$?
+  if [[ "$status" -ne 0 ]]; then
+    echo "Could not list YouTube playlists to match \"$query\"." >&2
+    echo "Pass the playlist id or URL instead." >&2
+    return "$status"
+  fi
+  status=0
+  id=$(printf '%s\n' "$listing" | youtube_match_playlist_catalog "$query") || status=$?
+  if [[ "$status" -eq 2 ]]; then
+    echo "More than one YouTube playlist matches \"$query\". Pass the playlist id or URL." >&2
+    return 2
+  fi
+  if [[ "$status" -ne 0 || -z "$id" ]] || ! youtube_playlist_id "$id"; then
+    echo "No YouTube playlist named \"$query\". Pass the playlist id or URL." >&2
+    return 2
+  fi
+  YOUTUBE_LIST_URL="https://www.youtube.com/playlist?list=${id}"
+}
+
+cmd_youtube_saved() {
+  local list=""
+  YOUTUBE_COOKIES_CHECKED=0
+  if [[ $# -gt 0 && "$1" != -* ]]; then
+    list="$1"
+    shift
+  fi
+  if [[ $# -gt 0 && "$1" != -* ]]; then
+    echo "Usage: ./reelbox youtube-saved [playlist] [yt-dlp options]" >&2
+    echo "YouTube saved [playlist]: one playlist name, id, or URL, then yt-dlp options." >&2
+    echo "One channel is ./reelbox youtube-account CHANNEL." >&2
+    exit 2
+  fi
+  youtube_playlist_target "$list"
+  if [[ "$YOUTUBE_LIST_KIND" == name ]]; then
+    check_youtube_cookies || return $?
+    YOUTUBE_COOKIES_CHECKED=1
+    MOUNT_COOKIES=1
+    mkdir -p "$DOWNLOADS"
+    if [[ "$DRY_RUN" == 1 ]]; then
+      run_yt --cookies /cookies/cookies.txt --flat-playlist --skip-download --no-write-info-json \
+        --ignore-errors --print '%(title)s | %(id)s | %(url)s' \
+        'https://www.youtube.com/feed/playlists'
+      printf '%s' "$(shorten_download_line "dry-run: playlist ${YOUTUBE_LIST_FOLDER} -> /downloads/youtube/${YOUTUBE_LIST_FOLDER}/videos/ --download-archive /downloads/youtube/.archive.txt")"
+      if [[ $# -gt 0 ]]; then
+        printf ' %q' "$@"
+      fi
+      printf '\n'
+      return 0
+    fi
+    youtube_resolve_named_playlist "$list" || return $?
+  fi
+  cmd_youtube_fetch "$YOUTUBE_LIST_FOLDER" "$YOUTUBE_LIST_URL" "$@"
+}
+
+cmd_youtube_account() {
+  local name=""
+  if [[ $# -gt 0 && "$1" != -* ]]; then
+    name="$1"
+    shift
+  fi
+  if [[ -z "$name" ]]; then
+    echo "Usage: ./reelbox youtube-account CHANNEL [yt-dlp options]" >&2
+    echo "YouTube account: one channel, no list. A name, @handle, or channel URL." >&2
+    exit 2
+  fi
+  youtube_channel_target "$name"
+  cmd_youtube_fetch "$YOUTUBE_ACCOUNT" "$YOUTUBE_URL" "$@"
+}
+
+main() {
+  strip_dry_run "$@"
+  if [[ ${#STRIPPED[@]} -eq 0 ]]; then
+    usage
+    exit 2
+  fi
+  set -- "${STRIPPED[@]}"
+  local command="$1"
+  shift
+  case "$command" in
+    -h|--help|help) usage ;;
+    build)
+      echo "Build the image with make, from this directory:" >&2
+      echo "  make build" >&2
+      echo "  make build CHANNEL=nightly" >&2
+      exit 2
+      ;;
+    doctor) cmd_doctor "$@" ;;
+    download) cmd_download "$@" ;;
+    instagram-saved) cmd_saved "$@" ;;
+    saved)
+      echo "./reelbox saved is now ./reelbox instagram-saved" >&2
+      cmd_saved "$@"
+      ;;
+    instagram-account) cmd_account "$@" ;;
+    account)
+      echo "./reelbox account is now ./reelbox instagram-account" >&2
+      cmd_account "$@"
+      ;;
+    instagram-collections) cmd_collections "$@" ;;
+    collections)
+      echo "./reelbox collections is now ./reelbox instagram-collections" >&2
+      cmd_collections "$@"
+      ;;
+    youtube-saved) cmd_youtube_saved "$@" ;;
+    youtube-account) cmd_youtube_account "$@" ;;
+    run) cmd_run "$@" ;;
+    transcribe) cmd_transcribe "$@" ;;
+    instagram-check-cookies) check_cookies ;;
+    check-cookies)
+      echo "./reelbox check-cookies is now ./reelbox instagram-check-cookies" >&2
+      check_cookies
+      ;;
+    *)
+      echo "Unknown command: $command" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+}
+
+main "$@"

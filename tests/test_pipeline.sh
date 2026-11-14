@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The pipeline is one workflow. sdlc.mk is the shared makefile, byte for byte.
+# The image pipeline is ci.yml. The client package has its own workflow.
+# sdlc.mk is the shared makefile, byte for byte.
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -11,14 +12,28 @@ fail() {
 }
 
 workflow=.github/workflows/ci.yml
+client_workflow=.github/workflows/publish-client.yml
 test -f "$workflow" || fail "missing $workflow"
+test -f "$client_workflow" || fail "missing the client publish workflow"
 test -f sdlc.mk || fail "missing sdlc.mk"
 test -f Makefile || fail "missing Makefile"
 
 count=$(find .github/workflows -type f \( -name '*.yml' -o -name '*.yaml' \) | wc -l)
 count=$(printf '%s' "$count" | tr -d '[:space:]')
-if [[ "$count" != 1 ]]; then
-  fail "expected one workflow file, found $count"
+if [[ "$count" != 2 ]]; then
+  fail "expected the image workflow and the client publish workflow, found $count"
+fi
+grep -q 'workflow_dispatch:' "$client_workflow" || fail "client publish has no workflow_dispatch"
+grep -q 'client-v\*' "$client_workflow" || fail "client publish does not run on client-v tags"
+grep -q 'npm publish' "$client_workflow" || fail "client publish does not publish the package"
+grep -q 'gh release create' "$client_workflow" || fail "client publish does not create a GitHub release"
+grep -q 'npm.pkg.github.com' "$client_workflow" || fail "client publish does not use GitHub Packages"
+grep -q 'does not invent a version' "$client_workflow" || fail "client publish invents a version"
+if grep -E -q 'make (publish-container|setup|build|test)' "$client_workflow"; then
+  fail "client publish workflow runs the image pipeline"
+fi
+if grep -q 'publish-client.yml' "$workflow"; then
+  fail "image workflow runs the client publish"
 fi
 
 expected_hash=9796e280095031c655d3e7f409db2abcc547fcf9067da3dc2c0da926e1c03bc7

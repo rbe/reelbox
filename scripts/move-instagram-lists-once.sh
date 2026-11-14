@@ -48,7 +48,7 @@ if [[ $# -gt 1 ]]; then
 fi
 
 # Same .env and path rules as ./reelbox, including ~ and $VAR.
-eval "$(sed -n '/^# --- path settings (tested) ---$/,/^# --- end path settings ---$/p' "$ROOT/reelbox")"
+eval "$(sed -n '/^# --- path settings (tested) ---$/,/^# --- end path settings ---$/p' "$ROOT/server/reelbox")"
 
 if [[ $# -eq 1 ]]; then
   DOWNLOADS=$(expand_user_path "$1")

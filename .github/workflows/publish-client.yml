@@ -1,0 +1,110 @@
+# Publishes @rbe/reelbox-client. This is not the image pipeline in ci.yml.
+# A push to a branch does not run it. It does not publish ghcr.io/rbe/reelbox.
+# It does not invent a version: a client-vMAJOR.MINOR.PATCH tag supplies one,
+# or workflow_dispatch passes MAJOR.MINOR.PATCH. Anything else fails.
+
+name: Publish client
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: MAJOR.MINOR.PATCH to publish. Required. This workflow does not invent a version.
+        required: false
+        type: string
+  push:
+    tags:
+      - "client-v*"
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: publish-client
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          registry-url: "https://npm.pkg.github.com"
+          scope: "@rbe"
+          package-manager-cache: false
+
+      - name: Resolve the client version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            case "$GITHUB_REF" in
+              refs/tags/client-v*) version="${GITHUB_REF_NAME#client-v}" ;;
+              *)
+                echo "Refusing to publish from ${GITHUB_REF}. This workflow does not invent a version."
+                exit 1
+                ;;
+            esac
+          else
+            version="$INPUT_VERSION"
+          fi
+          if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Refusing to publish '${version}'. Use MAJOR.MINOR.PATCH from a client-v tag or the workflow_dispatch version input. This workflow does not invent a version."
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and test
+        working-directory: client
+        env:
+          CLIENT_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          npm ci
+          npm pkg set "version=${CLIENT_VERSION}"
+          npm test
+
+      - name: Pack
+        working-directory: client
+        run: |
+          set -euo pipefail
+          rm -f ./*.tgz
+          npm pack
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CLIENT_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          tarball=$(find client -maxdepth 1 -name '*.tgz' -print)
+          test -f "$tarball"
+          notes=$(mktemp)
+          cat > "$notes" <<EOF
+          @rbe/reelbox-client ${CLIENT_VERSION}
+
+          Dependency line for another repo:
+
+          "@rbe/reelbox-client": "${CLIENT_VERSION}"
+
+          Registry line for .npmrc:
+
+          @rbe:registry=https://npm.pkg.github.com
+          EOF
+          gh release create "client-v${CLIENT_VERSION}" \
+            "$tarball" \
+            --target "$GITHUB_SHA" \
+            --title "client-v${CLIENT_VERSION}" \
+            --notes-file "$notes"
+
+      - name: Publish to GitHub Packages
+        working-directory: client
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm publish

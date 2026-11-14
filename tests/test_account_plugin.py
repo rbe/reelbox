@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'plugins' / 'instagram-saved'))
+sys.path.insert(0, str(ROOT / 'server' / 'plugins' / 'instagram-saved'))
 
 from yt_dlp.extractor.instagram import InstagramIE, InstagramUserIE  # noqa: E402
 from yt_dlp.utils import ExtractorError  # noqa: E402

@@ -359,9 +359,9 @@ fi
 echo "DOWNLOADS in .env expands a variable"
 env_home="$TMP/env-home"
 env_checkout="$TMP/env-checkout"
-mkdir -p "$env_checkout/scripts" "$env_home/from-dotenv/instagram/ada/saved videos"
+mkdir -p "$env_checkout/scripts" "$env_checkout/server" "$env_home/from-dotenv/instagram/ada/saved videos"
 cp "$SCRIPT" "$env_checkout/scripts/move-instagram-lists-once.sh"
-cp "$ROOT/reelbox" "$env_checkout/reelbox"
+cp "$ROOT/server/reelbox" "$env_checkout/server/reelbox"
 printf 'saved' > "$env_home/from-dotenv/instagram/ada/saved videos/keep.mp4"
 printf '%s\n' 'export DOWNLOADS = $BOX/from-dotenv # comment' > "$env_checkout/.env"
 BOX="$env_home" env -u DOWNLOADS "$env_checkout/scripts/move-instagram-lists-once.sh" >/tmp/move-dotenv-out

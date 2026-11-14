@@ -23,3 +23,6 @@ build
 **/*.pyc
 **/*.pyo
 .DS_Store
+**/node_modules
+client
+shared

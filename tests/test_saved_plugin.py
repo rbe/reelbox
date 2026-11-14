@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'plugins' / 'instagram-saved'))
+sys.path.insert(0, str(ROOT / 'server' / 'plugins' / 'instagram-saved'))
 
 from yt_dlp_plugins.extractor.instagram_saved import (  # noqa: E402
     InstagramSavedIE,
@@ -848,7 +848,7 @@ class LayoutAndArchiveTests(unittest.TestCase):
 
         from yt_dlp import YoutubeDL
 
-        conf = (ROOT / 'config' / 'yt-dlp.conf').read_text(encoding='utf-8')
+        conf = (ROOT / 'server' / 'config' / 'yt-dlp.conf').read_text(encoding='utf-8')
         self.assertIn('--write-info-json', conf)
         self.assertIn('--no-write-playlist-metafiles', conf)
         allow_playlist_files = '--no-write-playlist-metafiles' not in conf

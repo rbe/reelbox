@@ -7,4 +7,6 @@ description: Publish ghcr.io/rbe/reelbox or change the one workflow, the Makefil
 
 The pipeline rules are [docs/pipeline-rules.md](../../../docs/pipeline-rules.md). Change that file and `tests/test_pipeline.sh` in the same commit when a rule moves. This skill does not restate them.
 
+`.github/workflows/publish-client.yml` publishes `@rbe/reelbox-client`. It is not the image workflow.
+
 Tag `v1.0.0` on `main` only after that workflow is the one on `main`. A tag push does not publish. Start `publish-container` from the Actions tab.
