@@ -97,11 +97,17 @@ fi
 grep -q 'podman load -i' "$dry" || fail "publish-container does not load the image archive"
 grep -q 'podman push' "$dry" || fail "publish-container does not push"
 grep -q 'publish-tags' "$dry" || fail "publish-container does not push the publish-tags list"
-grep -F -q 'no-print-directory publish-tag ' "$dry" || fail "publish-container dropped the commit SHA tag"
 grep -F -q 'podman push "ghcr.io/rbe/reelbox:$tag"' "$dry" || fail "publish-container does not push each tag"
-grep -q 'on_default' "$dry" || fail "publish-container always moves latest"
-grep -q 'latest' "$dry" || fail "publish-container does not push latest on the default branch"
 grep -F -q 'build/publish-version.txt' "$dry" || fail "publish-container does not record the version before cleanup"
+if grep -E -q 'publish-tag([^s]|$)' "$dry"; then
+  fail "publish-container still resolves a commit SHA"
+fi
+if grep -F -q 'ghcr.io/rbe/reelbox:latest' "$dry"; then
+  fail "publish-container hardcodes latest"
+fi
+if grep -F -q '[0-9a-f]{40}' "$dry"; then
+  fail "publish-container still accepts a commit SHA"
+fi
 if grep -q 'docker' "$dry"; then
   fail "publish recipe still uses Docker"
 fi
@@ -394,7 +400,6 @@ for needle in \
   'not another package version' \
   'will not invent a version' \
   'does not publish an edge tag' \
-  'the full commit SHA' \
   'make login' \
   'once they are an hour old' \
   'kept for 1 day' \
@@ -404,6 +409,9 @@ for needle in \
  do
   grep -F -q "$needle" "$rules" || fail "pipeline rules dropped: ${needle}"
 done
+if grep -F -q 'commit SHA' "$rules"; then
+  fail "pipeline rules still publish a commit SHA"
+fi
 grep -q 'does not render docs' "$rules" || fail "pipeline rules do not explain the missing docs job"
 
 release=.cursor/skills/release/SKILL.md
@@ -445,7 +453,7 @@ done
 for needle in \
   test_one_version_deletes_nothing \
   test_keeps_current_and_one_former \
-  test_commit_sha_is_current_and_has_no_run_line \
+  test_commit_sha_refuses_to_delete \
   test_latest_is_not_a_third_version \
   test_former_is_the_next_lower_run \
   test_leaves_a_version_that_wears_latest_or_a_non_rolling_tag \
@@ -460,7 +468,8 @@ for needle in \
   test_strips_v_and_appends_run_number \
   test_ignores_edge_and_sha_tags \
   test_nearer_prerelease_fails \
-  test_publish_tag_uses_the_commit_sha_when_no_version_tag \
+  test_no_version_tag_does_not_print_a_sha \
+  test_shallow_clone_without_a_tag_fails \
   test_publish_tags_prints_latest_on_the_default_branch \
   test_publish_tags_skips_latest_off_the_default_branch \
   test_publish_tags_prints_latest_when_the_ref_is_unset

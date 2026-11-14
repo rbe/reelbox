@@ -36,18 +36,9 @@ def init_repo(repo):
     )
 
 
-def project_makefile(repo):
+def write_project(repo):
     (repo / "Makefile").write_bytes((ROOT / "Makefile").read_bytes())
     (repo / "sdlc.mk").write_bytes((ROOT / "sdlc.mk").read_bytes())
-
-
-def head_sha(repo):
-    return subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "--verify", "HEAD"],
-        check=True,
-        text=True,
-        capture_output=True,
-    ).stdout.strip()
 
 
 def run_make(repo, run, *make_args, github_ref=None, default_branch=None):
@@ -68,10 +59,6 @@ def run_make(repo, run, *make_args, github_ref=None, default_branch=None):
         text=True,
         capture_output=True,
     )
-
-
-def run_publish_tag(repo, run):
-    return run_make(repo, run, "publish-tag")
 
 
 def run_version(repo, run, *make_args):
@@ -194,43 +181,22 @@ class PublishVersionTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stdout, "v1.0.0\n")
 
-    def test_publish_tag_uses_the_commit_sha_when_no_version_tag(self):
+    def test_no_version_tag_does_not_print_a_sha(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             init_repo(repo)
-            project_makefile(repo)
-            sha = head_sha(repo)
-            proc = run_publish_tag(repo, "")
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(proc.stdout, sha + "\n")
-        self.assertEqual(len(sha), 40)
-        self.assertNotIn("-", sha)
-
-    def test_publish_tag_keeps_a_strict_version(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            init_repo(repo)
-            git(repo, "tag", "v1.0.0")
-            project_makefile(repo)
-            proc = run_publish_tag(repo, "15")
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(proc.stdout, "1.0.0-15\n")
-
-    def test_publish_tag_refuses_a_nearer_prerelease(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            init_repo(repo)
-            git(repo, "tag", "v1.0.0")
-            git(repo, "commit", "--allow-empty", "-m", "later")
-            git(repo, "tag", "v1.2.0-rc.1")
-            project_makefile(repo)
-            proc = run_publish_tag(repo, "4")
+            write_project(repo)
+            proc = run_make(repo, "4", "version")
+            missing = run_make(repo, "4", "publish-tag")
         self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(proc.stdout, "")
         self.assertIn("invent a version", proc.stderr)
-        self.assertIn("v1.2.0-rc.1", proc.stderr)
+        self.assertNotRegex(proc.stdout + proc.stderr, r"(?m)^[0-9a-f]{40}$")
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("No rule to make target", missing.stderr)
+        self.assertEqual(missing.stdout, "")
 
-    def test_publish_tag_refuses_a_shallow_clone_without_a_tag(self):
+    def test_shallow_clone_without_a_tag_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             origin = Path(tmp) / "origin"
             clone = Path(tmp) / "clone"
@@ -241,11 +207,12 @@ class PublishVersionTests(unittest.TestCase):
                 text=True,
                 capture_output=True,
             )
-            project_makefile(clone)
-            proc = run_publish_tag(clone, "4")
+            write_project(clone)
+            proc = run_make(clone, "4", "version")
         self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(proc.stdout, "")
         self.assertIn("invent a version", proc.stderr)
+        self.assertNotRegex(proc.stdout + proc.stderr, r"(?m)^[0-9a-f]{40}$")
 
     def test_shallow_clone_fetches_the_tag(self):
         with tempfile.TemporaryDirectory() as tmp:

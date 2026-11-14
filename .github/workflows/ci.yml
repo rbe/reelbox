@@ -8,12 +8,11 @@
 # A default-branch publish tags <X.Y.Z>-<run> and latest, then keeps that
 # run and the next-lower run on the same line. A manual publish from any
 # other ref tags the version only: it does not move latest and cleanup
-# deletes nothing. When no v[0-9]* tag exists and the clone is not shallow,
-# the tag is the full commit SHA. A nearer pre-release still fails.
-# Publish does not invent a version number. A missing GHCR package is an
-# empty list. Cleanup leaves a version that still has latest or any tag
-# other than MAJOR.MINOR.PATCH-<run>. A skipped or failed publish deletes
-# nothing.
+# deletes nothing. No strict vMAJOR.MINOR.PATCH tag, or a nearer
+# pre-release, fails the publish. Publish does not invent a version
+# number. A missing GHCR package is an empty list. Cleanup leaves a
+# version that still has latest or any tag other than
+# MAJOR.MINOR.PATCH-<run>. A skipped or failed publish deletes nothing.
 # report is last and still runs when an earlier job fails or is skipped.
 # Every step is checkout, artifact transfer, or make. Registry login is make login.
 

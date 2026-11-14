@@ -151,7 +151,7 @@ class CleanupPlanTests(unittest.TestCase):
             "users/rbe/packages/container/reelbox/versions/3",
         ]))
 
-    def test_commit_sha_is_current_and_has_no_run_line(self):
+    def test_commit_sha_refuses_to_delete(self):
         sha = "0123456789abcdef0123456789abcdef01234567"
         proc, deletes = self.run_cleanup(
             [
@@ -162,17 +162,10 @@ class CleanupPlanTests(unittest.TestCase):
             sha,
             dry_run="",
         )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("status=deleted", proc.stdout)
-        self.assertIn("kept=1", proc.stdout)
-        self.assertIn("deleted=2", proc.stdout)
-        self.assertEqual(
-            sorted(deletes),
-            sorted([
-                "users/rbe/packages/container/reelbox/versions/1",
-                "users/rbe/packages/container/reelbox/versions/2",
-            ]),
-        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("deleted=0", proc.stdout)
+        self.assertIn("Refusing to delete", proc.stderr)
+        self.assertEqual(deletes, [])
 
     def test_latest_is_not_a_third_version(self):
         proc, deletes = self.run_cleanup(
