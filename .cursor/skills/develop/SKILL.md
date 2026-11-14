@@ -7,7 +7,7 @@ description: Change the Reelbox image, the ./reelbox wrapper, yt-dlp plugins, co
 
 Edit the image, `./reelbox`, `plugins/instagram-saved/`, `config/yt-dlp.conf`, or `scripts/`.
 
-- In the Makefile, `CI=true` with `docker` on `PATH` selects Docker. Otherwise Podman when `podman` is on `PATH`. Otherwise Docker. GitHub Actions takes the first branch. `./reelbox` is the download and transcribe command.
+- Podman is the only container engine. `make build` and `./reelbox` both use it. `./reelbox` is the download and transcribe command.
 - Pin yt-dlp with `ARG YT_DLP_VERSION` in `Containerfile`. `make setup` installs that pin and coverage into `pydeps/`. A newer extractor is `make build CHANNEL=nightly` or `make build ARGS="--build-arg YT_DLP_VERSION=..."`. Rebuild instead of letting yt-dlp self-update. `config/yt-dlp.conf` is the mounted defaults.
 - Plugins install to `/etc/yt-dlp/plugins/instagram-saved/`. `yt-dlp --list-extractors` runs before plugins load. `./reelbox doctor` checks that path.
 - Cookies are a Netscape jar, mode `600`, one site (Instagram, or a separate YouTube jar). `doctor` checks names and does not print values. The entrypoint copies `/cookies/cookies.txt` to `/tmp` because yt-dlp rewrites the jar on exit. The host file stays read-only. Do not put a password on the command line or in the image.

@@ -1,202 +1,179 @@
-# Developer setup, image build, and the pipeline targets.
-# Everyday downloads stay on ./reelbox.
-#
-#   make setup
-#   make build
-#   make build CHANNEL=nightly
-#   make build IMAGE=reelbox:local ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
-#   make test
-#   make report              write reports/report.txt from the collected logs
-#   make publish-container   push MAJOR.MINOR.PATCH-<run> or the commit SHA, and latest
-#   make cleanup-package-versions
-#                            after that push, keep the published version and one former
-#   make cleanup-actions-artifacts
-#                            delete image and pydeps artifacts at least one hour old
+# Reelbox image. The Makefile is the interface.
+# sdlc.mk is the shared pipeline. help is the default goal.
+# A laptop and CI run the same targets. Downloads stay on ./reelbox.
 
-# The image name is overridden by the workflow so a rename is one place.
-# The published tag is the nearest vMAJOR.MINOR.PATCH tag plus GITHUB_RUN_NUMBER.
-# With no such tag, the tag is the commit SHA. Publish does not invent a version.
 IMAGE_NAME ?= ghcr.io/rbe/reelbox
-VERSION ?= local
+IMAGE ?= $(IMAGE_NAME)
+PACKAGE ?= rbe/reelbox
+KEEP_VERSIONS ?= 2
+SDLC_JOBS ?= setup build test publish-container
+SDLC_CI ?= setup build test report
+HELP_LEAD ?= Reelbox downloads video, audio, and images. The shippable output is the container image.
+
+# Host Python for the tests. Prefer 3.13, including the GitHub toolcache on
+# ubuntu-26.04, where the default python3 is 3.14. A laptop without 3.13
+# uses python3.
+PYTHON ?= $(shell if command -v python3.13 >/dev/null 2>&1; then command -v python3.13; else tool=$$(find /opt/hostedtoolcache/Python -type f -path '*/3.13.*/bin/python3' 2>/dev/null | sort -V | tail -n 1); if [ -n "$$tool" ]; then printf '%s\n' "$$tool"; else command -v python3; fi; fi)
+
+PYDEPS := pydeps
+LOCAL_IMAGE ?= reelbox:local
+IMAGE_TAR := build/image/reelbox-image.tar
 CHANNEL ?= stable
 YT_DLP_VERSION := $(shell sed -n 's/^ARG YT_DLP_VERSION=//p' Containerfile)
 
-PYDEPS := pydeps
-REPORTS := reports
-IMAGE_TAR := dist/image.tar
-IMAGE_REF := dist/image-ref
+include sdlc.mk
 
-.PHONY: setup build test report publish-container cleanup-package-versions cleanup-actions-artifacts
+# make version still refuses a missing tag and a nearer pre-release. Cleanup
+# also accepts the commit SHA that publish-container records in that case.
+define SDLC_TAG
+tag="$(PUBLISHED_TAG)"; \
+if [ -z "$$tag" ] && [ -f build/publish-version.txt ]; then tag=$$(cat build/publish-version.txt); fi; \
+if [ -z "$$tag" ]; then tag=$$($(THIS_MAKE) -s --no-print-directory version); fi; \
+printf '%s\n' "$$tag" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[1-9][0-9]*$$|^[0-9a-f]{40}$$' \
+  || { echo "Publish tag '$$tag' is not MAJOR.MINOR.PATCH-run or a commit SHA. Refusing to delete." >&2; exit 1; }
+endef
 
-# GitHub runners have Docker. A Mac uses Podman.
-ENGINE_SH = if [ "$(CI)" = "true" ] && command -v docker >/dev/null 2>&1; then printf '%s\n' docker; elif command -v podman >/dev/null 2>&1; then printf '%s\n' podman; elif command -v docker >/dev/null 2>&1; then printf '%s\n' docker; else printf '\n'; fi
+setup: ## Match CI: install the pinned yt-dlp and coverage for the tests
+	@$(call SDLC_LOG,setup,_setup)
 
-setup:
-	@if [ "$$(uname -s)" = Darwin ]; then \
+build: ## Match CI: build the image with Podman and save the image tar
+	@$(call SDLC_LOG,build,_build)
+
+test: ## Match CI: unit tests, coverage, and the shell checks
+	@$(call SDLC_LOG,test,_test)
+
+login: ## Match CI: log in to ghcr.io with REGISTRY_USER and REGISTRY_TOKEN
+	@set -eu; \
+	test -n "$${REGISTRY_USER:-}" || { echo "login needs REGISTRY_USER" >&2; exit 1; }; \
+	test -n "$${REGISTRY_TOKEN:-}" || { echo "login needs REGISTRY_TOKEN" >&2; exit 1; }; \
+	printf '%s\n' "$$REGISTRY_TOKEN" | podman login ghcr.io --username "$$REGISTRY_USER" --password-stdin
+
+publish-container: ## Match CI: push MAJOR.MINOR.PATCH-run or the commit SHA, and latest. Run make login first
+	@$(call SDLC_LOG,publish-container,_publish-container)
+
+.PHONY: login publish-tag _setup _build _test _publish-container
+
+_setup:
+	@set -eu; \
+	if [ -z "$(YT_DLP_VERSION)" ]; then \
+		echo "Containerfile is missing ARG YT_DLP_VERSION." >&2; \
+		exit 1; \
+	fi; \
+	if [ "$$(uname -s)" = Darwin ]; then \
 		if ! command -v podman >/dev/null 2>&1; then \
-			echo "Podman is not installed. ./reelbox runs the image with Podman."; \
+			echo "Podman is not installed. ./reelbox runs the image with Podman." >&2; \
 			exit 1; \
 		fi; \
 		if ! podman info >/dev/null 2>&1; then \
 			podman machine inspect >/dev/null 2>&1 || podman machine init; \
 			podman machine start; \
 		fi; \
-	fi
-	@if [ -z "$(YT_DLP_VERSION)" ]; then \
-		echo "Containerfile is missing ARG YT_DLP_VERSION."; \
-		exit 1; \
-	fi
-	python3 -m pip install --disable-pip-version-check --target "$(PYDEPS)" --upgrade \
-		"yt-dlp==$(YT_DLP_VERSION)" coverage
-	printf '%s\n' "$(YT_DLP_VERSION)" > "$(PYDEPS)/installed.stamp"
-	@printf '%s\n' "setup.python=$$(python3 --version 2>&1)"
-	@printf '%s\n' "setup.yt_dlp_version=$(YT_DLP_VERSION)"
-	@printf '%s\n' "setup.stamp=$$(cat "$(PYDEPS)/installed.stamp")"
+	fi; \
+	"$(PYTHON)" -m pip install --disable-pip-version-check --target "$(PYDEPS)" --upgrade \
+		"yt-dlp==$(YT_DLP_VERSION)" coverage; \
+	printf '%s\n' "$(YT_DLP_VERSION)" > "$(PYDEPS)/installed.stamp"; \
+	pyver=$$("$(PYTHON)" --version 2>&1); \
+	printf '# setup\n\nPython %s. yt-dlp %s.\n' "$$pyver" "$(YT_DLP_VERSION)" > build/summaries/setup.md
 
-build:
-	@set -e; \
-	engine="$$( $(ENGINE_SH) )"; \
-	if [ -z "$$engine" ]; then \
-		echo "Podman or Docker is not installed."; \
-		echo "The published image is ghcr.io/rbe/reelbox. make build needs Podman or Docker."; \
+_build:
+	@set -eu; \
+	if ! command -v podman >/dev/null 2>&1; then \
+		echo "Podman is not installed." >&2; \
+		echo "The published image is $(IMAGE). make build needs Podman." >&2; \
 		exit 1; \
 	fi; \
-	if [ "$$engine" = podman ] && [ "$$(uname -s)" = Darwin ] && ! podman info >/dev/null 2>&1; then \
-		echo "Podman is installed, but the machine is not running. Start it with: podman machine start"; \
+	if [ "$$(uname -s)" = Darwin ] && ! podman info >/dev/null 2>&1; then \
+		echo "Podman is installed, but the machine is not running. Start it with: podman machine start" >&2; \
 		exit 1; \
 	fi; \
-	image="$${IMAGE:-}"; \
-	if [ -z "$$image" ] && [ "$(CI)" = "true" ]; then \
-		image="$(IMAGE_NAME):$(VERSION)"; \
-	fi; \
-	if [ -z "$$image" ] && [ -f .env ]; then \
-		image=$$(awk -F= '$$1=="IMAGE" { val=substr($$0, index($$0, "=")+1); gsub(/^[ \t]+|[ \t]+$$/, "", val); gsub(/^["'\'']|["'\'']$$/, "", val); print val; exit }' .env); \
-	fi; \
-	if [ -z "$$image" ]; then image=reelbox:local; fi; \
-	if [ "$$engine" = docker ]; then \
-		docker build -f Containerfile -t "$$image" --build-arg "YT_DLP_CHANNEL=$(CHANNEL)" $(ARGS) .; \
-	else \
-		podman build -f Containerfile -t "$$image" --build-arg "YT_DLP_CHANNEL=$(CHANNEL)" $(ARGS) .; \
-	fi; \
-	if [ "$(CI)" = "true" ]; then \
-		mkdir -p dist; \
-		printf '%s\n' "$$image" > "$(IMAGE_REF)"; \
-		if [ "$$engine" = docker ]; then \
-			docker save -o "$(IMAGE_TAR)" "$$image"; \
-		else \
-			podman save -o "$(IMAGE_TAR)" "$$image"; \
-		fi; \
-		printf '%s\n' "build.archive_bytes=$$(wc -c < "$(IMAGE_TAR)" | tr -d '[:space:]')"; \
-		if [ "$$engine" = docker ]; then \
-			printf '%s\n' "build.image_id=$$(docker image inspect --format '{{.Id}}' "$$image" 2>/dev/null || true)"; \
-		else \
-			printf '%s\n' "build.image_id=$$(podman image inspect --format '{{.Id}}' "$$image" 2>/dev/null || true)"; \
-		fi; \
-	fi; \
-	printf '%s\n' "build.image_name=$(IMAGE_NAME)"; \
-	printf '%s\n' "build.version=$(VERSION)"; \
-	printf '%s\n' "build.image_ref=$$image"; \
-	printf '%s\n' "build.engine=$$engine"; \
-	printf '%s\n' "build.channel=$(CHANNEL)"; \
-	printf '%s\n' "build.yt_dlp_version=$(YT_DLP_VERSION)"
+	podman build -f Containerfile -t "$(LOCAL_IMAGE)" --build-arg "YT_DLP_CHANNEL=$(CHANNEL)" $(ARGS) .; \
+	mkdir -p build/image; \
+	printf '%s\n' "$(LOCAL_IMAGE)" > build/image/image-ref; \
+	podman save -o "$(IMAGE_TAR)" "$(LOCAL_IMAGE)"; \
+	bytes=$$(wc -c < "$(IMAGE_TAR)" | tr -d '[:space:]'); \
+	image_id=$$(podman image inspect --format '{{.Id}}' "$(LOCAL_IMAGE)" 2>/dev/null || true); \
+	printf '# build\n\nImage: %s\nArchive: %s (%s bytes)\nId: %s\nChannel: %s\nyt-dlp: %s\n' \
+		"$(LOCAL_IMAGE)" "$(IMAGE_TAR)" "$$bytes" "$$image_id" "$(CHANNEL)" "$(YT_DLP_VERSION)" \
+		> build/summaries/build.md
 
-test:
+_test:
 	@if [ ! -f "$(PYDEPS)/installed.stamp" ] || ! grep -qxF "$(YT_DLP_VERSION)" "$(PYDEPS)/installed.stamp"; then \
-		$(MAKE) setup; \
+		$(THIS_MAKE) --no-print-directory setup; \
 	fi
-	@mkdir -p "$(REPORTS)"
+	@mkdir -p build/test-results build/coverage
 	@status=0; \
-	bash -c 'set -o pipefail; PYTHONPATH="$(CURDIR)/$(PYDEPS)" python3 -m coverage run --data-file="$(CURDIR)/$(REPORTS)/coverage.data" --omit="*/$(PYDEPS)/*,*/tests/*" -m unittest discover -s tests -v 2>&1 | tee "$(CURDIR)/$(REPORTS)/unittest.txt"' || status=$$?; \
-	PYTHONPATH="$(CURDIR)/$(PYDEPS)" python3 -m coverage xml -o "$(REPORTS)/coverage.xml" --data-file="$(REPORTS)/coverage.data" || status=$$?; \
-	bash -c 'set -o pipefail; PYTHONPATH="$(CURDIR)/$(PYDEPS)" python3 -m coverage report --data-file="$(CURDIR)/$(REPORTS)/coverage.data" | tee "$(CURDIR)/$(REPORTS)/coverage.txt"' || status=$$?; \
-	rm -f "$(REPORTS)/coverage.data"; \
-	bash -c 'set -o pipefail; bash tests/test_reelbox.sh 2>&1 | tee "$(CURDIR)/$(REPORTS)/test-reelbox.txt"' || status=$$?; \
-	bash -c 'set -o pipefail; bash tests/test_move_instagram_lists.sh 2>&1 | tee "$(CURDIR)/$(REPORTS)/test-move-instagram-lists.txt"' || status=$$?; \
-	bash -c 'set -o pipefail; bash tests/test_pipeline.sh 2>&1 | tee "$(CURDIR)/$(REPORTS)/test-pipeline.txt"' || status=$$?; \
-	bash -c 'set -o pipefail; bash tests/test_report.sh 2>&1 | tee "$(CURDIR)/$(REPORTS)/test-report.txt"' || status=$$?; \
+	bash -c 'set -o pipefail; PYTHONPATH="$(CURDIR)/$(PYDEPS)" "$(PYTHON)" -m coverage run --data-file="$(CURDIR)/build/coverage/coverage.data" --omit="*/$(PYDEPS)/*,*/tests/*" -m unittest discover -s tests -v 2>&1 | tee "$(CURDIR)/build/test-results/unittest.txt"' || status=$$?; \
+	bash -c 'set -o pipefail; PYTHONPATH="$(CURDIR)/$(PYDEPS)" "$(PYTHON)" -m coverage xml -o "$(CURDIR)/build/coverage/coverage.xml" --data-file="$(CURDIR)/build/coverage/coverage.data"' || status=$$?; \
+	bash -c 'set -o pipefail; PYTHONPATH="$(CURDIR)/$(PYDEPS)" "$(PYTHON)" -m coverage report --data-file="$(CURDIR)/build/coverage/coverage.data" | tee "$(CURDIR)/build/coverage/coverage.txt"' || status=$$?; \
+	rm -f build/coverage/coverage.data; \
+	bash -c 'set -o pipefail; bash tests/test_reelbox.sh 2>&1 | tee "$(CURDIR)/build/test-results/test-reelbox.txt"' || status=$$?; \
+	bash -c 'set -o pipefail; bash tests/test_move_instagram_lists.sh 2>&1 | tee "$(CURDIR)/build/test-results/test-move-instagram-lists.txt"' || status=$$?; \
+	bash -c 'set -o pipefail; bash tests/test_pipeline.sh 2>&1 | tee "$(CURDIR)/build/test-results/test-pipeline.txt"' || status=$$?; \
+	bash -c 'set -o pipefail; bash tests/test_report.sh 2>&1 | tee "$(CURDIR)/build/test-results/test-report.txt"' || status=$$?; \
+	if [ "$$status" -eq 0 ]; then word=passed; else word=failed; fi; \
+	mkdir -p build/summaries; \
+	printf '# test\n\nStatus: %s\n\nUnittest, coverage, and the shell checks.\n' "$$word" > build/summaries/test.md; \
 	exit $$status
 
-report:
-	@mkdir -p "$(REPORTS)"
-	@bash scripts/collect-report.sh "$(REPORTS)"
-
-publish-container:
-	@if [ ! -f "$(IMAGE_TAR)" ] || [ ! -f "$(IMAGE_REF)" ]; then \
-		echo "Missing $(IMAGE_TAR) or $(IMAGE_REF)."; \
-		echo "publish-container loads the image from the build job and does not build again."; \
+publish-tag: ## Print the tag publish-container pushes
+	@set -eu; \
+	err=$$(mktemp); \
+	if version=$$($(THIS_MAKE) -s --no-print-directory version 2>"$$err"); then \
+		rm -f "$$err"; \
+		printf '%s\n' "$$version"; \
+		exit 0; \
+	fi; \
+	shallow=$$(git rev-parse --is-shallow-repository 2>/dev/null || printf '%s' false); \
+	described=$$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true); \
+	if [ "$$shallow" = true ] || [ -n "$$described" ]; then \
+		cat "$$err" >&2; \
+		rm -f "$$err"; \
+		echo "No strict vMAJOR.MINOR.PATCH tag. Refusing to invent a version." >&2; \
 		exit 1; \
-	fi
-	@version_tag="$$(python3 scripts/publish_version.py)" || { \
-		mkdir -p "$(REPORTS)"; \
-		printf '%s\n' "image_name=$(IMAGE_NAME)" "result=failed" "reason=version" > "$(REPORTS)/publish.txt"; \
+	fi; \
+	rm -f "$$err"; \
+	version=$$(git rev-parse --verify HEAD); \
+	printf '%s\n' "$$version" | grep -Eq '^[0-9a-f]{40}$$' || { \
+		echo "HEAD is not a commit SHA. Refusing to invent a version." >&2; \
 		exit 1; \
 	}; \
-	if printf '%s\n' "$$version_tag" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$$'; then \
-		semver="$${version_tag%-*}"; \
-		build_number="$${version_tag##*-}"; \
-		git_tag="v$$semver"; \
-	elif printf '%s\n' "$$version_tag" | grep -Eq '^[0-9a-f]{40}$$'; then \
-		semver=""; \
-		build_number=""; \
-		git_tag=""; \
-	else \
-		echo "Refusing to publish '$$version_tag'."; \
+	printf '%s\n' "$$version"
+
+_publish-container:
+	@set -eu; \
+	mkdir -p build build/summaries; \
+	archive="$(IMAGE_TAR)"; \
+	ref_file=build/image/image-ref; \
+	wrote=0; \
+	finish() { \
+		if [ "$$wrote" -eq 0 ]; then \
+			printf '# publish-container\n\nStatus: failed\n\nThe push did not finish. Nothing was published.\n' > build/summaries/publish-container.md; \
+		fi; \
+	}; \
+	trap finish EXIT; \
+	if [ ! -f "$$archive" ] || [ ! -f "$$ref_file" ]; then \
+		echo "Missing $$archive or $$ref_file." >&2; \
+		echo "publish-container loads the image from the build job and does not build again." >&2; \
 		exit 1; \
 	fi; \
-	case "$$version_tag" in \
-		latest|edge) \
-			echo "Refusing to publish '$$version_tag'."; \
-			exit 1 ;; \
-	esac; \
-	engine="$$( $(ENGINE_SH) )"; \
-	if [ -z "$$engine" ]; then \
-		echo "Podman or Docker is not installed."; \
+	if ! version=$$($(THIS_MAKE) -s --no-print-directory publish-tag); then \
+		echo "No strict vMAJOR.MINOR.PATCH tag. Refusing to invent a version." >&2; \
 		exit 1; \
 	fi; \
-	loaded="$$(head -n 1 "$(IMAGE_REF)")"; \
-	dest_version="$(IMAGE_NAME):$$version_tag"; \
-	dest_latest="$(IMAGE_NAME):latest"; \
-	mkdir -p "$(REPORTS)"; \
-	push_log="$$(mktemp)" || exit 1; \
-	trap 'rm -f "$$push_log"' EXIT; \
-	if [ "$$engine" = docker ]; then \
-		docker load -i "$(IMAGE_TAR)" || exit $$?; \
-		docker tag "$$loaded" "$$dest_version" || exit $$?; \
-		docker tag "$$loaded" "$$dest_latest" || exit $$?; \
-		docker push "$$dest_version" > "$$push_log" 2>&1 || { cat "$$push_log"; exit 1; }; \
-		cat "$$push_log"; \
-		docker push "$$dest_latest" || exit $$?; \
-	else \
-		podman load -i "$(IMAGE_TAR)" || exit $$?; \
-		podman tag "$$loaded" "$$dest_version" || exit $$?; \
-		podman tag "$$loaded" "$$dest_latest" || exit $$?; \
-		podman push "$$dest_version" > "$$push_log" 2>&1 || { cat "$$push_log"; exit 1; }; \
-		cat "$$push_log"; \
-		podman push "$$dest_latest" || exit $$?; \
+	printf '%s\n' "$$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[1-9][0-9]*$$|^[0-9a-f]{40}$$' || { \
+		echo "Refusing to publish '$$version'." >&2; \
+		exit 1; \
+	}; \
+	if ! command -v podman >/dev/null 2>&1; then \
+		echo "Podman is not installed." >&2; \
+		exit 1; \
 	fi; \
-	digest="$$(grep -Eo 'sha256:[0-9a-f]{64}' "$$push_log" | tail -n 1)"; \
-	{ \
-		printf '%s\n' "image_name=$(IMAGE_NAME)"; \
-		printf '%s\n' "image_ref=$$dest_version"; \
-		printf '%s\n' "tag=$$version_tag"; \
-		printf '%s\n' "also_tag=latest"; \
-		if [ -n "$$git_tag" ]; then printf '%s\n' "git_tag=$$git_tag"; fi; \
-		if [ -n "$$semver" ]; then printf '%s\n' "semver=$$semver"; fi; \
-		if [ -n "$$build_number" ]; then printf '%s\n' "build=$$build_number"; fi; \
-		printf '%s\n' "engine=$$engine"; \
-		printf '%s\n' "result=pushed"; \
-		if [ -n "$$digest" ]; then printf '%s\n' "digest=$$digest"; fi; \
-	} > "$(REPORTS)/publish.txt"; \
-	printf '%s\n' "publish.image_ref=$$dest_version"; \
-	printf '%s\n' "publish.tag=$$version_tag"; \
-	printf '%s\n' "publish.also_tag=latest"; \
-	if [ -n "$$git_tag" ]; then printf '%s\n' "publish.git_tag=$$git_tag"; fi; \
-	if [ -n "$$build_number" ]; then printf '%s\n' "publish.build=$$build_number"; fi; \
-	printf '%s\n' "publish.result=pushed"; \
-	if [ -n "$$digest" ]; then printf '%s\n' "publish.digest=$$digest"; fi
-
-cleanup-package-versions:
-	@python3 scripts/cleanup_package_versions.py
-
-cleanup-actions-artifacts:
-	@python3 scripts/cleanup_actions_artifacts.py
+	loaded=$$(head -n 1 "$$ref_file"); \
+	printf '%s\n' "$$version" > build/publish-version.txt; \
+	podman load -i "$$archive"; \
+	podman tag "$$loaded" "$(IMAGE):$$version"; \
+	podman tag "$$loaded" "$(IMAGE):latest"; \
+	podman push "$(IMAGE):$$version"; \
+	podman push "$(IMAGE):latest"; \
+	printf '# publish-container\n\nStatus: pushed\nImage: %s\nTags:\n- %s\n- latest\n' "$(IMAGE)" "$$version" > build/summaries/publish-container.md; \
+	wrote=1

@@ -258,7 +258,7 @@ if grep -q 'cookies.txt' /tmp/reelbox-out; then
 fi
 
 echo "make build runs podman build"
-( cd "$ROOT" && make -n build && make -n build CHANNEL=nightly && make -n setup ) >/tmp/reelbox-out
+( cd "$ROOT" && make -n _build && make -n _build CHANNEL=nightly && make -n _setup ) >/tmp/reelbox-out
 grep -q 'podman build' /tmp/reelbox-out
 grep -q 'YT_DLP_CHANNEL=stable' /tmp/reelbox-out
 grep -q 'YT_DLP_CHANNEL=nightly' /tmp/reelbox-out
