@@ -34,7 +34,7 @@ The account folder is always "Posts by <account>" (plural). "Post by <account>" 
 
 Files already sitting directly in a collection folder still move into videos/ and images/ under that folder. Account folders and YouTube are left alone. The download archive is not changed. One python3 process reads the local info json only. This script does not call Instagram.
 
-downloads_dir defaults to DOWNLOADS, or to $ROOT/downloads when that is unset. A leading ~ is your home directory.
+downloads_dir defaults to DOWNLOADS from the environment or from .env beside this repo, or to $ROOT/downloads when that is unset. A leading ~ and \$VAR expand the same way as ./reelbox.
 EOF
 }
 
@@ -47,29 +47,14 @@ if [[ $# -gt 1 ]]; then
   exit 2
 fi
 
-# A leading ~ or $HOME is the home directory. Same rule as ./reelbox.
-expand_user_path() {
-  local path="$1"
-  case "$path" in
-    \~) path="$HOME" ;;
-    \~/*) path="$HOME/${path#\~/}" ;;
-    '$HOME') path="$HOME" ;;
-    '$HOME'/*) path="$HOME/${path#\$HOME/}" ;;
-    '${HOME}') path="$HOME" ;;
-    '${HOME}'/*) path="$HOME/${path#"\${HOME}/"}" ;;
-  esac
-  if [[ -n "$path" && "$path" != / && "$path" == */ ]]; then
-    path="${path%/}"
-  fi
-  printf '%s\n' "$path"
-}
+# Same .env and path rules as ./reelbox, including ~ and $VAR.
+eval "$(sed -n '/^# --- path settings (tested) ---$/,/^# --- end path settings ---$/p' "$ROOT/server/reelbox")"
 
 if [[ $# -eq 1 ]]; then
   DOWNLOADS=$(expand_user_path "$1")
-elif [[ -n "${DOWNLOADS:-}" ]]; then
-  DOWNLOADS=$(expand_user_path "$DOWNLOADS")
 else
-  DOWNLOADS="$ROOT/downloads"
+  load_dotenv
+  DOWNLOADS=$(expand_user_path "${DOWNLOADS:-$ROOT/downloads}")
 fi
 
 if ! command -v python3 >/dev/null 2>&1; then
@@ -255,8 +240,24 @@ def account_from_path(account, folder):
     return chosen
 
 
+def _folder_label(raw):
+    if not isinstance(raw, str) or not raw.strip():
+        return ''
+    text = raw.strip()
+    if text.isdigit():
+        return ''
+    return safe_label('Posts by ' + text)
+
+
 def account_folder(info):
-    """Folder name 'Posts by <account>', or '' when the info json has no account."""
+    """Folder name 'Posts by <account>', or '' when the info json has no account.
+
+    channel is the username. uploader is the display name. Prefer the username
+    so a single post and a carousel from the same creator share one folder.
+    """
+    folder = _folder_label(info.get('channel'))
+    if folder:
+        return folder
     for key in ('playlist_title', 'playlist'):
         raw = info.get(key)
         if not isinstance(raw, str):
@@ -268,11 +269,8 @@ def account_folder(info):
         folder = safe_label('Posts by ' + account)
         if folder:
             return folder
-    for key in ('uploader', 'channel', 'creator', 'playlist_uploader', 'uploader_id'):
-        raw = info.get(key)
-        if not isinstance(raw, str) or not raw.strip():
-            continue
-        folder = safe_label('Posts by ' + raw.strip())
+    for key in ('uploader', 'creator', 'playlist_uploader'):
+        folder = _folder_label(info.get(key))
         if folder:
             return folder
     return ''
@@ -304,6 +302,35 @@ def collection_from(info):
     return None
 
 
+def attach_full_info(grouped, names):
+    """file.mp4.info.json belongs with file.mp4, not with a shorter stem.
+
+    yt-dlp's own name is file.info.json. A copy that kept the media extension
+    in the json name is still that file's sidecar.
+    """
+    present = set(names)
+    for name in list(names):
+        if not name.lower().endswith('.info.json'):
+            continue
+        base = name[:-len('.info.json')]
+        # Only when the media file itself is in this folder. studio.gif.info.json
+        # belongs with studio.gif.mp4, not with an imagined studio.gif.
+        if base not in present or media_kind(base) not in ('video', 'image'):
+            continue
+        target = media_stem(base)
+        own = media_stem(name)
+        if own == target:
+            continue
+        bucket = grouped.setdefault(target, [])
+        if name not in bucket:
+            bucket.append(name)
+        own_bucket = grouped.get(own)
+        if own_bucket and name in own_bucket:
+            own_bucket.remove(name)
+            if not own_bucket:
+                grouped.pop(own, None)
+
+
 def media_kind(name):
     if name.endswith('.info.json') or '.' not in name:
         return 'other'
@@ -321,23 +348,19 @@ _SIDECAR_EXT = {'txt', 'vtt', 'srt', 'json', 'description'}
 def media_stem(name):
     """Stem shared by a media file and its sidecars.
 
-    yt-dlp replaces the media extension with info.json, so
-    "ada.lovelace - id.info.json" belongs with "ada.lovelace - id.mp4".
-    A dotted uploader must not be stripped off after ".info.json" is removed.
+    Strip one suffix only. "studio.gif.mp4" stays "studio.gif", and
+    "studio.txt.info.json" stays "studio.txt", so neither steals the other's
+    json. yt-dlp replaces the media extension, so "clip.info.json" belongs
+    with "clip.mp4". A dotted uploader is not an extension.
     """
     if name.lower().endswith('.info.json'):
-        name = name[:-len('.info.json')]
+        return name[:-len('.info.json')]
     if '.' not in name:
         return name
     stem, ext = name.rsplit('.', 1)
-    ext = ext.lower()
-    if ext not in VIDEO_EXT and ext not in IMAGE_EXT and ext not in _SIDECAR_EXT:
-        return name
-    if '.' in stem:
-        inner, inner_ext = stem.rsplit('.', 1)
-        if inner_ext.lower() in VIDEO_EXT or inner_ext.lower() in IMAGE_EXT:
-            return inner
-    return stem
+    if ext.lower() in VIDEO_EXT or ext.lower() in IMAGE_EXT or ext.lower() in _SIDECAR_EXT:
+        return stem
+    return name
 
 
 def real_dir(path):
@@ -389,14 +412,28 @@ def info_for(folder, primary, names):
     return None
 
 
+def _folder_has_media(folder, stem):
+    for name in list_files(folder):
+        if media_stem(name) == stem and media_kind(name) in ('video', 'image'):
+            return True
+    return False
+
+
 def extra_sidecars(folder, stem, local_names):
-    """Info json and transcripts that share a stem but are not in this folder."""
+    """Info json and transcripts that share a stem but are not in this folder.
+
+    A sidecar that already sits next to its own video or image stays there.
+    The same stem in saved videos and saved images must not pull the other
+    file's json.
+    """
     found = []
     seen = set()
     for path in sidecar_index.get(stem, []):
         if not path.exists():
             continue
         if path.parent == folder and path.name in local_names:
+            continue
+        if path.parent != folder and _folder_has_media(path.parent, stem):
             continue
         key = os.path.abspath(path)
         if key in seen:
@@ -463,6 +500,7 @@ def place_folder(folder, account, roles):
     grouped = {}
     for name in names:
         grouped.setdefault(media_stem(name), []).append(name)
+    attach_full_info(grouped, names)
     claimed = set()
     for want, dest_kind in roles:
         for stem in sorted(grouped):
@@ -475,7 +513,10 @@ def place_folder(folder, account, roles):
                 continue
             sidecars = [name for name in members if name not in primaries and name not in claimed]
             for index, primary in enumerate(primaries):
-                extras = sidecars if index == 0 else []
+                extras = list(sidecars if index == 0 else [])
+                exact = primary + '.info.json'
+                if exact in name_set and exact not in extras and exact not in primaries:
+                    extras.append(exact)
                 claimed.add(primary)
                 for extra in extras:
                     claimed.add(extra)
@@ -504,8 +545,6 @@ def place_folder(folder, account, roles):
                 if os.path.abspath(dest) == os.path.abspath(folder):
                     for path in remote:
                         move_one(path, dest, collection, reason)
-                    if reason and stem not in moved_stems:
-                        emit(f"keep {show(src)} ({reason})")
                     continue
                 batch = [primary, *extras]
                 moved_stems[stem] = (dest, collection)
@@ -574,6 +613,7 @@ def split_collection(folder, collection):
     grouped = {}
     for name in names:
         grouped.setdefault(media_stem(name), []).append(name)
+    attach_full_info(grouped, names)
     for members in grouped.values():
         kinds = {media_kind(name) for name in members}
         if 'video' in kinds:

@@ -6,21 +6,61 @@ set -euo pipefail
 # This file lives in server/. The checkout root still holds .env, secrets, and downloads.
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 
+# --- path settings (tested) ---
+# Unquoted values drop a trailing # comment. Quoted values keep it.
+dotenv_value() {
+  local raw="$1" i=0 c="" out="" quote=""
+  while [[ $i -lt ${#raw} ]]; do
+    c="${raw:$i:1}"
+    if [[ -z "$quote" && "$c" == '#' ]]; then
+      if [[ -z "$out" || "$out" == *[[:space:]] ]]; then
+        break
+      fi
+    fi
+    if [[ -z "$quote" && ( "$c" == '"' || "$c" == "'" ) ]]; then
+      quote="$c"
+      i=$((i + 1))
+      continue
+    fi
+    if [[ -n "$quote" && "$c" == "$quote" ]]; then
+      quote=""
+      i=$((i + 1))
+      continue
+    fi
+    out="${out}${c}"
+    i=$((i + 1))
+  done
+  if [[ -z "$quote" && -n "$out" ]]; then
+    out="${out%"${out##*[![:space:]]}"}"
+  fi
+  printf '%s' "$out"
+}
+
 load_dotenv() {
   local file="$ROOT/.env"
   [[ -f "$file" ]] || return 0
   local line key val
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
     case "$line" in
       ''|\#*) continue ;;
     esac
+    case "$line" in
+      export[[:space:]]*)
+        line="${line#export}"
+        line="${line#"${line%%[![:space:]]*}"}"
+        ;;
+    esac
+    case "$line" in
+      *=*) ;;
+      *) continue ;;
+    esac
     key="${line%%=*}"
     val="${line#*=}"
-    case "$val" in
-      \"*\") val="${val#\"}"; val="${val%\"}" ;;
-      \'*\') val="${val#\'}"; val="${val%\'}" ;;
-    esac
+    key="${key%"${key##*[![:space:]]}"}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val=$(dotenv_value "$val")
     case "$key" in
       INSTAGRAM_USERNAME|INCLUDE|DOWNLOADS|COOKIES|IMAGE|TZ|WHISPER_MODEL|WHISPER_CACHE)
         if [[ -z "${!key+x}" ]]; then
@@ -31,40 +71,71 @@ load_dotenv() {
   done < "$file"
 }
 
-# --- path settings (tested) ---
 # A path from the environment or .env. A leading ~ is $HOME. $VAR and ${VAR}
-# expand the same way Hugging Face expands its cache paths. This does not
-# run the text as a shell command.
+# expand when the name starts with a letter or underscore. $1, $$, and other
+# leftovers stay as written. This does not run the text as a shell command.
 expand_user_path() {
-  local path="$1" i=0 name="" value="" prefix="" rest="" j=0 c=""
-  while [[ $i -lt 8 && "$path" == *'$'* ]]; do
-    if [[ "$path" == *'${'*'}'* ]]; then
-      name="${path#*\$\{}"
-      name="${name%%\}*}"
-      case "$name" in
-        ''|*[!A-Za-z0-9_]*) break ;;
-      esac
-      value="${!name-}"
-      path="${path//\$\{$name\}/$value}"
-    else
-      prefix="${path%%\$*}"
-      rest="${path#*\$}"
-      name=""
-      j=0
-      while [[ $j -lt ${#rest} ]]; do
-        c="${rest:$j:1}"
-        case "$c" in
-          [A-Za-z0-9_]) name="${name}${c}" ;;
-          *) break ;;
+  local path="$1" i=0 out="" rest="" name="" value="" c="" j=0 changed=0
+  while [[ $i -lt 8 ]]; do
+    out=""
+    changed=0
+    rest="$path"
+    while [[ "$rest" == *'$'* ]]; do
+      out="${out}${rest%%\$*}"
+      rest="${rest#*\$}"
+      if [[ "$rest" == '{'*'}'* ]]; then
+        name="${rest#\{}"
+        name="${name%%\}*}"
+        case "$name" in
+          [A-Za-z_]*)
+            case "$name" in
+              *[!A-Za-z0-9_]*)
+                out="${out}"'$'"${rest%%\}*}"'}'
+                rest="${rest#*\}}"
+                ;;
+              *)
+                value="${!name-}"
+                rest="${rest#*"${name}"\}}"
+                rest="${rest#\{}"
+                out="${out}${value}"
+                changed=1
+                ;;
+            esac
+            ;;
+          *)
+            out="${out}"'$'"${rest%%\}*}"'}'
+            rest="${rest#*\}}"
+            ;;
         esac
-        j=$((j + 1))
-      done
-      if [[ -z "$name" ]]; then
-        break
+      else
+        name=""
+        j=0
+        while [[ $j -lt ${#rest} ]]; do
+          c="${rest:$j:1}"
+          case "$c" in
+            [A-Za-z0-9_]) name="${name}${c}" ;;
+            *) break ;;
+          esac
+          j=$((j + 1))
+        done
+        case "$name" in
+          [A-Za-z_]*)
+            value="${!name-}"
+            rest="${rest#"$name"}"
+            out="${out}${value}"
+            changed=1
+            ;;
+          *)
+            out="${out}"'$'"${name}"
+            rest="${rest#"$name"}"
+            ;;
+        esac
       fi
-      value="${!name-}"
-      rest="${rest#"$name"}"
-      path="${prefix}${value}${rest}"
+    done
+    out="${out}${rest}"
+    path="$out"
+    if [[ "$changed" -eq 0 ]]; then
+      break
     fi
     i=$((i + 1))
   done
@@ -159,9 +230,10 @@ When DOWNLOADS is unset, files go to the downloads directory next to this script
 Log lines print paths relative to that directory, as downloads/<rest>.
 The archives are downloads/instagram/.archive.txt and downloads/youtube/.archive.txt inside it.
 INCLUDE=reels|videos|all selects Instagram media. reels is the default.
-./reelbox instagram-saved is Instagram saved [collection]. With no collection, videos go to "saved videos".
-INCLUDE=all also saves photos to "saved images".
-A collection name or URL goes to downloads/instagram/<you>/<collection>/videos and .../images.
+./reelbox instagram-saved is Instagram saved [collection]. With no collection, files go to
+downloads/instagram/<you>/Posts by <account>/saved videos (photos: saved images).
+A collection name or URL goes to downloads/instagram/<you>/Posts by <account>/<collection>/saved videos
+(photos: saved images). The account folder is the username, plural "Posts by".
 ./reelbox instagram-account is Instagram account posts only. One account, no list. Videos go to videos/ and photos to images/.
 ./reelbox youtube-saved is YouTube saved [playlist]. With no playlist, this is Watch Later.
 Files go to downloads/youtube/<playlist>/videos/. Watch Later stays downloads/youtube/watch-later/videos/.
@@ -249,6 +321,7 @@ check_cookies() {
   # $7 is the cookie value. The awk script never prints it.
   parsed=$(awk -F '\t' '
     BEGIN { session = 0; csrf = 0; ds = 0; domains = 0; other = 0 }
+    /^#HttpOnly_/ { sub(/^#HttpOnly_/, "", $1) }
     /^#/ || NF < 7 { next }
     {
       domain = $1
@@ -343,6 +416,22 @@ replace_literal() {
   printf '%s%s' "$result" "$text"
 }
 
+# Container paths are /downloads/... at the start of a path. A host path that
+# merely contains the letters /downloads/ is left alone.
+replace_container_downloads() {
+  local text="$1" result="" prefix=""
+  while [[ "$text" == *'/downloads/'* ]]; do
+    prefix="${text%%/downloads/*}"
+    if [[ -z "$prefix" || "$prefix" == *[[:space:]] || "$prefix" == *'"' || "$prefix" == *"'" ]]; then
+      result="${result}${prefix}downloads/"
+    else
+      result="${result}${prefix}/downloads/"
+    fi
+    text="${text#*/downloads/}"
+  done
+  printf '%s%s' "$result" "$text"
+}
+
 shorten_download_line() {
   local line="$1" host
   host="${DOWNLOADS:-}"
@@ -350,7 +439,7 @@ shorten_download_line() {
   if [[ -n "$host" ]]; then
     line=$(replace_literal "$line" "${host}/" "downloads/")
   fi
-  line=$(replace_literal "$line" "/downloads/" "downloads/")
+  line=$(replace_container_downloads "$line")
   printf '%s' "$line"
 }
 
@@ -378,6 +467,27 @@ shorten_podman_output() {
 }
 # --- end download path display ---
 
+# -v splits on colon. A colon in the host path uses --mount, which splits on
+# comma. A path with both is left on -v.
+set_bind() {
+  local src="$1" dst="$2" mode="${3:-}"
+  if [[ "$src" == *:* || "$dst" == *:* ]] && [[ "$src" != *,* && "$dst" != *,* ]]; then
+    BIND_FLAG=--mount
+    if [[ -n "$mode" ]]; then
+      BIND_SPEC="type=bind,src=${src},dst=${dst},${mode}"
+    else
+      BIND_SPEC="type=bind,src=${src},dst=${dst}"
+    fi
+  else
+    BIND_FLAG=-v
+    if [[ -n "$mode" ]]; then
+      BIND_SPEC="${src}:${dst}:${mode}"
+    else
+      BIND_SPEC="${src}:${dst}"
+    fi
+  fi
+}
+
 run_podman() {
   local cmd
   cmd=(podman run --rm --pull=never --userns=keep-id)
@@ -389,13 +499,16 @@ run_podman() {
     cmd+=("${EXTRA_ENV_ARGS[@]}")
   fi
   cmd+=(-w /downloads)
-  cmd+=(-v "$DOWNLOADS:/downloads")
-  cmd+=(-v "$ROOT/server/config/yt-dlp.conf:/etc/yt-dlp/config:ro")
+  set_bind "$DOWNLOADS" /downloads
+  cmd+=("$BIND_FLAG" "$BIND_SPEC")
+  set_bind "$ROOT/server/config/yt-dlp.conf" /etc/yt-dlp/config ro
+  cmd+=("$BIND_FLAG" "$BIND_SPEC")
   if [[ ${#EXTRA_VOLUME_ARGS[@]} -gt 0 ]]; then
     cmd+=("${EXTRA_VOLUME_ARGS[@]}")
   fi
   if [[ "${MOUNT_COOKIES:-0}" == 1 ]]; then
-    cmd+=(-v "$COOKIES:/cookies/cookies.txt:ro")
+    set_bind "$COOKIES" /cookies/cookies.txt ro
+    cmd+=("$BIND_FLAG" "$BIND_SPEC")
   fi
   if [[ $# -gt 0 ]]; then
     cmd+=("$@")
@@ -695,11 +808,37 @@ cmd_download() {
     MOUNT_COOKIES=1
     cmd=(--cookies /cookies/cookies.txt)
   fi
+  if instagram_download_archive "$@"; then
+    cmd+=(--download-archive /downloads/instagram/.archive.txt)
+  fi
   if [[ ${#cmd[@]} -gt 0 ]]; then
     run_yt "${cmd[@]}" "$@"
   else
     run_yt "$@"
   fi
+}
+
+# 0 when this download is an Instagram URL and the caller did not already
+# name an archive. The shared Instagram archive then skips that id.
+instagram_download_archive() {
+  local arg lower seen_archive=0
+  for arg in "$@"; do
+    case "$arg" in
+      --download-archive|--download-archive=*) seen_archive=1 ;;
+    esac
+  done
+  if [[ "$seen_archive" -eq 1 ]]; then
+    return 1
+  fi
+  for arg in "$@"; do
+    lower=$(printf '%s' "$arg" | tr '[:upper:]' '[:lower:]')
+    case "$lower" in
+      http://instagram.com/*|https://instagram.com/*|http://www.instagram.com/*|https://www.instagram.com/*|http://m.instagram.com/*|https://m.instagram.com/*)
+        return 0
+        ;;
+    esac
+  done
+  return 1
 }
 
 cmd_saved() {
@@ -739,11 +878,11 @@ cmd_saved() {
   cmd+=(--ignore-errors)
   cmd+=(--sleep-requests 2)
   if [[ "$SAVED_HAS_LIST" == 1 ]]; then
-    # list_name is the collection. playlist_title is videos or images.
-    cmd+=(-o "/downloads/instagram/%(playlist_id)s/%(list_name)s/%(playlist_title)s/%(uploader|unknown)s - %(id)s.%(ext)s")
+    # <you>/Posts by <username>/<collection>/saved videos (or saved images).
+    cmd+=(-o "/downloads/instagram/%(playlist_id)s/Posts by %(channel|unknown)s/%(list_name)s/%(playlist_title)s/%(uploader|unknown)s - %(id)s.%(ext)s")
   else
-    # The plugin sets playlist_title to "saved videos" or "saved images".
-    cmd+=(-o "/downloads/instagram/%(playlist_id)s/%(playlist_title,saved)s/%(uploader|unknown)s - %(id)s.%(ext)s")
+    # <you>/Posts by <username>/saved videos (or saved images). channel is the username.
+    cmd+=(-o "/downloads/instagram/%(playlist_id)s/Posts by %(channel|unknown)s/%(playlist_title,saved)s/%(uploader|unknown)s - %(id)s.%(ext)s")
   fi
   if [[ "$INCLUDE" != "all" ]]; then
     cmd+=(--merge-output-format mp4 --embed-metadata)
@@ -847,6 +986,11 @@ cmd_run() {
   mkdir -p "$DOWNLOADS"
   MOUNT_COOKIES=0
   if [[ -f "$COOKIES" ]]; then
+    if cookies_look_like_youtube; then
+      check_youtube_cookies || return $?
+    else
+      check_cookies || return $?
+    fi
     MOUNT_COOKIES=1
   fi
   if [[ $# -eq 0 ]]; then
@@ -915,6 +1059,37 @@ normalize_path() {
   printf '%s\n' "$out"
 }
 
+# Resolve symlinks that exist. A missing leaf keeps the resolved parent,
+# so /tmp (a symlink to /private/tmp on macOS) still matches.
+physical_path() {
+  local path="$1" depth="${2:-0}" dir base target
+  if [[ "$depth" -gt 32 ]]; then
+    normalize_path "$path"
+    return
+  fi
+  path=$(normalize_path "$path")
+  if [[ "$path" == / ]]; then
+    printf '/\n'
+    return
+  fi
+  dir=$(dirname -- "$path")
+  base=$(basename -- "$path")
+  if [[ "$dir" != "/" ]]; then
+    dir=$(physical_path "$dir" "$depth")
+  fi
+  path=$(normalize_path "$dir/$base")
+  if [[ -L "$path" ]]; then
+    target=$(readlink "$path")
+    case "$target" in
+      /*) path="$target" ;;
+      *) path="$dir/$target" ;;
+    esac
+    physical_path "$path" $((depth + 1))
+    return
+  fi
+  printf '%s\n' "$path"
+}
+
 # Map a host path under DOWNLOADS to the container path /downloads/...
 container_media_path() {
   local input="$1"
@@ -923,7 +1098,7 @@ container_media_path() {
     echo "transcribe needs a file or folder under downloads." >&2
     return 2
   fi
-  downloads=$(normalize_path "$DOWNLOADS")
+  downloads=$(physical_path "$DOWNLOADS")
   case "$input" in
     /downloads|/downloads/*)
       norm=$(normalize_path "$input")
@@ -938,7 +1113,7 @@ container_media_path() {
       ;;
   esac
   if [[ "$input" != /* ]]; then
-    norm=$(normalize_path "$PWD/$input")
+    norm=$(physical_path "$PWD/$input")
     case "$norm" in
       "$downloads"|"$downloads"/*)
         rel="${norm#"$downloads"}"
@@ -946,9 +1121,9 @@ container_media_path() {
         return 0
         ;;
     esac
-    norm=$(normalize_path "$downloads/$input")
+    norm=$(physical_path "$downloads/$input")
   else
-    norm=$(normalize_path "$input")
+    norm=$(physical_path "$input")
   fi
   case "$norm" in
     "$downloads"|"$downloads"/*)
@@ -965,6 +1140,7 @@ cmd_transcribe() {
   local -a pass
   pass=()
   local taking_paths=0 arg key val mapped allow_download=1 replacing=0
+  local model="$WHISPER_MODEL"
   while [[ $# -gt 0 ]]; do
     arg="$1"
     shift
@@ -993,6 +1169,9 @@ cmd_transcribe() {
           echo "Missing value for $arg" >&2
           exit 2
         fi
+        if [[ "$arg" == --model ]]; then
+          model="$1"
+        fi
         pass+=("$arg" "$1")
         shift
         ;;
@@ -1002,6 +1181,9 @@ cmd_transcribe() {
         if [[ -z "$val" ]]; then
           echo "Missing value for $key" >&2
           exit 2
+        fi
+        if [[ "$key" == --model ]]; then
+          model="$val"
         fi
         pass+=("$key" "$val")
         ;;
@@ -1034,13 +1216,12 @@ cmd_transcribe() {
     -e "REELBOX_WHISPER_CACHE_DISPLAY=$WHISPER_CACHE"
     -e "REELBOX_DOWNLOADS_DISPLAY=$DOWNLOADS"
   )
-  EXTRA_VOLUME_ARGS=(-v "$WHISPER_CACHE:$WHISPER_MOUNT")
-  if [[ "$DRY_RUN" != 1 ]]; then
-    if [[ "$replacing" == 1 ]]; then
-      echo "re-transcribing with Whisper ${WHISPER_MODEL}" >&2
-    else
-      echo "transcribing with Whisper ${WHISPER_MODEL}" >&2
-    fi
+  set_bind "$WHISPER_CACHE" "$WHISPER_MOUNT"
+  EXTRA_VOLUME_ARGS=("$BIND_FLAG" "$BIND_SPEC")
+  if [[ "$replacing" == 1 ]]; then
+    echo "re-transcribing with Whisper ${model}" >&2
+  else
+    echo "transcribing with Whisper ${model}" >&2
   fi
   if [[ ${#pass[@]} -gt 0 ]]; then
     run_podman --entrypoint /usr/local/bin/reelbox-transcribe "$IMAGE" "${pass[@]}"
@@ -1294,6 +1475,7 @@ cookies_look_like_youtube() {
   local flag
   flag=$(awk -F '\t' '
     BEGIN { login = 0; session = 0 }
+    /^#HttpOnly_/ { sub(/^#HttpOnly_/, "", $1) }
     /^#/ || NF < 7 { next }
     {
       name = $6
@@ -1343,6 +1525,7 @@ check_youtube_cookies() {
   # $7 is the cookie value. The awk script never prints it.
   parsed=$(awk -F '\t' '
     BEGIN { login = 0; sapisid = 0; domains = 0; other = 0 }
+    /^#HttpOnly_/ { sub(/^#HttpOnly_/, "", $1) }
     /^#/ || NF < 7 { next }
     {
       domain = $1
@@ -1437,14 +1620,22 @@ youtube_move_images() {
     shopt -s nullglob
     restore_nullglob=1
   fi
-  local f base extra
+  local f base stem extra suffix
   for f in "$src"/*.jpg "$src"/*.jpeg "$src"/*.png "$src"/*.webp "$src"/*.gif; do
     [[ -f "$f" ]] || continue
     mkdir -p "$dest"
     base=$(basename "$f")
+    stem="${base%.*}"
     mv "$f" "$dest/"
+    # yt-dlp replaces the extension: still.info.json, not still.jpg.info.json.
+    for suffix in .info.json .description .txt .vtt .srt; do
+      extra="$src/${stem}${suffix}"
+      if [[ -f "$extra" ]]; then
+        mv "$extra" "$dest/"
+      fi
+    done
     for extra in "$src/$base".*; do
-      [[ -e "$extra" ]] || continue
+      [[ -f "$extra" ]] || continue
       mv "$extra" "$dest/"
     done
   done

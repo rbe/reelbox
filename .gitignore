@@ -6,6 +6,7 @@ secrets/cookies.txt
 pydeps/
 reports/
 dist/
+build/
 .claude/
 __pycache__/
 *.pyc

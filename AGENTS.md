@@ -2,11 +2,22 @@
 
 Reelbox downloads video, audio, and images with yt-dlp. The shippable output is the container image `ghcr.io/rbe/reelbox`.
 
-The Makefile is the interface. A laptop and CI run the same targets. Downloads and transcripts stay on `./reelbox`.
+The Makefile is the interface. A laptop and CI run the same targets. Workflow YAML calls `make`. Downloads and transcripts stay on `./reelbox`.
 
-Podman runs `./reelbox`. The host does not need Node. Building `@rbe/reelbox-client` needs Node. The HTTP API is `python3 -m server`. The contract is `shared/openapi.json`. The API has no authentication. Cookie files stay on the machine.
+Podman is the only container engine. The host does not need Node. Building `@rbe/reelbox-client` needs Node. The HTTP API is `python3 -m server`. The contract is `shared/openapi.json`. The API has no authentication. Cookie files stay on the machine.
 
-Do not commit private data. Cookies, `downloads/`, and `.env` stay out of git.
+Do not commit private data. Cookies, `downloads/`, and `.env` stay out of git. The image leaves out `.claude/`, `.cursor/`, `AGENTS.md`, and `docs/`. `.containerignore` keeps them out of the build.
+
+`.github/workflows/ci.yml` is the image workflow. Its jobs are `setup`, `build`, `test`, `publish-container`, and `report`. There is no docs job, because this repo does not render docs. `.github/workflows/publish-client.yml` publishes `@rbe/reelbox-client` and is not an image job. `build` and `test` both need `setup` and run together. `publish-container` needs `build` and `test`. It runs on a push to `main` and when `workflow_dispatch` selects it. A tag push does not publish. `report` is the last job. It still runs when an earlier job fails or is skipped, and it does not run when the workflow is cancelled.
+
+`publish-container` pushes `ghcr.io/rbe/reelbox` as `MAJOR.MINOR.PATCH-<run>` and `latest` when a `vMAJOR.MINOR.PATCH` tag is nearest. The version comes from `make version`: that tag, without the `v`, plus the GitHub run number. A nearer pre-release tag fails the publish. It will not invent a version. When no `v[0-9]*` tag exists and the clone is not shallow, the tag is the full commit SHA, and `latest`. After the push succeeds, the same job runs `cleanup-container-versions`, which keeps that version and one former. A skipped or failed publish deletes nothing. `setup` starts with `cleanup-actions-artifacts`.
+
+## Notes
+
+- [BUGS.md](docs/BUGS.md)
+- [WAVES.md](docs/WAVES.md)
+- [FEATURES.md](docs/FEATURES.md)
+- [docs/pipeline-rules.md](docs/pipeline-rules.md)
 
 Skills:
 

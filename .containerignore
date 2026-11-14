@@ -18,6 +18,7 @@ downloads
 .cache
 reports
 dist
+build
 **/__pycache__
 **/*.pyc
 **/*.pyo

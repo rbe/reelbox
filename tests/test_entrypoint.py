@@ -35,6 +35,13 @@ class EntrypointTests(unittest.TestCase):
         argv = entry.rewrite_cookie_args(['--cookies=/cookies/cookies.txt'])
         self.assertEqual(argv, ['--cookies=/tmp/cookies.txt'])
 
+    def test_stages_the_jar_only_when_the_command_reads_it(self):
+        entry = load_entrypoint()
+        self.assertTrue(entry.uses_cookie_mount(['--cookies', '/cookies/cookies.txt', '--no-update']))
+        self.assertTrue(entry.uses_cookie_mount(['--cookies=/cookies/cookies.txt']))
+        self.assertFalse(entry.uses_cookie_mount(['--no-update', 'https://example.com/a']))
+        self.assertFalse(entry.uses_cookie_mount(['--cookies', '/elsewhere/cookies.txt']))
+
 
 if __name__ == '__main__':
     unittest.main()

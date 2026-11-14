@@ -165,7 +165,9 @@ grep -q 'moved downloads/instagram/ada/saved videos/posted.mp4 -> downloads/inst
 grep -q 'moved downloads/instagram/ada/saved videos/override.mp4 -> downloads/instagram/ada/Posts by ada/Road/saved videos/override.mp4 (collection Road)' /tmp/meta-out
 grep -q 'moved downloads/instagram/ada/saved videos/titled.mp4 -> downloads/instagram/ada/Posts by titleuser/Trips/saved videos/titled.mp4 (collection Trips)' /tmp/meta-out
 grep -q 'moved downloads/instagram/ada/Posts by someone/saved videos/real.mp4 -> downloads/instagram/ada/Posts by someone/Trips/saved videos/real.mp4 (collection Trips)' /tmp/meta-out
-grep -q 'keep downloads/instagram/ada/Posts by someone/saved videos/brought.mp4 (the info json does not name one collection)' /tmp/meta-out
+if grep -q 'brought.mp4' /tmp/meta-out /tmp/meta-err; then
+  fail "a file already under Posts by someone should stay quiet"
+fi
 grep -q 'moved downloads/instagram/ada/Post by ada/saved videos/bare.mp4 -> downloads/instagram/ada/Posts by ada/saved videos/bare.mp4 (the info json does not name one collection)' /tmp/meta-out
 grep -q 'moved downloads/instagram/ada/Posts by ada/Post by ada/saved images/inner.jpg -> downloads/instagram/ada/Posts by ada/saved images/inner.jpg (the info json does not name one collection)' /tmp/meta-out
 if grep -q 'brought.mp4 ->' /tmp/meta-out; then
@@ -282,6 +284,90 @@ DOWNLOADS="$env_root" "$SCRIPT" >/tmp/move-env-out 2>/tmp/move-env-err
 grep -q 'keep downloads/instagram/ada/saved videos/keep.mp4 (the info json does not name an account)' /tmp/move-env-out
 if [[ ! -f "$env_root/instagram/ada/saved videos/keep.mp4" ]]; then
   fail "DOWNLOADS was not the directory that was read"
+fi
+
+echo "stems do not steal another file json"
+stems="$TMP/stems"
+sv="$stems/instagram/ada/saved videos"
+mkdir -p "$sv"
+printf 'gif' > "$sv/studio.gif.mp4"
+printf '%s\n' '{"uploader":"gifuser","channel":"gifuser","id":"gif"}' > "$sv/studio.gif.info.json"
+printf 'txt' > "$sv/studio.txt.mp4"
+printf '%s\n' '{"uploader":"txtuser","channel":"txtuser","id":"txt"}' > "$sv/studio.txt.info.json"
+"$SCRIPT" "$stems" >/tmp/stem-out 2>/tmp/stem-err
+if [[ ! -f "$stems/instagram/ada/Posts by gifuser/saved videos/studio.gif.mp4" ]]; then
+  fail "studio.gif.mp4 should move under the gif account"
+fi
+if [[ ! -f "$stems/instagram/ada/Posts by gifuser/saved videos/studio.gif.info.json" ]]; then
+  fail "studio.gif.info.json should stay with studio.gif.mp4"
+fi
+if [[ ! -f "$stems/instagram/ada/Posts by txtuser/saved videos/studio.txt.mp4" ]]; then
+  fail "studio.txt.mp4 should move under the txt account"
+fi
+if [[ ! -f "$stems/instagram/ada/Posts by txtuser/saved videos/studio.txt.info.json" ]]; then
+  fail "studio.txt.info.json should stay with studio.txt.mp4"
+fi
+if [[ -f "$stems/instagram/ada/Posts by gifuser/saved videos/studio.txt.info.json" ]]; then
+  fail "studio.gif.mp4 stole studio.txt.info.json"
+fi
+
+echo "the same stem in videos and images does not cross"
+pair="$TMP/pair"
+mkdir -p "$pair/instagram/ada/Posts by ada/saved videos" "$pair/instagram/ada/Posts by ada/saved images"
+printf 'vid' > "$pair/instagram/ada/Posts by ada/saved videos/same - ID.mp4"
+printf '%s\n' '{"uploader":"ada","channel":"ada","playlist_title":"saved videos"}' > "$pair/instagram/ada/Posts by ada/saved videos/same - ID.info.json"
+printf 'img' > "$pair/instagram/ada/Posts by ada/saved images/same - ID.jpg"
+printf '%s\n' '{"uploader":"ada","channel":"ada","playlist_title":"saved images"}' > "$pair/instagram/ada/Posts by ada/saved images/same - ID.info.json"
+"$SCRIPT" "$pair" >/tmp/pair-out 2>/tmp/pair-err
+if [[ -s /tmp/pair-err ]]; then
+  fail "a second look at files already in place should not warn: $(cat /tmp/pair-err)"
+fi
+if grep -q 'same - ID' /tmp/pair-out; then
+  fail "files already in Posts by should not be listed"
+fi
+if [[ "$(cat "$pair/instagram/ada/Posts by ada/saved videos/same - ID.info.json")" != '{"uploader":"ada","channel":"ada","playlist_title":"saved videos"}' ]]; then
+  fail "the video json was replaced"
+fi
+if [[ "$(cat "$pair/instagram/ada/Posts by ada/saved images/same - ID.info.json")" != '{"uploader":"ada","channel":"ada","playlist_title":"saved images"}' ]]; then
+  fail "the image json was pulled into the video folder"
+fi
+
+echo "username wins over the display name"
+names="$TMP/names"
+mkdir -p "$names/instagram/ada/saved videos"
+printf 'one' > "$names/instagram/ada/saved videos/single.mp4"
+printf '%s\n' '{"uploader":"NASA","channel":"nasa","playlist_title":"saved videos"}' > "$names/instagram/ada/saved videos/single.mp4.info.json"
+printf 'two' > "$names/instagram/ada/saved videos/slide.mp4"
+printf '%s\n' '{"uploader":"NASA","playlist":"Post by nasa","playlist_title":"Post by nasa"}' > "$names/instagram/ada/saved videos/slide.mp4.info.json"
+"$SCRIPT" "$names" >/tmp/names-out
+if [[ ! -f "$names/instagram/ada/Posts by nasa/saved videos/single.mp4" ]]; then
+  fail "a single post should use the username, not the display name"
+fi
+if [[ ! -f "$names/instagram/ada/Posts by nasa/saved videos/slide.mp4" ]]; then
+  fail "a carousel should use the same username folder"
+fi
+if [[ -d "$names/instagram/ada/Posts by NASA" ]]; then
+  fail "the display name must not be a second account folder"
+fi
+
+echo "a second run stays quiet"
+"$SCRIPT" "$names" >/tmp/names-out2 2>/tmp/names-err2
+if grep -E -q 'single\.mp4|slide\.mp4' /tmp/names-out2 /tmp/names-err2; then
+  fail "a second run should not mention files already in place"
+fi
+
+echo "DOWNLOADS in .env expands a variable"
+env_home="$TMP/env-home"
+env_checkout="$TMP/env-checkout"
+mkdir -p "$env_checkout/scripts" "$env_checkout/server" "$env_home/from-dotenv/instagram/ada/saved videos"
+cp "$SCRIPT" "$env_checkout/scripts/move-instagram-lists-once.sh"
+cp "$ROOT/server/reelbox" "$env_checkout/server/reelbox"
+printf 'saved' > "$env_home/from-dotenv/instagram/ada/saved videos/keep.mp4"
+printf '%s\n' 'export DOWNLOADS = $BOX/from-dotenv # comment' > "$env_checkout/.env"
+BOX="$env_home" env -u DOWNLOADS "$env_checkout/scripts/move-instagram-lists-once.sh" >/tmp/move-dotenv-out
+grep -q 'keep downloads/instagram/ada/saved videos/keep.mp4 (the info json does not name an account)' /tmp/move-dotenv-out
+if [[ ! -f "$env_home/from-dotenv/instagram/ada/saved videos/keep.mp4" ]]; then
+  fail ".env DOWNLOADS was not the directory that was read"
 fi
 
 echo "instagram list move tests passed"

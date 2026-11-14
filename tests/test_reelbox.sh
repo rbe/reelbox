@@ -260,7 +260,7 @@ if grep -q 'cookies.txt' /tmp/reelbox-out; then
 fi
 
 echo "make build runs podman build"
-( cd "$ROOT" && make -n build && make -n build CHANNEL=nightly && make -n setup ) >/tmp/reelbox-out
+( cd "$ROOT" && make -n _build && make -n _build CHANNEL=nightly && make -n _setup ) >/tmp/reelbox-out
 grep -q 'podman build' /tmp/reelbox-out
 grep -q 'YT_DLP_CHANNEL=stable' /tmp/reelbox-out
 grep -q 'YT_DLP_CHANNEL=nightly' /tmp/reelbox-out
@@ -926,6 +926,170 @@ if grep -q 'organize' "$REELBOX_SRC"; then
 fi
 if grep -q 'move-instagram-lists-once' "$REELBOX_SRC"; then
   fail "the one-shot move is not part of reelbox"
+fi
+
+echo "HttpOnly cookie lines count"
+printf '%s\n' '# Netscape HTTP Cookie File' > "$TMP/httponly.txt"
+printf '%s\n' '#HttpOnly_.instagram.com	TRUE	/	TRUE	0	sessionid	http-only-session' >> "$TMP/httponly.txt"
+printf '%s\n' '#HttpOnly_.instagram.com	TRUE	/	TRUE	0	csrftoken	http-only-csrf' >> "$TMP/httponly.txt"
+printf '%s\n' '#HttpOnly_.instagram.com	TRUE	/	TRUE	0	ds_user_id	http-only-user' >> "$TMP/httponly.txt"
+chmod 600 "$TMP/httponly.txt"
+COOKIES="$TMP/httponly.txt" "$REELBOX" instagram-check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'sessionid, csrftoken, ds_user_id present' /tmp/reelbox-out
+if grep -q 'http-only-session' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "httponly cookie value leaked"
+fi
+printf '%s\n' '#HttpOnly_.evil.example	TRUE	/	TRUE	0	sid	evil-secret' >> "$TMP/httponly.txt"
+if COOKIES="$TMP/httponly.txt" "$REELBOX" instagram-check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "an HttpOnly cookie on another site should fail the single-site check"
+fi
+grep -q 'Export only instagram.com' /tmp/reelbox-err
+if grep -q 'evil-secret' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "other-site httponly value leaked"
+fi
+
+echo "HttpOnly youtube login counts"
+printf '%s\n' '# Netscape HTTP Cookie File' > "$TMP/yt-httponly.txt"
+printf '%s\n' '#HttpOnly_.youtube.com	TRUE	/	TRUE	0	LOGIN_INFO	http-only-login' >> "$TMP/yt-httponly.txt"
+printf '%s\n' '#HttpOnly_.youtube.com	TRUE	/	TRUE	0	SAPISID	http-only-sapisid' >> "$TMP/yt-httponly.txt"
+chmod 600 "$TMP/yt-httponly.txt"
+DOWNLOADS="$TMP/downloads" COOKIES="$TMP/yt-httponly.txt" \
+  "$REELBOX" --dry-run youtube-saved >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'LOGIN_INFO and a SAPISID cookie present' /tmp/reelbox-out
+if grep -q 'http-only-login' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "httponly youtube login leaked"
+fi
+
+echo "run uses the same cookie checks"
+file=$(write_cookies 644)
+if COOKIES="$file" "$REELBOX" run --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "run should reject a world-readable jar"
+fi
+grep -q 'chmod 600' /tmp/reelbox-err
+file=$(write_cookies 600)
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" run --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
+grep -q -- '--cookies' /tmp/reelbox-out || true
+grep -q "$file:/cookies/cookies.txt" /tmp/reelbox-out
+DOWNLOADS="$TMP/downloads" COOKIES="$TMP/missing-run-cookies.txt" \
+  "$REELBOX" run --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
+if grep -q '/cookies/cookies.txt' /tmp/reelbox-out; then
+  fail "run without a cookies file should not mount one"
+fi
+
+echo "an instagram download uses the shared archive"
+file=$(write_cookies 600)
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" download --dry-run 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out
+grep -q '/downloads/instagram/.archive.txt' /tmp/reelbox-out
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
+if grep -q '/downloads/instagram/.archive.txt' /tmp/reelbox-out; then
+  fail "a non-instagram download should not use the instagram archive"
+fi
+
+echo "saved downloads use Posts by the username"
+file=$(write_cookies 600)
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out
+grep -F -q 'Posts\ by' /tmp/reelbox-out
+grep -F -q 'playlist_title\,saved' /tmp/reelbox-out
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" instagram-saved ada 'My Reels' --dry-run >/tmp/reelbox-out
+grep -F -q 'Posts\ by' /tmp/reelbox-out
+grep -q 'list_name' /tmp/reelbox-out
+if grep -q '/%(list_name)s/%(playlist_title)s' /tmp/reelbox-out && grep -q '/videos/' /tmp/reelbox-out; then
+  fail "a named collection should not use videos/"
+fi
+
+echo "a colon in DOWNLOADS uses a mount that keeps the colon"
+DOWNLOADS="$TMP/colon:box" COOKIES="$TMP/missing-cookies.txt" \
+  "$REELBOX" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
+grep -q -- '--mount' /tmp/reelbox-out
+grep -F -q "src=$TMP/colon:box" /tmp/reelbox-out
+grep -F -q 'dst=/downloads' /tmp/reelbox-out
+
+echo "transcribe --model is the banner"
+DOWNLOADS="$TMP/downloads" \
+  "$REELBOX" transcribe --dry-run --model tiny "$TMP/downloads/clip.mp4" >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'transcribing with Whisper tiny' /tmp/reelbox-err
+if grep -q 'transcribing with Whisper medium' /tmp/reelbox-err; then
+  fail "the banner ignored --model"
+fi
+DOWNLOADS="$TMP/downloads" \
+  "$REELBOX" transcribe --dry-run --model=small --force "$TMP/downloads/clip.mp4" >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 're-transcribing with Whisper small' /tmp/reelbox-err
+
+echo "a symlinked downloads directory accepts the real path"
+link_real="$TMP/link-real"
+mkdir -p "$link_real/instagram"
+printf 'x' > "$link_real/instagram/clip.mp4"
+ln -s "$link_real" "$TMP/link-downloads"
+DOWNLOADS="$TMP/link-downloads" \
+  "$REELBOX" transcribe --dry-run "$link_real/instagram/clip.mp4" >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q '/downloads/instagram/clip.mp4' /tmp/reelbox-out
+DOWNLOADS="$link_real" \
+  "$REELBOX" transcribe --dry-run "$TMP/link-downloads/instagram/clip.mp4" >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q '/downloads/instagram/clip.mp4' /tmp/reelbox-out
+
+echo "printed paths do not glue a foreign downloads directory"
+sed -n '/^# --- download path display (tested) ---$/,/^# --- end download path display ---$/p' "$REELBOX_SRC" > "$TMP/paths.sh"
+shown=$(DOWNLOADS=/Users/ada/reelbox/downloads bash -c 'source "$1"; shorten_download_line "/Users/ada/other/downloads/clip.mp4"' bash "$TMP/paths.sh")
+if [[ "$shown" != /Users/ada/other/downloads/clip.mp4 ]]; then
+  fail "a path outside DOWNLOADS lost its slash: $shown"
+fi
+shown=$(DOWNLOADS=/Users/ada/reelbox/downloads bash -c 'source "$1"; shorten_download_line "/Users/ada/reelbox/downloads/downloads/clip.mp4"' bash "$TMP/paths.sh")
+if [[ "$shown" != downloads/downloads/clip.mp4 ]]; then
+  fail "a downloads directory inside DOWNLOADS was glued: $shown"
+fi
+
+echo "expand_user_path leaves a literal dollar and expands the next variable"
+sed -n '/^# --- path settings (tested) ---$/,/^# --- end path settings ---$/p' "$REELBOX_SRC" > "$TMP/settings.sh"
+shown=$(HOME=/Users/ada BOX=data bash -c 'source "$1"; expand_user_path "/tmp/\$1/\$BOX"' bash "$TMP/settings.sh")
+if [[ "$shown" != '/tmp/$1/data' ]]; then
+  fail "\$1 corrupted the rest of the path: $shown"
+fi
+shown=$(HOME=/Users/ada BOX=data bash -c 'source "$1"; expand_user_path "/tmp/\${BOX}/x"' bash "$TMP/settings.sh")
+if [[ "$shown" != /tmp/data/x ]]; then
+  fail "\${BOX} was not expanded: $shown"
+fi
+
+echo "dotenv accepts export, spaces, and a trailing comment"
+mkdir -p "$TMP/dotenv-home"
+printf '%s\n' 'export DOWNLOADS = $BOX/from-dotenv # comment' > "$TMP/checkout/.env"
+BOX="$TMP/dotenv-home" HOME="$TMP/dotenv-home" env -u DOWNLOADS \
+  "$TMP/checkout/reelbox" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
+grep -q "$TMP/dotenv-home/from-dotenv:/downloads" /tmp/reelbox-out
+
+echo "youtube image sidecars use the stem, and a video with that stem stays"
+move_root="$TMP/stem-move"
+mkdir -p "$move_root/youtube/nasa/videos"
+printf 'video' > "$move_root/youtube/nasa/videos/clip.mp4"
+printf 'clip-meta' > "$move_root/youtube/nasa/videos/clip.info.json"
+printf 'photo' > "$move_root/youtube/nasa/videos/still.jpg"
+printf 'still-meta' > "$move_root/youtube/nasa/videos/still.info.json"
+printf 'words' > "$move_root/youtube/nasa/videos/still.txt"
+printf 'timed' > "$move_root/youtube/nasa/videos/still.vtt"
+printf 'legacy' > "$move_root/youtube/nasa/videos/still.jpg.info.json"
+awk '/^youtube_move_images\(\)/,/^}$/' "$REELBOX_SRC" > "$TMP/move.sh"
+DOWNLOADS="$move_root" bash -c 'source "$1"; youtube_move_images nasa' bash "$TMP/move.sh"
+if [[ ! -f "$move_root/youtube/nasa/videos/clip.mp4" || ! -f "$move_root/youtube/nasa/videos/clip.info.json" ]]; then
+  fail "a video and its info json should stay in videos"
+fi
+if [[ ! -f "$move_root/youtube/nasa/images/still.jpg" ]]; then
+  fail "the image should move"
+fi
+if [[ ! -f "$move_root/youtube/nasa/images/still.info.json" ]]; then
+  fail "still.info.json should move with the image"
+fi
+if [[ ! -f "$move_root/youtube/nasa/images/still.txt" || ! -f "$move_root/youtube/nasa/images/still.vtt" ]]; then
+  fail "transcripts should move with the image"
+fi
+if [[ ! -f "$move_root/youtube/nasa/images/still.jpg.info.json" ]]; then
+  fail "a legacy still.jpg.info.json should still move"
+fi
+if [[ -e "$move_root/youtube/nasa/videos/still.info.json" ]]; then
+  fail "still.info.json should leave videos"
 fi
 
 echo "reelbox script tests passed"

@@ -22,6 +22,7 @@ def _video_entry(entry_id, url):
     return {
         'id': entry_id,
         'uploader': 'someone',
+        'channel': 'someone',
         'formats': [{
             'url': url,
             'ext': 'mp4',
@@ -34,7 +35,7 @@ def _video_entry(entry_id, url):
 
 def _photo_entry(entry_id, candidates):
     return attach_images(
-        {'id': entry_id, 'uploader': 'someone', 'formats': []},
+        {'id': entry_id, 'uploader': 'someone', 'channel': 'someone', 'formats': []},
         {'media_type': 1, 'image_versions2': {'candidates': candidates}},
         images=True,
         split_folders=True,
@@ -50,7 +51,7 @@ def _carousel_entry():
             'title': 'Post by someone',
             'entries': [
                 _video_entry('SLIDEV', 'https://cdn.example/s.mp4'),
-                {'id': 'SLIDEP', 'uploader': 'someone', 'formats': []},
+                {'id': 'SLIDEP', 'uploader': 'someone', 'channel': 'someone', 'formats': []},
             ],
         },
         {
@@ -81,7 +82,10 @@ def _download_paths(entries, playlist_title='saved videos', outtmpl=None):
         'entries': entries,
     }
     if outtmpl is None:
-        outtmpl = '/downloads/instagram/%(playlist_id)s/%(playlist_title,saved)s/%(uploader|unknown)s - %(id)s.%(ext)s'
+        outtmpl = (
+            '/downloads/instagram/%(playlist_id)s/Posts by %(channel|unknown)s/'
+            '%(playlist_title,saved)s/%(uploader|unknown)s - %(id)s.%(ext)s'
+        )
     ydl = YoutubeDL({
         'quiet': True,
         'no_warnings': True,
@@ -255,6 +259,27 @@ class ImageTests(unittest.TestCase):
         attached = attach_images({'id': 'abc', 'formats': []}, media)
         self.assertEqual(len(attached['formats']), 2)
 
+    def test_cdn_jpg_conversion_wins_over_the_path_suffix(self):
+        media = {'image_versions2': {'candidates': [
+            {'url': 'https://cdn.example/photo.heic?stp=dst-jpg_e35', 'width': 1080, 'height': 1080},
+            {'url': 'https://cdn.example/photo.webp?stp=dst-jpg_e35_s640x640', 'width': 640, 'height': 640},
+            {'url': 'https://cdn.example/plain.heic', 'width': 1080, 'height': 1080},
+        ]}}
+        formats = image_formats(media)
+        self.assertEqual([item['ext'] for item in formats], ['jpg', 'jpg', 'heic'])
+
+    def test_same_width_candidates_keep_distinct_format_ids(self):
+        media = {'image_versions2': {'candidates': [
+            {'url': 'https://cdn.example/a.jpg', 'width': 1080, 'height': 1080},
+            {'url': 'https://cdn.example/b.jpg', 'width': 1080, 'height': 1350},
+        ]}}
+        formats = image_formats(media)
+        self.assertEqual(len({item['format_id'] for item in formats}), 2)
+        self.assertEqual([item['url'] for item in formats], [
+            'https://cdn.example/a.jpg',
+            'https://cdn.example/b.jpg',
+        ])
+
     def test_existing_video_formats_are_kept(self):
         info = {'formats': [{'url': 'https://cdn.example/video.mp4'}]}
         media = {'image_versions2': {'candidates': [{'url': 'https://cdn.example/a.jpg', 'width': 10}]}}
@@ -343,23 +368,21 @@ class ImageTests(unittest.TestCase):
             _carousel_entry(),
         ])
         self.assertEqual(paths, [
-            '/downloads/instagram/ada/saved videos/someone - VID.mp4',
-            '/downloads/instagram/ada/saved images/someone - PIC.webp',
-            '/downloads/instagram/ada/saved videos/someone - SLIDEV.mp4',
-            '/downloads/instagram/ada/saved images/someone - SLIDEP.jpg',
+            '/downloads/instagram/ada/Posts by someone/saved videos/someone - VID.mp4',
+            '/downloads/instagram/ada/Posts by someone/saved images/someone - PIC.webp',
+            '/downloads/instagram/ada/Posts by someone/saved videos/someone - SLIDEV.mp4',
+            '/downloads/instagram/ada/Posts by someone/saved images/someone - SLIDEP.jpg',
         ])
 
     def test_collection_splits_videos_and_images(self):
         photo = attach_images(
-            {'id': 'PIC', 'uploader': 'someone', 'formats': []},
+            {'id': 'PIC', 'uploader': 'someone', 'channel': 'someone', 'formats': []},
             {'media_type': 1, 'image_versions2': {'candidates': [
                 {'url': 'https://cdn.example/trip.jpg', 'width': 800, 'height': 800},
             ]}},
             images=True,
             split_folders=True,
             playlist_id='ada',
-            video_folder='videos',
-            image_folder='images',
             list_name='Trips',
         )
         video = attach_images(
@@ -368,24 +391,22 @@ class ImageTests(unittest.TestCase):
             images=True,
             split_folders=True,
             playlist_id='ada',
-            video_folder='videos',
-            image_folder='images',
             list_name='Trips',
         )
-        self.assertEqual(video['playlist_title'], 'videos')
-        self.assertEqual(photo['playlist_title'], 'images')
+        self.assertEqual(video['playlist_title'], 'saved videos')
+        self.assertEqual(photo['playlist_title'], 'saved images')
         self.assertEqual(video['list_name'], 'Trips')
         paths = _download_paths(
             [video, photo],
-            playlist_title='videos',
+            playlist_title='saved videos',
             outtmpl=(
-                '/downloads/instagram/%(playlist_id)s/%(list_name)s/'
+                '/downloads/instagram/%(playlist_id)s/Posts by %(channel|unknown)s/%(list_name)s/'
                 '%(playlist_title)s/%(uploader|unknown)s - %(id)s.%(ext)s'
             ),
         )
         self.assertEqual(paths, [
-            '/downloads/instagram/ada/Trips/videos/someone - VID.mp4',
-            '/downloads/instagram/ada/Trips/images/someone - PIC.jpg',
+            '/downloads/instagram/ada/Posts by someone/Trips/saved videos/someone - VID.mp4',
+            '/downloads/instagram/ada/Posts by someone/Trips/saved images/someone - PIC.jpg',
         ])
 
     def test_archived_video_stays_put_and_a_new_photo_downloads(self):
@@ -666,7 +687,7 @@ class ImageTests(unittest.TestCase):
         saved = _flat_entries(info.get('entries'))
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved[0]['list_name'], 'Trips')
-        self.assertEqual(saved[0]['playlist_title'], 'videos')
+        self.assertEqual(saved[0]['playlist_title'], 'saved videos')
         self.assertEqual(saved[0]['playlist_id'], 'ada')
         self.assertTrue(any(url.endswith('/collections/list/') for url in calls))
         self.assertTrue(any('/feed/collection/1819/posts/' in url for url in calls))
@@ -687,7 +708,7 @@ class ImageTests(unittest.TestCase):
         info = ie._real_extract('https://www.instagram.com/ada/saved/My-Reels/1819/')
         saved = _flat_entries(info.get('entries'))
         self.assertEqual(saved[0]['list_name'], 'My-Reels')
-        self.assertEqual(saved[0]['playlist_title'], 'videos')
+        self.assertEqual(saved[0]['playlist_title'], 'saved videos')
         self.assertEqual(calls, ['https://www.instagram.com/api/v1/feed/collection/1819/posts/'])
 
     def test_saved_feed_stays_out_of_a_list_folder(self):
@@ -707,6 +728,186 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(saved[0]['playlist_title'], 'saved videos')
         self.assertNotIn('list_name', saved[0])
         self.assertEqual(calls, ['https://www.instagram.com/api/v1/feed/saved/posts/'])
+
+
+class LayoutAndArchiveTests(unittest.TestCase):
+    def test_reels_carousel_drops_feed_video_slides(self):
+        from yt_dlp import YoutubeDL
+
+        ydl = YoutubeDL({'quiet': True, 'no_warnings': True})
+        ie = InstagramSavedIE(ydl)
+        carousel = {
+            'pk': 9400000,
+            'media_type': 8,
+            'product_type': 'carousel_container',
+            'user': {'username': 'nasa', 'pk': 9, 'full_name': 'NASA'},
+            'carousel_media': [
+                _api_video(9400001, 'https://cdn.example/reel.mp4', product_type='clips'),
+                _api_video(9400002, 'https://cdn.example/feed.mp4', product_type='feed'),
+                _api_photo(9400003, 'https://cdn.example/p.jpg'),
+            ],
+        }
+        ie._paginate = lambda *args, **kwargs: iter([{
+            'items': [{'media': carousel}],
+            'more_available': False,
+        }])
+        result = ydl.process_ie_result({
+            '_type': 'playlist',
+            'id': 'ada',
+            'title': 'saved videos',
+            'extractor': ie.IE_NAME,
+            'extractor_key': ie.ie_key(),
+            'entries': ie._saved_entries(
+                'ada', None, None, 'reels', split_folders=True, folder_title=None),
+        }, download=False)
+        saved = _flat_entries(result.get('entries'))
+        self.assertEqual(len(saved), 1)
+        self.assertTrue(saved[0]['formats'][0]['url'].endswith('reel.mp4'))
+        self.assertEqual(saved[0]['channel'], 'nasa')
+        self.assertEqual(saved[0]['uploader'], 'NASA')
+
+    def test_single_post_and_carousel_share_the_username_folder(self):
+        from yt_dlp import YoutubeDL
+
+        ydl = YoutubeDL({'quiet': True, 'no_warnings': True})
+        ie = InstagramSavedIE(ydl)
+        single = {
+            'pk': 9500001,
+            'media_type': 2,
+            'product_type': 'clips',
+            'user': {'username': 'esa.int', 'pk': 7, 'full_name': 'ESA'},
+            'video_versions': [{
+                'url': 'https://cdn.example/one.mp4',
+                'width': 720,
+                'height': 1280,
+                'type': 101,
+            }],
+        }
+        carousel = {
+            'pk': 9500002,
+            'media_type': 8,
+            'product_type': 'carousel_container',
+            'user': {'username': 'esa.int', 'pk': 7, 'full_name': 'ESA'},
+            'carousel_media': [
+                _api_video(9500003, 'https://cdn.example/slide.mp4', product_type='clips'),
+            ],
+        }
+        carousel['carousel_media'][0]['user'] = carousel['user']
+        entries = [
+            attach_images(ie._extract_product(single, get_comments=False), single,
+                          images=False, split_folders=True, playlist_id='ada'),
+            attach_images(ie._extract_product(carousel, get_comments=False), carousel,
+                          images=False, split_folders=True, playlist_id='ada', reel_only=True),
+        ]
+        outtmpl = (
+            '/downloads/instagram/%(playlist_id)s/Posts by %(channel|unknown)s/'
+            '%(playlist_title,saved)s/%(uploader|unknown)s - %(id)s.%(ext)s'
+        )
+        paths = _download_paths(entries, outtmpl=outtmpl)
+        self.assertEqual(len(paths), 2)
+        self.assertTrue(all('/Posts by esa.int/saved videos/' in path for path in paths), paths)
+        self.assertFalse(any('/Posts by ESA/' in path for path in paths), paths)
+        self.assertTrue(any(path.endswith('ESA - ' + entries[0]['id'] + '.mp4') or 'ESA - ' in path for path in paths))
+
+    def test_shared_archive_skips_an_id_recorded_by_another_instagram_command(self):
+        import tempfile
+
+        from yt_dlp import YoutubeDL
+
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / 'archive.txt'
+            archive.write_text('instagram VID\ninstagramaccount PIC\n', encoding='utf-8')
+            ydl = YoutubeDL({
+                'quiet': True,
+                'no_warnings': True,
+                'download_archive': str(archive),
+            })
+            self.assertTrue(ydl.in_download_archive({
+                'id': 'VID',
+                'extractor_key': 'InstagramSaved',
+            }))
+            self.assertTrue(ydl.in_download_archive({
+                'id': 'PIC',
+                'extractor_key': 'Instagram',
+            }))
+            self.assertTrue(ydl.in_download_archive({
+                'id': 'VID',
+                'extractor_key': 'InstagramAccount',
+            }))
+            self.assertFalse(ydl.in_download_archive({
+                'id': 'VID',
+                'extractor_key': 'Youtube',
+            }))
+            self.assertFalse(ydl.in_download_archive({
+                'id': 'OTHER',
+                'extractor_key': 'InstagramSaved',
+            }))
+
+    def test_config_skips_playlist_metafiles_and_post_by_folders(self):
+        import tempfile
+
+        from yt_dlp import YoutubeDL
+
+        conf = (ROOT / 'server' / 'config' / 'yt-dlp.conf').read_text(encoding='utf-8')
+        self.assertIn('--write-info-json', conf)
+        self.assertIn('--no-write-playlist-metafiles', conf)
+        allow_playlist_files = '--no-write-playlist-metafiles' not in conf
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / 'slide.mp4'
+            source.write_bytes(b'video-bytes')
+            out = root / 'downloads'
+            slide = _video_entry('SLIDE', source.as_uri())
+            slide['channel'] = 'nasa'
+            slide['uploader'] = 'NASA'
+            info = attach_images(
+                {
+                    '_type': 'playlist',
+                    'id': 'SHORT',
+                    'title': 'Post by nasa',
+                    'uploader': 'NASA',
+                    'channel': 'nasa',
+                    'extractor': 'instagram:saved',
+                    'extractor_key': 'InstagramSaved',
+                    'entries': [slide],
+                },
+                {
+                    'media_type': 8,
+                    'user': {'username': 'nasa'},
+                    'carousel_media': [{'media_type': 2, 'product_type': 'clips'}],
+                },
+                images=False,
+                split_folders=True,
+                playlist_id='ada',
+            )
+            info['entries'][0]['formats'][0]['url'] = source.as_uri()
+            info['entries'][0]['formats'][0]['ext'] = 'mp4'
+            YoutubeDL({
+                'quiet': True,
+                'no_warnings': True,
+                'noprogress': True,
+                'enable_file_urls': True,
+                'writeinfojson': True,
+                'allow_playlist_files': allow_playlist_files,
+                'outtmpl': {
+                    'default': str(
+                        out / '%(playlist_id)s/Posts by %(channel|unknown)s/'
+                        '%(playlist_title,saved)s/%(uploader|unknown)s - %(id)s.%(ext)s'
+                    ),
+                },
+            }).process_ie_result({
+                '_type': 'playlist',
+                'id': 'ada',
+                'title': 'saved videos',
+                'extractor': 'instagram:saved',
+                'extractor_key': 'InstagramSaved',
+                'entries': [info],
+            }, download=True)
+            files = [path.relative_to(out).as_posix() for path in out.rglob('*') if path.is_file()]
+            self.assertTrue(any(name.endswith('.info.json') for name in files), files)
+            self.assertFalse(any('/Post by ' in f'/{name}' for name in files), files)
+            self.assertFalse(any(name.startswith('SHORT/') or '/SHORT/' in name for name in files), files)
+            self.assertTrue(any(name.startswith('ada/Posts by nasa/saved videos/') and name.endswith('.mp4') for name in files), files)
 
 
 class RegistrationTests(unittest.TestCase):
