@@ -5,15 +5,18 @@
 # master runs publish-container for ghcr.io/rbe/reelbox after build and
 # test succeed. The push tags MAJOR.MINOR.PATCH-<run> from the nearest
 # vMAJOR.MINOR.PATCH tag and the GitHub run number, plus latest on that
-# same image. After the push succeeds, that job keeps the published
-# package version and one former. Any other branch stops before publish.
+# same image. When no vMAJOR.MINOR.PATCH tag exists, the tag is the
+# commit SHA. Publish does not invent a version number. After the push
+# succeeds, that job keeps the published package version and one former.
+# Any other branch stops before publish.
 # workflow_dispatch starts one selected job, including publish-container.
 # Choosing publish-container also runs the jobs that produce the tested
 # image, pushes that image, then runs report. Each job deletes image and
 # pydeps artifacts that are at least one hour old before it uploads.
-# The current run's archive stays. New image and pydeps artifacts are
-# kept for one day. The image archive is hundreds of megabytes, and a
-# longer keep fills Actions storage.
+# The current run's archive stays. New image and pydeps artifacts, and
+# the run logs, are kept for one day. The report is kept for 14 days.
+# The image archive is hundreds of megabytes, and a longer keep fills
+# Actions storage.
 
 name: CI
 
@@ -90,6 +93,7 @@ jobs:
           name: run-setup
           path: reports/setup.txt
           if-no-files-found: ignore
+          retention-days: 1
 
   build:
     needs: setup
@@ -144,6 +148,7 @@ jobs:
           name: run-build
           path: reports/build.txt
           if-no-files-found: ignore
+          retention-days: 1
 
   test:
     needs: setup
@@ -198,6 +203,7 @@ jobs:
           name: run-test
           path: reports/
           if-no-files-found: ignore
+          retention-days: 1
 
   publish-container:
     needs:
@@ -295,6 +301,7 @@ jobs:
             reports/publish-container.txt
             reports/cleanup-package-versions.txt
           if-no-files-found: ignore
+          retention-days: 1
 
   report:
     needs:
@@ -340,3 +347,4 @@ jobs:
           name: report
           path: reports/
           if-no-files-found: error
+          retention-days: 14

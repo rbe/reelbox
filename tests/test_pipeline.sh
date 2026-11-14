@@ -174,16 +174,20 @@ fi
 grep -q 'actions/checkout@v7' "$workflow" || fail "checkout is not the latest major"
 grep -q 'actions/setup-python@v7' "$workflow" || fail "setup-python is not the latest major"
 grep -q 'actions/upload-artifact@v7' "$workflow" || fail "upload-artifact is not the latest major"
-artifact_kept_one_day() {
-  awk -v artifact="$1" '
+artifact_retention() {
+  awk -v artifact="$1" -v days="$2" '
     $0 ~ ("name: " artifact "$") { hit = 1; next }
-    hit && /retention-days: 1/ { found = 1; exit }
+    hit && $0 ~ ("retention-days: " days "$") { found = 1; exit }
     hit && /^      - / { exit }
     END { exit found ? 0 : 1 }
   ' "$workflow"
 }
-artifact_kept_one_day image || fail "image artifact is not kept for one day"
-artifact_kept_one_day pydeps || fail "pydeps artifact is not kept for one day"
+artifact_retention image 1 || fail "image artifact is not kept for one day"
+artifact_retention pydeps 1 || fail "pydeps artifact is not kept for one day"
+for artifact in run-setup run-build run-test run-publish; do
+  artifact_retention "$artifact" 1 || fail "${artifact} is not kept for one day"
+done
+artifact_retention report 14 || fail "report artifact is kept for longer than 14 days"
 grep -q 'actions/download-artifact@v8' "$workflow" || fail "download-artifact is not the latest major"
 grep -q 'docker/login-action@v4' "$workflow" || fail "docker login is not the latest major"
 
@@ -203,6 +207,7 @@ grep -q 'docker load -i "dist/image.tar"' "$dry" || fail "publish-container does
 grep -q 'docker push' "$dry" || fail "publish-container does not push the loaded image"
 grep -F -q 'scripts/publish_version.py' "$dry" || fail "publish-container does not resolve the version from git"
 grep -F -q 'dest_version="ghcr.io/rbe/reelbox:$version_tag"' "$dry" || fail "publish-container does not tag MAJOR.MINOR.PATCH-<run>"
+grep -F -q '[0-9a-f]{40}' "$dry" || fail "publish-container refuses the commit SHA"
 grep -F -q 'dest_latest="ghcr.io/rbe/reelbox:latest"' "$dry" || fail "publish-container does not tag latest"
 grep -F -q 'docker push "$dest_version"' "$dry" || fail "publish-container does not push the semver build tag"
 grep -F -q 'docker push "$dest_latest"' "$dry" || fail "publish-container does not push latest"
@@ -342,7 +347,7 @@ for needle in \
   grep -q "$needle" tests/test_cleanup_package_versions.py || fail "cleanup contract lost ${needle}"
 done
 for needle in \
-  test_no_tag_fails \
+  test_no_tag_uses_the_commit_sha \
   test_strips_v_and_appends_run_number \
   test_ignores_edge_and_sha_tags
  do

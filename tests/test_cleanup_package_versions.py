@@ -229,9 +229,27 @@ class CleanupCommandTests(unittest.TestCase):
                 self.assertIn("deleted=0", report)
                 self.assertNotIn("super-secret-token", proc.stdout + proc.stderr + report)
 
-    def test_sha_edge_and_latest_tags_delete_nothing(self):
+    def test_commit_sha_is_a_published_tag(self):
         sha = "a" * 40
-        for tag in (sha, "edge", "latest", "v1.0.0-4", "abc123"):
+        self.assertTrue(cleanup.is_published_tag(sha))
+        self.assertTrue(cleanup.is_published_tag("1.2.3-4"))
+        for tag in ("edge", "latest", "abc123", "v1.0.0-4", "A" * 40, sha + "-1"):
+            self.assertFalse(cleanup.is_published_tag(tag), tag)
+
+    def test_commit_sha_keeps_current_and_one_former(self):
+        sha = "b" * 40
+        older = "c" * 40
+        versions = [
+            version(1, "2024-01-01T00:00:00Z", [older]),
+            version(2, "2024-02-01T00:00:00Z", ["1.0.0-2"]),
+            version(3, "2024-03-01T00:00:00Z", [sha, "latest"]),
+        ]
+        plan = cleanup.plan_cleanup(versions, sha)
+        self.assertEqual([item.id for item in plan.keep], [3, 2])
+        self.assertEqual(plan.delete_ids, [1])
+
+    def test_edge_latest_and_short_names_delete_nothing(self):
+        for tag in ("edge", "latest", "v1.0.0-4", "abc123"):
             with self.subTest(tag=tag):
                 publish = f"result=pushed\ntag={tag}\nimage_name=ghcr.io/rbe/reelbox\n"
                 proc, report = self.run_cleanup(publish)

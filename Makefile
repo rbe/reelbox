@@ -7,7 +7,7 @@
 #   make build IMAGE=reelbox:local ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
 #   make test
 #   make report              write reports/report.txt from the collected logs
-#   make publish-container   push MAJOR.MINOR.PATCH-<run> and latest
+#   make publish-container   push MAJOR.MINOR.PATCH-<run> or the commit SHA, and latest
 #   make cleanup-package-versions
 #                            after that push, keep the published version and one former
 #   make cleanup-actions-artifacts
@@ -15,6 +15,7 @@
 
 # The image name is overridden by the workflow so a rename is one place.
 # The published tag is the nearest vMAJOR.MINOR.PATCH tag plus GITHUB_RUN_NUMBER.
+# With no such tag, the tag is the commit SHA. Publish does not invent a version.
 IMAGE_NAME ?= ghcr.io/rbe/reelbox
 VERSION ?= local
 CHANNEL ?= stable
@@ -130,10 +131,18 @@ publish-container:
 		printf '%s\n' "image_name=$(IMAGE_NAME)" "result=failed" "reason=version" > "$(REPORTS)/publish.txt"; \
 		exit 1; \
 	}; \
-	printf '%s\n' "$$version_tag" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$$' || { \
+	if printf '%s\n' "$$version_tag" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$$'; then \
+		semver="$${version_tag%-*}"; \
+		build_number="$${version_tag##*-}"; \
+		git_tag="v$$semver"; \
+	elif printf '%s\n' "$$version_tag" | grep -Eq '^[0-9a-f]{40}$$'; then \
+		semver=""; \
+		build_number=""; \
+		git_tag=""; \
+	else \
 		echo "Refusing to publish '$$version_tag'."; \
 		exit 1; \
-	}; \
+	fi; \
 	case "$$version_tag" in \
 		latest|edge) \
 			echo "Refusing to publish '$$version_tag'."; \
@@ -145,9 +154,6 @@ publish-container:
 		exit 1; \
 	fi; \
 	loaded="$$(head -n 1 "$(IMAGE_REF)")"; \
-	semver="$${version_tag%-*}"; \
-	build_number="$${version_tag##*-}"; \
-	git_tag="v$$semver"; \
 	dest_version="$(IMAGE_NAME):$$version_tag"; \
 	dest_latest="$(IMAGE_NAME):latest"; \
 	mkdir -p "$(REPORTS)"; \
@@ -174,9 +180,9 @@ publish-container:
 		printf '%s\n' "image_ref=$$dest_version"; \
 		printf '%s\n' "tag=$$version_tag"; \
 		printf '%s\n' "also_tag=latest"; \
-		printf '%s\n' "git_tag=$$git_tag"; \
-		printf '%s\n' "semver=$$semver"; \
-		printf '%s\n' "build=$$build_number"; \
+		if [ -n "$$git_tag" ]; then printf '%s\n' "git_tag=$$git_tag"; fi; \
+		if [ -n "$$semver" ]; then printf '%s\n' "semver=$$semver"; fi; \
+		if [ -n "$$build_number" ]; then printf '%s\n' "build=$$build_number"; fi; \
 		printf '%s\n' "engine=$$engine"; \
 		printf '%s\n' "result=pushed"; \
 		if [ -n "$$digest" ]; then printf '%s\n' "digest=$$digest"; fi; \
@@ -184,8 +190,8 @@ publish-container:
 	printf '%s\n' "publish.image_ref=$$dest_version"; \
 	printf '%s\n' "publish.tag=$$version_tag"; \
 	printf '%s\n' "publish.also_tag=latest"; \
-	printf '%s\n' "publish.git_tag=$$git_tag"; \
-	printf '%s\n' "publish.build=$$build_number"; \
+	if [ -n "$$git_tag" ]; then printf '%s\n' "publish.git_tag=$$git_tag"; fi; \
+	if [ -n "$$build_number" ]; then printf '%s\n' "publish.build=$$build_number"; fi; \
 	printf '%s\n' "publish.result=pushed"; \
 	if [ -n "$$digest" ]; then printf '%s\n' "publish.digest=$$digest"; fi
 

@@ -42,6 +42,16 @@ def init_repo(repo):
     git(repo, "commit", "--allow-empty", "-m", "start")
 
 
+def head_sha(repo):
+    result = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        check=True,
+        text=True,
+        capture_output=True,
+    )
+    return result.stdout.strip()
+
+
 class PublishVersionTests(unittest.TestCase):
     def test_strips_v_and_appends_run_number(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -54,13 +64,16 @@ class PublishVersionTests(unittest.TestCase):
         self.assertNotEqual(published, "latest")
         self.assertNotEqual(published, "edge")
 
-    def test_no_tag_fails(self):
+    def test_no_tag_uses_the_commit_sha(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             init_repo(repo)
-            with self.assertRaises(publish_version.NoVersion) as caught:
-                publish_version.resolve(repo, "4")
-        self.assertIn("will not invent a version", str(caught.exception))
+            sha = head_sha(repo)
+            self.assertEqual(publish_version.resolve(repo, "4"), sha)
+            self.assertEqual(publish_version.resolve(repo, ""), sha)
+        self.assertEqual(len(sha), 40)
+        self.assertNotIn("-", sha)
+        self.assertNotEqual(sha, "0.0.0-4")
 
     def test_ignores_edge_and_sha_tags(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -107,9 +120,10 @@ class PublishVersionTests(unittest.TestCase):
                     repo = Path(tmp)
                     init_repo(repo)
                     git(repo, "tag", tag)
-                    with self.assertRaises(publish_version.NoVersion) as caught:
-                        publish_version.resolve(repo, "1")
-                self.assertIn("will not invent a version", str(caught.exception))
+                    published = publish_version.resolve(repo, "1")
+                    sha = head_sha(repo)
+                self.assertEqual(published, sha)
+                self.assertNotIn(tag.lstrip("v"), published)
 
     def test_missing_or_zero_run_number_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -157,11 +171,12 @@ class PublishVersionTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stdout, "1.0.0-15\n")
 
-    def test_cli_fails_without_a_tag(self):
+    def test_cli_prints_the_commit_sha_without_a_tag(self):
         script = Path(__file__).resolve().parents[1] / "scripts" / "publish_version.py"
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             init_repo(repo)
+            sha = head_sha(repo)
             env = os.environ.copy()
             env["GITHUB_RUN_NUMBER"] = "4"
             proc = subprocess.run(
@@ -171,9 +186,9 @@ class PublishVersionTests(unittest.TestCase):
                 text=True,
                 capture_output=True,
             )
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertEqual(proc.stdout, "")
-        self.assertIn("will not invent a version", proc.stderr)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout, sha + "\n")
+        self.assertNotIn("0.0.0", proc.stdout)
 
 
 if __name__ == "__main__":

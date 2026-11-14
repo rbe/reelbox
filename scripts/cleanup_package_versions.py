@@ -22,7 +22,7 @@ from pathlib import Path
 
 
 PUBLISHED_TAG = re.compile(
-    r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[1-9][0-9]*$"
+    r"^(?:(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-[1-9][0-9]*|[0-9a-f]{40})$"
 )
 API_VERSION = "2022-11-28"
 ATTEMPTS = 6
@@ -318,6 +318,11 @@ class GitHub:
             raise GitHubError(status, f"GitHub delete failed: {status}")
 
 
+def is_published_tag(tag: str) -> bool:
+    """A semver build tag, or the commit SHA used when no version tag exists."""
+    return PUBLISHED_TAG.fullmatch(tag or "") is not None
+
+
 def reports_dir() -> Path:
     return Path(os.environ.get("REPORTS", "reports"))
 
@@ -336,9 +341,9 @@ def main() -> int:
     if publish.get("result") != "pushed":
         return refuse("publish did not succeed; deleted nothing")
     tag = publish.get("tag", "")
-    if PUBLISHED_TAG.fullmatch(tag) is None:
+    if not is_published_tag(tag):
         return refuse(
-            f"publish tag {tag!r} is not MAJOR.MINOR.PATCH-<run>; deleted nothing",
+            f"publish tag {tag!r} is not MAJOR.MINOR.PATCH-<run> or a commit SHA; deleted nothing",
             current_tag=tag,
         )
     image_name = publish.get("image_name") or os.environ.get("IMAGE_NAME", "")

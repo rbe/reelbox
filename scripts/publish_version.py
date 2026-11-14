@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Print the tag publish-container pushes for ghcr.io/rbe/reelbox.
 
-The tag is MAJOR.MINOR.PATCH-<run>. MAJOR.MINOR.PATCH is the nearest
-vMAJOR.MINOR.PATCH tag reachable from HEAD, without the leading v.
-<run> is GITHUB_RUN_NUMBER. A missing tag, a shallow clone, or a missing
-run number fails the publish instead of inventing a version.
+The tag is MAJOR.MINOR.PATCH-<run> when a vMAJOR.MINOR.PATCH tag is
+reachable from HEAD. The leading v is removed. <run> is GITHUB_RUN_NUMBER.
+When no such tag exists, the tag is the full commit SHA. A shallow clone,
+a missing run number on a real version tag, or a failed git command still
+fails the publish instead of inventing a version number.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from pathlib import Path
 
 SEMVER_TAG = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 RUN_NUMBER = re.compile(r"^[1-9][0-9]*$")
+COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
 class NoVersion(Exception):
@@ -119,8 +121,23 @@ def collect_candidates(repo: Path) -> list[tuple[str, int]]:
     return found
 
 
+def commit_sha(repo: Path) -> str:
+    """Full HEAD SHA. An empty version is this commit, not an invented number."""
+    sha = git(repo, "rev-parse", "--verify", "HEAD").strip()
+    if COMMIT_SHA.fullmatch(sha) is None:
+        raise NoVersion(
+            f"HEAD {sha!r} is not a commit SHA. Publish will not invent a version."
+        )
+    return sha
+
+
 def resolve(repo: Path, run_number: str) -> str:
-    return format_tag(choose_tag(collect_candidates(repo)), run_number)
+    candidates = collect_candidates(repo)
+    try:
+        git_tag = choose_tag(candidates)
+    except NoVersion:
+        return commit_sha(repo)
+    return format_tag(git_tag, run_number)
 
 
 def main() -> int:

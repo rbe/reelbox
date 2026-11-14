@@ -425,7 +425,7 @@ file_list=$(find "$REPORTS" -type f ! -name report.txt ! -name summary.txt | sor
   printf '%s\n' "Run number: $(blank "${GITHUB_RUN_NUMBER:-}" "not recorded")"
   printf '%s\n' "Run attempt: $(blank "${GITHUB_RUN_ATTEMPT:-}" "not recorded")"
   printf '%s\n' "Selected job: ${selected_label}"
-  printf '%s\n' "Published tag: MAJOR.MINOR.PATCH-<run number> from the nearest vMAJOR.MINOR.PATCH tag on the commit, plus latest on that same image. No v* tag fails publish."
+  printf '%s\n' "Published tag: MAJOR.MINOR.PATCH-<run number> from the nearest vMAJOR.MINOR.PATCH tag on the commit, plus latest on that same image. When no vMAJOR.MINOR.PATCH tag exists, the tag is the commit SHA."
   printf '%s\n' "Workflow image: ${image_name}"
   printf '%s\n' "Report runner: $(blank "${RUNNER_OS:-}" "unknown")/$(blank "${RUNNER_ARCH:-}" "unknown")"
   printf '%s\n' "Report assembled: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -524,7 +524,7 @@ file_list=$(find "$REPORTS" -type f ! -name report.txt ! -name summary.txt | sor
   printf '%s\n' "Deno is installed in the image. This report does not start the image to read its version."
 
   printf '\n%s\n%s\n' "Process" "-------"
-  printf '%s\n' "setup has no needs. build and test both wait for setup and run together. publish-container waits for build and test. It runs on a push to main or master after those two succeed, and when Run workflow selects publish-container. It pushes MAJOR.MINOR.PATCH-<run number> from the nearest vMAJOR.MINOR.PATCH tag, and latest on that same image. After the push succeeds it keeps that package version and one former. A skipped or failed publish deletes nothing. report is the last job. It waits for setup, build, test, and publish-container, and it still runs when publish-container is skipped or when an earlier job fails. It does not run when the workflow is cancelled."
+  printf '%s\n' "setup has no needs. build and test both wait for setup and run together. publish-container waits for build and test. It runs on a push to main or master after those two succeed, and when Run workflow selects publish-container. It pushes MAJOR.MINOR.PATCH-<run number> from the nearest vMAJOR.MINOR.PATCH tag, or the commit SHA when that tag is missing, and latest on that same image. After the push succeeds it keeps that package version and one former. A skipped or failed publish deletes nothing. report is the last job. It waits for setup, build, test, and publish-container, and it still runs when publish-container is skipped or when an earlier job fails. It does not run when the workflow is cancelled."
   printf '%s\n' "This run: event $(blank "$event_name" "not recorded"), ref $(blank "$ref" "not recorded"), selected job ${selected_label}."
   printf '%s\n' "make setup output is setup.txt. make build output is build.txt. make test output is make-test.txt, split across unittest.txt, coverage.txt, coverage.xml, and the test-*.txt script logs. make publish-container output is publish-container.txt. publish.txt is the structured push record when the publish job ran. cleanup-package-versions.txt is the package cleanup record."
 
