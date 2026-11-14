@@ -39,10 +39,10 @@ RUN apt-get update \
        fi \
     && pip install --no-cache-dir "faster-whisper==1.2.1" "av==16.1.0"
 
-COPY plugins/instagram-saved/yt_dlp_plugins /etc/yt-dlp/plugins/instagram-saved/yt_dlp_plugins
-COPY config/yt-dlp.conf /etc/yt-dlp/config
-COPY image/entrypoint.py /usr/local/bin/reelbox-entrypoint
-COPY image/transcribe.py /usr/local/bin/reelbox-transcribe
+COPY server/plugins/instagram-saved/yt_dlp_plugins /etc/yt-dlp/plugins/instagram-saved/yt_dlp_plugins
+COPY server/config/yt-dlp.conf /etc/yt-dlp/config
+COPY server/image/entrypoint.py /usr/local/bin/reelbox-entrypoint
+COPY server/image/transcribe.py /usr/local/bin/reelbox-transcribe
 
 # Fail the build if a recommended dependency is missing, or if the
 # saved-posts plugin was not discovered the way a real download loads it.

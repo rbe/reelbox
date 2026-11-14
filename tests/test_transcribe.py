@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 
 def load_transcribe():
-    path = Path(__file__).resolve().parents[1] / 'image' / 'transcribe.py'
+    path = Path(__file__).resolve().parents[1] / 'server' / 'image' / 'transcribe.py'
     spec = importlib.util.spec_from_file_location('reelbox_transcribe', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

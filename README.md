@@ -252,7 +252,7 @@ podman run --rm --pull=never --userns=keep-id \
   -e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache \
   -w /downloads \
   -v "$DOWNLOADS:/downloads" \
-  -v "$PWD/config/yt-dlp.conf:/etc/yt-dlp/config:ro" \
+  -v "$PWD/server/config/yt-dlp.conf:/etc/yt-dlp/config:ro" \
   -v "$PWD/secrets/cookies.txt:/cookies/cookies.txt:ro" \
   reelbox:local \
   --cookies /cookies/cookies.txt \
@@ -270,7 +270,7 @@ podman run --rm --pull=never --userns=keep-id \
 
 `--pull=never` keeps Podman from looking up the image name on a registry during a download. The left side of each `-v` is a path on the host. The right side is a path inside the container. Cookies and the config file are mounted read-only. On startup the image copies `/cookies/cookies.txt` to a writable file under `/tmp`, because yt-dlp saves the jar on exit and must not rewrite the original.
 
-`config/yt-dlp.conf` sets the defaults from the yt-dlp README that matter here: no self-update (rebuild the image instead), Windows-safe filenames, a one-second pause between requests, and an output path under `/downloads`. Flags on the command line override the file.
+`server/config/yt-dlp.conf` sets the defaults from the yt-dlp README that matter here: no self-update (rebuild the image instead), Windows-safe filenames, a one-second pause between requests, and an output path under `/downloads`. Flags on the command line override the file.
 
 ## When Instagram or YouTube breaks
 
@@ -295,9 +295,21 @@ make build ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
 - Datacenter IP addresses are often blocked by Instagram. Run the image from a residential network. A cloud server often fails even with valid cookies.
 - `downloads/` and `secrets/cookies.txt` are gitignored. Don't commit them, and don't paste a cookie file into a chat.
 
+## HTTP API
+
+`python3 -m server` serves the same commands at `http://127.0.0.1:8787`. The contract is [`shared/openapi.json`](shared/openapi.json). Each path runs one existing `./reelbox` command. Reelbox had no HTTP API before this. There is no authentication, because the command line has none. Cookie files stay on the machine; JSON requests do not carry them.
+
+A depending app uses `@rbe/reelbox-client` after a `client-vMAJOR.MINOR.PATCH` release. The package version is that tag with `client-v` removed. For tag `client-v0.1.0` the dependency line is:
+
+```json
+"@rbe/reelbox-client": "0.1.0"
+```
+
+GitHub Packages also needs `@rbe:registry=https://npm.pkg.github.com` in `.npmrc`. Publishing that package is `.github/workflows/publish-client.yml`. It is not the image pipeline, and a merge does not run it.
+
 ## Pipeline
 
-`.github/workflows/ci.yml` is the only workflow. Each job calls the Makefile target with the same name. The diagram is each job's `needs` entry. A push to `main` or `master` publishes `ghcr.io/rbe/reelbox` after `build` and `test` succeed. Any other branch does not publish, and the report job still writes its artifact. **Run workflow** starts the one job you pick. Choosing `publish-container` also runs `setup`, `build`, and `test`, pushes the image, and then runs `report`. Choosing `report` runs `report` after the other jobs are finished or skipped. The published version comes from the nearest `vMAJOR.MINOR.PATCH` git tag and the GitHub run number. If that tag is missing, publish fails. The image archive stays in the `image` artifact for one day.
+`.github/workflows/ci.yml` is the image workflow. Each job calls the Makefile target with the same name. The diagram is each job's `needs` entry. A push to `main` or `master` publishes `ghcr.io/rbe/reelbox` after `build` and `test` succeed. Any other branch does not publish, and the report job still writes its artifact. **Run workflow** starts the one job you pick. Choosing `publish-container` also runs `setup`, `build`, and `test`, pushes the image, and then runs `report`. Choosing `report` runs `report` after the other jobs are finished or skipped. The published version comes from the nearest `vMAJOR.MINOR.PATCH` git tag and the GitHub run number. If that tag is missing, publish fails. The image archive stays in the `image` artifact for one day. `.github/workflows/publish-client.yml` publishes `@rbe/reelbox-client` and is not an image job.
 
 ```mermaid
 flowchart LR
@@ -346,10 +358,15 @@ make cleanup-package-versions        keep the published version and one former
 .cursor/skills/               plan, develop, review, release
 Containerfile                  Python 3.13, ffmpeg, yt-dlp, deno, faster-whisper
 Makefile                       setup, build, test, report, publish-container, cleanup-package-versions
-reelbox                        host-side Podman wrapper
-image/transcribe.py            speech-to-text, CPU only
-config/yt-dlp.conf             mounted over /etc/yt-dlp/config
-plugins/instagram-saved/       yt-dlp plugins for /saved/ and one account's posts
+reelbox                        runs server/reelbox
+server/reelbox                 host-side Podman wrapper
+server/image/transcribe.py     speech-to-text, CPU only
+server/config/yt-dlp.conf      mounted over /etc/yt-dlp/config
+server/plugins/instagram-saved/
+                               yt-dlp plugins for /saved/ and one account's posts
+server/api.py                  HTTP API. python3 -m server
+shared/openapi.json            HTTP contract
+client/                        @rbe/reelbox-client
 scripts/move-instagram-lists-once.sh
                                one-time collection move, then delete this file
 secrets/cookies.txt            your session, not in git

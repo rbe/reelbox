@@ -1,0 +1,317 @@
+{
+  "requests": [
+    {
+      "name": "doctor",
+      "path": "/doctor",
+      "method": "post",
+      "body": {},
+      "valid": true
+    },
+    {
+      "name": "doctor dry-run",
+      "path": "/doctor",
+      "method": "post",
+      "body": { "dry_run": true },
+      "valid": true
+    },
+    {
+      "name": "doctor dry-run is not a string",
+      "path": "/doctor",
+      "method": "post",
+      "body": { "dry_run": "true" },
+      "valid": false
+    },
+    {
+      "name": "download",
+      "path": "/download",
+      "method": "post",
+      "body": {
+        "url": "https://example.com/video.mp4",
+        "extra": ["-x", "--audio-format", "mp3"],
+        "dry_run": true
+      },
+      "valid": true
+    },
+    {
+      "name": "download missing url",
+      "path": "/download",
+      "method": "post",
+      "body": {},
+      "valid": false
+    },
+    {
+      "name": "download empty url",
+      "path": "/download",
+      "method": "post",
+      "body": { "url": "" },
+      "valid": false
+    },
+    {
+      "name": "download rejects a cookie field",
+      "path": "/download",
+      "method": "post",
+      "body": { "url": "https://example.com/video.mp4", "cookies": "secret" },
+      "valid": false
+    },
+    {
+      "name": "instagram saved",
+      "path": "/instagram/saved",
+      "method": "post",
+      "body": {
+        "target": "ada",
+        "collection": "My Reels",
+        "include": "reels",
+        "extra": ["--playlist-end", "2"],
+        "dry_run": true
+      },
+      "valid": true
+    },
+    {
+      "name": "instagram saved include",
+      "path": "/instagram/saved",
+      "method": "post",
+      "body": { "target": "ada", "include": "memes" },
+      "valid": false
+    },
+    {
+      "name": "instagram account",
+      "path": "/instagram/account",
+      "method": "post",
+      "body": { "username": "nasa", "include": "videos", "dry_run": true },
+      "valid": true
+    },
+    {
+      "name": "instagram account missing username",
+      "path": "/instagram/account",
+      "method": "post",
+      "body": { "dry_run": true },
+      "valid": false
+    },
+    {
+      "name": "instagram collections",
+      "path": "/instagram/collections",
+      "method": "post",
+      "body": { "username": "ada", "dry_run": true },
+      "valid": true
+    },
+    {
+      "name": "youtube saved",
+      "path": "/youtube/saved",
+      "method": "post",
+      "body": { "playlist": "Road Trips", "extra": ["--playlist-end", "2"], "dry_run": true },
+      "valid": true
+    },
+    {
+      "name": "youtube saved watch later",
+      "path": "/youtube/saved",
+      "method": "post",
+      "body": { "dry_run": true },
+      "valid": true
+    },
+    {
+      "name": "youtube account",
+      "path": "/youtube/account",
+      "method": "post",
+      "body": { "channel": "nasa", "dry_run": true },
+      "valid": true
+    },
+    {
+      "name": "youtube account missing channel",
+      "path": "/youtube/account",
+      "method": "post",
+      "body": {},
+      "valid": false
+    },
+    {
+      "name": "run",
+      "path": "/run",
+      "method": "post",
+      "body": { "args": ["--help"], "dry_run": true },
+      "valid": true
+    },
+    {
+      "name": "run empty argument",
+      "path": "/run",
+      "method": "post",
+      "body": { "args": [""] },
+      "valid": false
+    },
+    {
+      "name": "transcribe",
+      "path": "/transcribe",
+      "method": "post",
+      "body": {
+        "model": "small",
+        "language": "en",
+        "force": false,
+        "no_download": true,
+        "paths": ["downloads/a.mp4"],
+        "dry_run": true
+      },
+      "valid": true
+    },
+    {
+      "name": "instagram cookies",
+      "path": "/instagram/cookies",
+      "method": "post",
+      "body": {},
+      "valid": true
+    }
+  ],
+  "responses": [
+    {
+      "name": "doctor result",
+      "path": "/doctor",
+      "method": "post",
+      "status": "200",
+      "body": { "command": "doctor", "exit_code": 0, "stdout": "", "stderr": "" },
+      "valid": true
+    },
+    {
+      "name": "download result",
+      "path": "/download",
+      "method": "post",
+      "status": "200",
+      "body": { "command": "download", "exit_code": 0, "stdout": "dry-run: not executing\n", "stderr": "" },
+      "valid": true
+    },
+    {
+      "name": "download result cannot claim another command",
+      "path": "/download",
+      "method": "post",
+      "status": "200",
+      "body": { "command": "doctor", "exit_code": 0, "stdout": "", "stderr": "" },
+      "valid": false
+    },
+    {
+      "name": "download result needs stderr",
+      "path": "/download",
+      "method": "post",
+      "status": "200",
+      "body": { "command": "download", "exit_code": 0, "stdout": "" },
+      "valid": false
+    },
+    {
+      "name": "exit code is not a boolean",
+      "path": "/download",
+      "method": "post",
+      "status": "200",
+      "body": { "command": "download", "exit_code": true, "stdout": "", "stderr": "" },
+      "valid": false
+    },
+    {
+      "name": "exit code is not negative",
+      "path": "/download",
+      "method": "post",
+      "status": "200",
+      "body": { "command": "download", "exit_code": -1, "stdout": "", "stderr": "" },
+      "valid": false
+    },
+    {
+      "name": "instagram saved result",
+      "path": "/instagram/saved",
+      "method": "post",
+      "status": "200",
+      "body": { "command": "instagram-saved", "exit_code": 0, "stdout": "", "stderr": "" },
+      "valid": true
+    },
+    {
+      "name": "instagram account result",
+      "path": "/instagram/account",
+      "method": "post",
+      "status": "200",
+      "body": { "command": "instagram-account", "exit_code": 2, "stdout": "", "stderr": "missing" },
+      "valid": true
+    },
+    {
+      "name": "instagram collections result",
+      "path": "/instagram/collections",
+      "method": "post",
+      "status": "200",
+      "body": { "command": "instagram-collections", "exit_code": 0, "stdout": "", "stderr": "" },
+      "valid": true
+    },
+    {
+      "name": "youtube saved result",
+      "path": "/youtube/saved",
+      "method": "post",
+      "status": "200",
+      "body": { "command": "youtube-saved", "exit_code": 0, "stdout": "", "stderr": "" },
+      "valid": true
+    },
+    {
+      "name": "youtube account result",
+      "path": "/youtube/account",
+      "method": "post",
+      "status": "200",
+      "body": { "command": "youtube-account", "exit_code": 0, "stdout": "", "stderr": "" },
+      "valid": true
+    },
+    {
+      "name": "run result",
+      "path": "/run",
+      "method": "post",
+      "status": "200",
+      "body": { "command": "run", "exit_code": 0, "stdout": "", "stderr": "" },
+      "valid": true
+    },
+    {
+      "name": "transcribe result",
+      "path": "/transcribe",
+      "method": "post",
+      "status": "200",
+      "body": { "command": "transcribe", "exit_code": 0, "stdout": "", "stderr": "" },
+      "valid": true
+    },
+    {
+      "name": "instagram cookies result",
+      "path": "/instagram/cookies",
+      "method": "post",
+      "status": "200",
+      "body": { "command": "instagram-check-cookies", "exit_code": 0, "stdout": "", "stderr": "" },
+      "valid": true
+    },
+    {
+      "name": "validation error",
+      "path": "/download",
+      "method": "post",
+      "status": "400",
+      "body": { "error": "validation", "message": "Request does not match the OpenAPI schema." },
+      "valid": true
+    },
+    {
+      "name": "error needs a message",
+      "path": "/download",
+      "method": "post",
+      "status": "400",
+      "body": { "error": "validation" },
+      "valid": false
+    }
+  ],
+  "live": [
+    {
+      "name": "download dry-run",
+      "path": "/download",
+      "body": { "url": "https://example.com/video.mp4", "dry_run": true },
+      "status": 200,
+      "command": "download",
+      "exit_code": 0,
+      "stdout_contains": "dry-run: not executing"
+    },
+    {
+      "name": "transcribe dry-run",
+      "path": "/transcribe",
+      "body": { "dry_run": true },
+      "status": 200,
+      "command": "transcribe",
+      "exit_code": 0,
+      "stdout_contains": "reelbox-transcribe"
+    },
+    {
+      "name": "download rejects an unknown field",
+      "path": "/download",
+      "body": { "url": "https://example.com/video.mp4", "cookies": "secret" },
+      "status": 400
+    }
+  ]
+}

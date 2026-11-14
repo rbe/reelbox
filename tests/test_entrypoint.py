@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 def load_entrypoint():
-    path = Path(__file__).resolve().parents[1] / 'image' / 'entrypoint.py'
+    path = Path(__file__).resolve().parents[1] / 'server' / 'image' / 'entrypoint.py'
     spec = importlib.util.spec_from_file_location('reelbox_entrypoint', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

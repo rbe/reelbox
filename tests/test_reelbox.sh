@@ -4,6 +4,7 @@ set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 REELBOX="$ROOT/reelbox"
+REELBOX_SRC="$ROOT/server/reelbox"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
@@ -83,6 +84,7 @@ grep -q -- '--download-archive' /tmp/reelbox-out
 grep -q 'playlist_title' /tmp/reelbox-out
 grep -q -- '--pull=never' /tmp/reelbox-out
 grep -q -- '--userns=keep-id' /tmp/reelbox-out
+grep -q 'server/config/yt-dlp.conf:/etc/yt-dlp/config:ro' /tmp/reelbox-out
 if grep -q 'saved reels' /tmp/reelbox-out || grep -q 'saved posts' /tmp/reelbox-out; then
   fail "saved download should not use a reels or posts folder"
 fi
@@ -697,7 +699,7 @@ printf 'video' > "$move_root/youtube/nasa/videos/clip.mp4"
 printf 'photo' > "$move_root/youtube/nasa/videos/still.jpg"
 printf 'meta' > "$move_root/youtube/nasa/videos/still.jpg.info.json"
 printf 'thumb' > "$move_root/youtube/nasa/videos/plain.webp"
-awk '/^youtube_move_images\(\)/,/^}$/' "$REELBOX" > "$TMP/move.sh"
+awk '/^youtube_move_images\(\)/,/^}$/' "$REELBOX_SRC" > "$TMP/move.sh"
 DOWNLOADS="$move_root" bash -c 'source "$1"; youtube_move_images nasa' bash "$TMP/move.sh"
 if [[ ! -f "$move_root/youtube/nasa/videos/clip.mp4" ]]; then
   fail "mp4 should stay in videos"
@@ -758,7 +760,7 @@ if COOKIES="$yfile" "$REELBOX" youtube-saved 'https://www.youtube.com/watch?v=ab
 fi
 
 echo "playlist title match ignores videos and duplicate ids"
-sed -n '/^# --- youtube playlist match (tested) ---$/,/^# --- end youtube playlist match ---$/p' "$REELBOX" > "$TMP/match.sh"
+sed -n '/^# --- youtube playlist match (tested) ---$/,/^# --- end youtube playlist match ---$/p' "$REELBOX_SRC" > "$TMP/match.sh"
 matched=$(bash -c 'source "$1"; printf "%s\n" \
   "Road Trips | PLabcdefghij | https://www.youtube.com/playlist?list=PLabcdefghij" \
   "Road Trips | PLabcdefghij | https://www.youtube.com/playlist?list=PLabcdefghij" \
@@ -778,7 +780,7 @@ if bash -c 'source "$1"; printf "%s\n" \
 fi
 
 echo "printed download paths are relative to downloads"
-sed -n '/^# --- download path display (tested) ---$/,/^# --- end download path display ---$/p' "$REELBOX" > "$TMP/paths.sh"
+sed -n '/^# --- download path display (tested) ---$/,/^# --- end download path display ---$/p' "$REELBOX_SRC" > "$TMP/paths.sh"
 shown=$(DOWNLOADS=/Users/ada/reelbox/downloads bash -c 'source "$1"; shorten_download_line "[download] Destination: /Users/ada/reelbox/downloads/instagram/ada/saved videos/someone - a very long filename.mp4"' bash "$TMP/paths.sh")
 if [[ "$shown" != "[download] Destination: downloads/instagram/ada/saved videos/someone - a very long filename.mp4" ]]; then
   fail "host download path was not shortened: $shown"
@@ -818,9 +820,10 @@ if [[ "$err" != "failed downloads/instagram/ada/saved videos/clip.mp4" ]]; then
 fi
 
 echo "DOWNLOADS defaults to the downloads directory next to reelbox"
-mkdir -p "$TMP/checkout"
+mkdir -p "$TMP/checkout/server"
 cp "$REELBOX" "$TMP/checkout/reelbox"
-chmod +x "$TMP/checkout/reelbox"
+cp "$REELBOX_SRC" "$TMP/checkout/server/reelbox"
+chmod +x "$TMP/checkout/reelbox" "$TMP/checkout/server/reelbox"
 env -u DOWNLOADS -u WHISPER_CACHE -u HF_HUB_CACHE -u HUGGINGFACE_HUB_CACHE -u HF_HOME -u XDG_CACHE_HOME \
   "$TMP/checkout/reelbox" help >/tmp/reelbox-out
 grep -q "Downloads go to $TMP/checkout/downloads" /tmp/reelbox-out
@@ -850,8 +853,8 @@ if grep -q "$TMP/home/Downloads/reelbox:/downloads" /tmp/reelbox-out; then
 fi
 
 echo "a downloads path stays relative to that downloads root"
-sed -n '/^# --- path settings (tested) ---$/,/^# --- end path settings ---$/p' "$REELBOX" > "$TMP/settings.sh"
-sed -n '/^# --- download path display (tested) ---$/,/^# --- end download path display ---$/p' "$REELBOX" > "$TMP/paths.sh"
+sed -n '/^# --- path settings (tested) ---$/,/^# --- end path settings ---$/p' "$REELBOX_SRC" > "$TMP/settings.sh"
+sed -n '/^# --- download path display (tested) ---$/,/^# --- end download path display ---$/p' "$REELBOX_SRC" > "$TMP/paths.sh"
 shown=$(HOME=/Users/ada bash -c '
   source "$1"
   source "$2"
@@ -918,10 +921,10 @@ if grep -q "$TMP/hf-hub:/var/cache/huggingface/hub" /tmp/reelbox-out; then
 fi
 
 echo "reelbox has no organize command and does not move lists itself"
-if grep -q 'organize' "$REELBOX"; then
+if grep -q 'organize' "$REELBOX_SRC"; then
   fail "organize must not come back"
 fi
-if grep -q 'move-instagram-lists-once' "$REELBOX"; then
+if grep -q 'move-instagram-lists-once' "$REELBOX_SRC"; then
   fail "the one-shot move is not part of reelbox"
 fi
 

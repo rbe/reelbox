@@ -1,0 +1,146 @@
+// Client side of the shared contract. The cases live next to this file.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  createReelboxClient,
+  ReelboxClientError,
+  validateRequest,
+  validateResponse,
+} from "../client/dist/index.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const cases = JSON.parse(await readFile(new URL("./contract/cases.json", import.meta.url), "utf8"));
+const spec = JSON.parse(await readFile(new URL("./openapi.json", import.meta.url), "utf8"));
+
+const callers = {
+  "/doctor": (client, body) => client.doctor(body),
+  "/download": (client, body) => client.download(body),
+  "/instagram/saved": (client, body) => client.instagramSaved(body),
+  "/instagram/account": (client, body) => client.instagramAccount(body),
+  "/instagram/collections": (client, body) => client.instagramCollections(body),
+  "/youtube/saved": (client, body) => client.youtubeSaved(body),
+  "/youtube/account": (client, body) => client.youtubeAccount(body),
+  "/run": (client, body) => client.run(body),
+  "/transcribe": (client, body) => client.transcribe(body),
+  "/instagram/cookies": (client, body) => client.instagramCookies(body),
+};
+
+function sorted(values) {
+  return [...values].sort();
+}
+
+test("client covers every path", () => {
+  assert.deepEqual(sorted(Object.keys(callers)), sorted(Object.keys(spec.paths)));
+});
+
+test("every path has a valid request and response", () => {
+  const requestPaths = cases.requests.filter((item) => item.valid).map((item) => item.path);
+  const responsePaths = cases.responses
+    .filter((item) => item.valid && item.status === "200")
+    .map((item) => item.path);
+  assert.deepEqual(sorted(new Set(requestPaths)), sorted(Object.keys(spec.paths)));
+  assert.deepEqual(sorted(new Set(responsePaths)), sorted(Object.keys(spec.paths)));
+});
+
+test("request cases", () => {
+  for (const item of cases.requests) {
+    const errors = validateRequest(item.path, item.method, item.body);
+    if (item.valid) {
+      assert.deepEqual(errors, [], item.name);
+    } else {
+      assert.notEqual(errors.length, 0, item.name);
+    }
+  }
+});
+
+test("response cases", () => {
+  for (const item of cases.responses) {
+    const errors = validateResponse(item.path, item.method, item.status, item.body);
+    if (item.valid) {
+      assert.deepEqual(errors, [], item.name);
+    } else {
+      assert.notEqual(errors.length, 0, item.name);
+    }
+  }
+});
+
+function startServer() {
+  return new Promise((resolve, reject) => {
+    const child = spawn("python3", ["-m", "server", "--port", "0"], {
+      cwd: root,
+      env: {
+        ...process.env,
+        COOKIES: path.join(root, "secrets", "cookies.txt.missing"),
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    let err = "";
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error(`server did not listen\n${out}\n${err}`));
+    }, 5000);
+    child.stdout.on("data", (chunk) => {
+      out += chunk;
+      const match = out.match(/reelbox-http listening (http:\/\/\S+)/);
+      if (match) {
+        clearTimeout(timer);
+        resolve({ child, baseUrl: match[1] });
+      }
+    });
+    child.stderr.on("data", (chunk) => {
+      err += chunk;
+    });
+    child.on("exit", (code) => {
+      if (!out.includes("listening")) {
+        clearTimeout(timer);
+        reject(new Error(`server exited ${code}\n${err}`));
+      }
+    });
+  });
+}
+
+test("live cases", async () => {
+  const started = await startServer();
+  try {
+    const client = createReelboxClient({ baseUrl: started.baseUrl });
+    for (const item of cases.live) {
+      if (item.status === 200) {
+        const result = await callers[item.path](client, item.body);
+        assert.equal(result.command, item.command, item.name);
+        assert.equal(result.exit_code, item.exit_code, item.name);
+        assert.ok(result.stdout.includes(item.stdout_contains), item.name);
+      } else {
+        await assert.rejects(
+          () => callers[item.path](client, item.body),
+          (error) => error instanceof ReelboxClientError && error.status === 0,
+          item.name,
+        );
+        const response = await fetch(`${started.baseUrl}${item.path}`, {
+          method: "POST",
+          headers: {
+            accept: "application/json",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(item.body),
+        });
+        const payload = await response.json();
+        assert.equal(response.status, item.status, item.name);
+        assert.deepEqual(
+          validateResponse(item.path, "post", String(response.status), payload),
+          [],
+          item.name,
+        );
+      }
+    }
+  } finally {
+    const exited = new Promise((resolve) => started.child.once("exit", resolve));
+    started.child.kill();
+    await exited;
+  }
+});

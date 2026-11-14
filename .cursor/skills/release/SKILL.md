@@ -5,9 +5,9 @@ description: Publish ghcr.io/rbe/reelbox or change the one workflow, the Makefil
 
 # Release
 
-`.github/workflows/ci.yml` is the only workflow. Jobs, in order: `setup`, `build`, `test`, `publish-container`, `report`. Each job calls the Makefile target with the same name. `report` is the last job. It runs after `publish-container` and still runs when that job is skipped or fails. It still runs when publish is skipped, and when an earlier job fails. It does not run when the workflow is cancelled.
+`.github/workflows/ci.yml` is the image workflow. Jobs, in order: `setup`, `build`, `test`, `publish-container`, `report`. Each job calls the Makefile target with the same name. `report` is the last job. It runs after `publish-container` and still runs when that job is skipped or fails. It still runs when publish is skipped, and when an earlier job fails. It does not run when the workflow is cancelled.
 
-There is no npm job, no GitHub release, and no docs render job. The plan skill decides whether a new job belongs.
+The image pipeline has no npm job, no GitHub release, and no docs render job. `.github/workflows/publish-client.yml` publishes `@rbe/reelbox-client` on `workflow_dispatch` and tags `client-v*`. It is not an image job, and it does not invent a version.
 
 ## Artifacts
 
