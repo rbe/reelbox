@@ -154,15 +154,17 @@ if [ "$last" != "  report:" ]; then
   fail "the last job is ${last}"
 fi
 grep -q 'scripts/collect-report.sh' Makefile || fail "make report does not collect the run"
-grep -q 'runs after `publish-container` and still runs when that job is skipped' docs/pipeline-rules.md \
-  || fail "pipeline rules do not keep report after publish"
+release=.cursor/skills/release/SKILL.md
+test -f "$release" || fail "missing release skill"
+grep -q 'runs after `publish-container` and still runs when that job is skipped' "$release" \
+  || fail "release skill does not keep report after publish"
 grep -q 'publishContainer --> report' README.md || fail "README diagram does not run report after publish"
 if grep -q 'report --> publishContainer' README.md; then
   fail "README diagram still runs publish after report"
 fi
-grep -q 'report` is the last job' AGENTS.md || fail "AGENTS.md does not keep report last"
-grep -q 'still runs when publish is skipped' AGENTS.md || fail "AGENTS.md drops the skipped publish case"
-if grep -q 'skipped when none exist' README.md docs/pipeline-rules.md AGENTS.md; then
+grep -q 'report` is the last job' "$release" || fail "release skill does not keep report last"
+grep -q 'still runs when publish is skipped' "$release" || fail "release skill drops the skipped publish case"
+if grep -q 'skipped when none exist' README.md AGENTS.md .cursor/skills/*/SKILL.md; then
   fail "docs still say report is skipped when it has nothing to collect"
 fi
 # A branch push must not publish just because the event is push.
@@ -304,19 +306,32 @@ done
 make -n cleanup-actions-artifacts >"$dry"
 grep -q 'scripts/cleanup_actions_artifacts.py' "$dry" || fail "cleanup-actions-artifacts does not run its script"
 
-for doc in docs/pipeline-rules.md AGENTS.md; do
-  grep -q 'cleanup-actions-artifacts' "$doc" || fail "$doc does not name the artifact cleanup target"
-  grep -F -q 'at least one hour old' "$doc" || fail "$doc does not age out the image artifact"
+for skill in plan develop review release; do
+  test -f ".cursor/skills/${skill}/SKILL.md" || fail "missing skill ${skill}"
 done
-
-for doc in docs/pipeline-rules.md AGENTS.md; do
-  grep -q 'cleanup-package-versions' "$doc" || fail "$doc does not name the cleanup target"
-  grep -F -q 'keeps the current published package version and exactly one former' "$doc" || fail "$doc does not keep one former"
-  grep -F -q 'If only one version exists, delete nothing.' "$doc" || fail "$doc drops the single-version rule"
-  grep -F -q 'A skipped or failed publish deletes nothing.' "$doc" || fail "$doc deletes after a skipped publish"
-  grep -F -q 'not another package version' "$doc" || fail "$doc treats latest as a package version"
-  grep -F -q 'will not invent a version' "$doc" || fail "$doc invents a version when no tag exists"
-  grep -F -q 'does not publish a sha tag or an edge tag' "$doc" || fail "$doc still publishes a sha or edge tag"
+if [ -e docs/pipeline-rules.md ] || [ -e docs/BUGS.md ] || [ -e docs/FEATURES.md ] || [ -e docs/WAVES.md ]; then
+  fail "pipeline rules or an empty ledger are back beside the skills"
+fi
+doc=.cursor/skills/release/SKILL.md
+grep -q 'cleanup-actions-artifacts' "$doc" || fail "release skill does not name the artifact cleanup target"
+grep -F -q 'at least one hour old' "$doc" || fail "release skill does not age out the image artifact"
+grep -q 'cleanup-package-versions' "$doc" || fail "release skill does not name the cleanup target"
+grep -F -q 'keeps the current published package version and exactly one former' "$doc" || fail "release skill does not keep one former"
+grep -F -q 'If only one version exists, delete nothing.' "$doc" || fail "release skill drops the single-version rule"
+grep -F -q 'A skipped or failed publish deletes nothing.' "$doc" || fail "release skill deletes after a skipped publish"
+grep -F -q 'not another package version' "$doc" || fail "release skill treats latest as a package version"
+grep -F -q 'will not invent a version' "$doc" || fail "release skill invents a version when no tag exists"
+grep -F -q 'does not publish a sha tag or an edge tag' "$doc" || fail "release skill still publishes a sha or edge tag"
+for other in AGENTS.md .cursor/skills/plan/SKILL.md .cursor/skills/develop/SKILL.md .cursor/skills/review/SKILL.md; do
+  if grep -q 'cleanup-package-versions' "$other"; then
+    fail "$other repeats publish cleanup"
+  fi
+  if grep -q 'cleanup-actions-artifacts' "$other"; then
+    fail "$other repeats artifact cleanup"
+  fi
+  if grep -F -q 'report` is the last job' "$other"; then
+    fail "$other repeats the report job rule"
+  fi
 done
 
 for needle in \
@@ -343,7 +358,7 @@ done
 python3 -m unittest tests/test_publish_version.py tests/test_cleanup_package_versions.py tests/test_cleanup_actions_artifacts.py || fail "version and cleanup tests failed"
 
 for file in .dockerignore .containerignore; do
-  for needle in '.claude' 'AGENTS.md' 'docs' 'secrets' 'tests'; do
+  for needle in '.claude' '.cursor' 'AGENTS.md' 'docs' 'secrets' 'tests' '**/*.md'; do
     grep -q -F -- "$needle" "$file" || fail "$file does not exclude $needle"
   done
   for kept in 'plugins' 'config' 'image'; do
