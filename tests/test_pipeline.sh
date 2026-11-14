@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The pipeline is one workflow, and the image archive stays free of instruction files.
+# The pipeline is one workflow. sdlc.mk is the shared makefile, byte for byte.
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -12,6 +12,8 @@ fail() {
 
 workflow=.github/workflows/ci.yml
 test -f "$workflow" || fail "missing $workflow"
+test -f sdlc.mk || fail "missing sdlc.mk"
+test -f Makefile || fail "missing Makefile"
 
 count=$(find .github/workflows -type f \( -name '*.yml' -o -name '*.yaml' \) | wc -l)
 count=$(printf '%s' "$count" | tr -d '[:space:]')
@@ -19,211 +21,205 @@ if [[ "$count" != 1 ]]; then
   fail "expected one workflow file, found $count"
 fi
 
-for job in setup build test report publish-container; do
-  grep -q "^  ${job}:" "$workflow" || fail "missing job $job"
-  grep -q "make ${job}" "$workflow" || fail "job $job does not call make ${job}"
+expected_hash=9796e280095031c655d3e7f409db2abcc547fcf9067da3dc2c0da926e1c03bc7
+actual_hash=$(sha256sum sdlc.mk | awk '{print $1}')
+if [[ "$actual_hash" != "$expected_hash" ]]; then
+  fail "sdlc.mk hash is ${actual_hash}"
+fi
+
+# include sdlc.mk before any recipe, so help stays the default goal.
+include_line=$(grep -n '^include sdlc.mk$' Makefile | head -1 | cut -d: -f1)
+if [[ -z "$include_line" ]]; then
+  fail "Makefile does not include sdlc.mk"
+fi
+first_recipe=$(awk 'BEGIN {n=0} {n++} /^\t/ {print n; exit}' Makefile)
+if [[ -n "$first_recipe" && "$first_recipe" -lt "$include_line" ]]; then
+  fail "a recipe appears before include sdlc.mk"
+fi
+if ! grep -q '^SDLC_CI ?= setup build test report$' Makefile; then
+  fail "ci still runs a docs target"
+fi
+if grep -q 'docs' <<<"$(grep '^SDLC_JOBS' Makefile)"; then
+  fail "the report lists a docs job"
+fi
+if grep -q 'docker' Makefile; then
+  fail "Makefile still mentions Docker"
+fi
+if grep -q 'scripts/publish_version.py\|scripts/cleanup_package_versions.py\|scripts/cleanup_actions_artifacts.py\|scripts/collect-report.sh' Makefile; then
+  fail "Makefile still calls a pipeline script"
+fi
+for gone in scripts/publish_version.py scripts/cleanup_package_versions.py scripts/cleanup_actions_artifacts.py scripts/collect-report.sh; do
+  if [[ -e "$gone" ]]; then
+    fail "${gone} is still in the tree"
+  fi
 done
 
+dry=$(mktemp)
+trap 'rm -f "$dry"' EXIT
+make -n >"$dry"
+if grep -q 'pip install' "$dry"; then
+  fail "a bare make still installs packages"
+fi
+grep -q 'does not publish' "$dry" || fail "help does not say ci skips publish"
+grep -q 'Podman is the only container engine' "$dry" || fail "help does not keep Podman as the only engine"
+
+make -n _build >"$dry"
+grep -q 'podman build -f Containerfile' "$dry" || fail "build recipe lost podman build"
+grep -q 'podman save -o "build/image/reelbox-image.tar"' "$dry" || fail "build does not save the image archive"
+if grep -q 'CI' "$dry"; then
+  fail "saving the image archive still depends on CI"
+fi
+if grep -q 'docker' "$dry"; then
+  fail "build recipe still uses Docker"
+fi
+make -n _build CHANNEL=nightly >"$dry"
+grep -q 'YT_DLP_CHANNEL=nightly' "$dry" || fail "build does not pass the nightly channel"
+
+make -n _publish-container >"$dry"
+if grep -q 'podman build' "$dry"; then
+  fail "publish-container builds the image again"
+fi
+grep -q 'podman load -i' "$dry" || fail "publish-container does not load the image archive"
+grep -q 'podman push' "$dry" || fail "publish-container does not push"
+grep -F -q 'podman push "ghcr.io/rbe/reelbox:$version"' "$dry" || fail "publish-container does not push MAJOR.MINOR.PATCH-<run>"
+grep -F -q 'podman push "ghcr.io/rbe/reelbox:latest"' "$dry" || fail "publish-container does not push latest"
+grep -F -q 'build/publish-version.txt' "$dry" || fail "publish-container does not record the version before cleanup"
+if grep -q 'docker' "$dry"; then
+  fail "publish recipe still uses Docker"
+fi
+if grep -q 'cleanup-container-versions\|cleanup-package-versions' "$dry"; then
+  fail "publish-container cleans up before the push succeeds"
+fi
+ver_line=$(grep -n 'version' "$dry" | head -1 | cut -d: -f1)
+push_line=$(grep -n 'podman push "ghcr.io/rbe/reelbox:$version"' "$dry" | head -1 | cut -d: -f1)
+record_line=$(grep -n 'build/publish-version.txt' "$dry" | head -1 | cut -d: -f1)
+if [[ -z "$ver_line" || -z "$push_line" || -z "$record_line" ]]; then
+  fail "could not see version, the version file, and the push"
+fi
+if [[ "$ver_line" -ge "$record_line" || "$record_line" -ge "$push_line" ]]; then
+  fail "the version is not resolved and recorded before the push"
+fi
+make -n cleanup-container-versions >"$dry"
+if grep -q 'scripts/cleanup' "$dry"; then
+  fail "cleanup-container-versions still runs a script"
+fi
+grep -q 'gh api' "$dry" || fail "cleanup-container-versions does not use gh"
+REGISTRY_TOKEN=super-secret-token REGISTRY_USER=someone make -n login >"$dry"
+grep -q 'podman login ghcr.io' "$dry" || fail "make login does not log in to ghcr.io"
+grep -q 'password-stdin' "$dry" || fail "make login puts the token on the command line"
+if grep -q 'super-secret-token' "$dry"; then
+  fail "make login prints the registry token"
+fi
+make -n cleanup-actions-artifacts >"$dry"
+grep -q 'gh api' "$dry" || fail "cleanup-actions-artifacts does not use gh"
+if grep -q 'scripts/cleanup' "$dry"; then
+  fail "cleanup-actions-artifacts still runs a script"
+fi
+
+for job in setup build test report publish-container; do
+  grep -q "^  ${job}:" "$workflow" || fail "missing job $job"
+done
 for job in npm-package npm-tarball publish-npm publish-github host-checks macos-package docs; do
   if grep -q "^  ${job}:" "$workflow"; then
     fail "unexpected job $job"
   fi
 done
 
+got_jobs=$(awk '
+  $0 == "jobs:" { injobs = 1; next }
+  injobs && /^  [a-z0-9-]+:$/ { name = $1; sub(/:$/, "", name); print name }
+' "$workflow")
+want_jobs=$(printf '%s\n' setup build test publish-container report)
+if [[ "$got_jobs" != "$want_jobs" ]]; then
+  fail "unexpected jobs: ${got_jobs}"
+fi
+
 grep -q 'workflow_dispatch:' "$workflow" || fail "missing workflow_dispatch"
 grep -q 'IMAGE_NAME: ghcr.io/rbe/reelbox' "$workflow" || fail "image name is not a workflow variable"
+grep -q 'PYTHON_VERSION: "3.13"' "$workflow" || fail "host Python 3.13 is not recorded"
+if grep -q 'pull_request:' "$workflow"; then
+  fail "a pull request starts a run"
+fi
+if grep -E -q '^[[:space:]]*tags:' "$workflow"; then
+  fail "a tag push starts a run"
+fi
+if grep -q 'github.sha' "$workflow"; then
+  fail "workflow publishes the commit SHA"
+fi
+if grep -q ':edge' "$workflow"; then
+  fail "workflow publishes an edge tag"
+fi
+if grep -q 'docker' "$workflow"; then
+  fail "workflow still uses Docker"
+fi
+if grep -q 'setup-python' "$workflow"; then
+  fail "workflow installs Python beside make"
+fi
+if grep -q 'ubuntu-latest' "$workflow"; then
+  fail "workflow uses ubuntu-latest"
+fi
+runs=$(grep -c 'runs-on: ubuntu-26.04' "$workflow")
+if [[ "$runs" != 5 ]]; then
+  fail "expected ubuntu-26.04 on five jobs, found ${runs}"
+fi
+grep -q 'actions/checkout@v7' "$workflow" || fail "checkout is not the current major"
+grep -q 'actions/upload-artifact@v7' "$workflow" || fail "upload-artifact is not the current major"
+grep -q 'actions/download-artifact@v8' "$workflow" || fail "download-artifact is not the current major"
+while IFS= read -r uses_line; do
+  case "$uses_line" in
+    *"actions/checkout@v7"*|*"actions/upload-artifact@v7"*|*"actions/download-artifact@v8"*) ;;
+    *) fail "unexpected action: ${uses_line}" ;;
+  esac
+done < <(grep -n 'uses:' "$workflow")
 
-# Job if blocks. publish-container used to require workflow_dispatch only, so a
-# push to main skipped it, and the manual check read github.event.inputs.job.
-job_if() {
-  awk -v job="$1" '
-    $0 ~ "^  " job ":$" { injob = 1; next }
-    injob && /^  [a-z0-9-]+:$/ { exit }
-    injob && /^    if:/ { inif = 1; next }
-    injob && inif && /^    [^ ]/ { exit }
-    injob && inif { print }
-  ' "$workflow"
+if grep -q 'podman' "$workflow"; then
+  fail "workflow runs Podman directly"
+fi
+while IFS= read -r run_line; do
+  value=${run_line#*run: }
+  case "$value" in
+    "make cleanup-actions-artifacts"|"make setup"|"make build"|"make test"|"make login"|"make publish-container"|"make cleanup-container-versions"|"make report") ;;
+    *) fail "run step is not make: ${value}" ;;
+  esac
+done < <(grep -n 'run:' "$workflow")
+if grep -E -q 'run:[[:space:]]*[>|]' "$workflow"; then
+  fail "a run step holds a shell script"
+fi
+
+uploads=$(grep -c 'uses: actions/upload-artifact@v7' "$workflow")
+retentions=$(grep -c 'retention-days:' "$workflow")
+if [[ "$uploads" != "$retentions" ]]; then
+  fail "an upload is missing retention-days (${uploads} uploads, ${retentions} retentions)"
+fi
+python3 - <<'PY' || fail "retention-days does not match the contract"
+import pathlib, re, sys
+text = pathlib.Path(".github/workflows/ci.yml").read_text()
+blocks = text.split("uses: actions/upload-artifact@v7")[1:]
+if len(blocks) != 7:
+    sys.exit("expected 7 uploads, found %s" % len(blocks))
+found = {}
+for block in blocks:
+    window = block.split("\n      - ", 1)[0]
+    name = re.search(r"name: (\S+)", window)
+    days = re.search(r"retention-days: (\d+)", window)
+    if not name or not days:
+        sys.exit("upload missing name or retention")
+    found[name.group(1)] = int(days.group(1))
+expect = {
+    "pydeps": 1,
+    "report-setup": 1,
+    "image": 1,
+    "report-build": 1,
+    "report-test": 1,
+    "report-publish-container": 1,
+    "report": 14,
 }
+if found != expect:
+    sys.exit("retention map %s" % found)
+PY
 
-setup_if=$(job_if setup)
-build_if=$(job_if build)
-test_if=$(job_if test)
-publish_if=$(job_if publish-container)
-report_if=$(job_if report)
-
-job_needs() {
-  awk -v job="$1" '
-    $0 ~ "^  " job ":$" { injob = 1; next }
-    injob && /^  [a-z0-9-]+:$/ { exit }
-    injob && /^    needs:/ { inneeds = 1; print; next }
-    injob && inneeds && /^      -/ { print; next }
-    injob && inneeds { exit }
-  ' "$workflow"
-}
-
-for block in "$setup_if" "$build_if" "$test_if" "$publish_if" "$report_if"; do
-  if [[ -z "$block" ]]; then
-    fail "could not read a job if block"
-  fi
-done
-
-if ! grep -q "inputs\['job'\] == 'publish-container'" <<<"$build_if"; then
-  fail "choosing publish-container does not run build, which saves the image"
-fi
-if ! grep -q "inputs\['job'\] == 'publish-container'" <<<"$setup_if"; then
-  fail "choosing publish-container does not run setup"
-fi
-if ! grep -q "inputs\['job'\] == 'publish-container'" <<<"$test_if"; then
-  fail "choosing publish-container does not run test"
-fi
-
-if ! grep -q "github.ref == 'refs/heads/main'" <<<"$publish_if"; then
-  fail "a push to main does not publish"
-fi
-if ! grep -q "github.ref == 'refs/heads/master'" <<<"$publish_if"; then
-  fail "a push to master does not publish"
-fi
-if ! grep -q "github.event_name == 'push'" <<<"$publish_if"; then
-  fail "publish-container does not run on push"
-fi
-if ! grep -q "github.event_name == 'workflow_dispatch'" <<<"$publish_if"; then
-  fail "workflow_dispatch cannot start publish-container"
-fi
-if ! grep -q "inputs\['job'\] == 'publish-container'" <<<"$publish_if"; then
-  fail "a manual publish-container run is not allowed to publish"
-fi
-if ! grep -q "needs.build.result == 'success'" <<<"$publish_if"; then
-  fail "publish-container does not wait for the image job"
-fi
-if ! grep -q "needs.test.result == 'success'" <<<"$publish_if"; then
-  fail "publish-container does not wait for test"
-fi
-if grep -q "github.event.inputs.job" "$workflow"; then
-  fail "publish still depends on github.event.inputs.job"
-fi
-if grep -q 'needs.report' "$workflow"; then
-  fail "a job still reads the report result"
-fi
-if grep -q 'needs.test.outputs.reports' "$workflow"; then
-  fail "report still depends on the test reports output"
-fi
-report_needs=$(job_needs report)
-for need in setup build test publish-container; do
-  grep -q -- "- ${need}" <<<"$report_needs" || fail "report does not wait for ${need}"
-done
-publish_needs=$(job_needs publish-container)
-if grep -q -- '- report' <<<"$publish_needs"; then
-  fail "publish-container waits for report"
-fi
-grep -q -- '- build' <<<"$publish_needs" || fail "publish-container does not wait for the image job"
-grep -q -- '- test' <<<"$publish_needs" || fail "publish-container does not wait for test"
-build_needs=$(job_needs build)
-grep -q 'needs: setup' <<<"$build_needs" || fail "build does not need setup"
-if grep -q 'test' <<<"$build_needs"; then
-  fail "build waits for test"
-fi
-test_needs=$(job_needs test)
-grep -q 'needs: setup' <<<"$test_needs" || fail "test does not need setup"
-if grep -q 'build' <<<"$test_needs"; then
-  fail "test waits for build"
-fi
-if ! grep -q "needs.setup.result == 'success'" <<<"$build_if"; then
-  fail "a push starts build before setup succeeds"
-fi
-if ! grep -q "needs.setup.result == 'skipped'" <<<"$build_if"; then
-  fail "choosing build does not run when setup is skipped"
-fi
-grep -q 'always()' <<<"$report_if" || fail "report does not run when an earlier job is skipped"
-grep -q '!cancelled()' <<<"$report_if" || fail "report runs after the workflow is cancelled"
-grep -q "inputs\['job'\] == 'report'" <<<"$report_if" || fail "workflow_dispatch cannot start report"
-grep -q "inputs\['job'\] == 'publish-container'" <<<"$report_if" || fail "choosing publish-container does not run report"
-grep -q "github.event_name == 'push'" <<<"$report_if" || fail "a push does not run report"
-if grep -q 'refs/heads/main' <<<"$report_if"; then
-  fail "report does not run on a branch push"
-fi
-if grep -q "result == 'success'" <<<"$report_if"; then
-  fail "report requires an earlier job to succeed"
-fi
-report_line=$(grep -n '^  report:' "$workflow" | head -1 | cut -d: -f1)
-publish_line=$(grep -n '^  publish-container:' "$workflow" | head -1 | cut -d: -f1)
-if [ "$report_line" -lt "$publish_line" ]; then
-  fail "report is not after publish-container"
-fi
-last=$(grep -E '^  [a-z0-9-]+:$' "$workflow" | tail -1)
-if [ "$last" != "  report:" ]; then
-  fail "the last job is ${last}"
-fi
-grep -q 'scripts/collect-report.sh' Makefile || fail "make report does not collect the run"
-release=.cursor/skills/release/SKILL.md
-test -f "$release" || fail "missing release skill"
-grep -q 'runs after `publish-container` and still runs when that job is skipped' "$release" \
-  || fail "release skill does not keep report after publish"
-grep -q 'publishContainer --> report' README.md || fail "README diagram does not run report after publish"
-if grep -q 'report --> publishContainer' README.md; then
-  fail "README diagram still runs publish after report"
-fi
-grep -q 'report` is the last job' "$release" || fail "release skill does not keep report last"
-grep -q 'still runs when publish is skipped' "$release" || fail "release skill drops the skipped publish case"
-if grep -q 'skipped when none exist' README.md AGENTS.md .cursor/skills/*/SKILL.md; then
-  fail "docs still say report is skipped when it has nothing to collect"
-fi
-# A branch push must not publish just because the event is push.
-if grep -q "github.event_name == 'push' &&$" <<<"$publish_if" && ! grep -q "refs/heads/main" <<<"$publish_if"; then
-  fail "every branch push would publish"
-fi
-grep -q 'actions/checkout@v7' "$workflow" || fail "checkout is not the latest major"
-grep -q 'actions/setup-python@v7' "$workflow" || fail "setup-python is not the latest major"
-grep -q 'actions/upload-artifact@v7' "$workflow" || fail "upload-artifact is not the latest major"
-artifact_kept_one_day() {
-  awk -v artifact="$1" '
-    $0 ~ ("name: " artifact "$") { hit = 1; next }
-    hit && /retention-days: 1/ { found = 1; exit }
-    hit && /^      - / { exit }
-    END { exit found ? 0 : 1 }
-  ' "$workflow"
-}
-artifact_kept_one_day image || fail "image artifact is not kept for one day"
-artifact_kept_one_day pydeps || fail "pydeps artifact is not kept for one day"
-grep -q 'actions/download-artifact@v8' "$workflow" || fail "download-artifact is not the latest major"
-grep -q 'docker/login-action@v4' "$workflow" || fail "docker login is not the latest major"
-
-cmp -s .dockerignore .containerignore || fail ".dockerignore and .containerignore differ"
-
-dry=$(mktemp)
-trap 'rm -f "$dry"' EXIT
-CI=true VERSION=abc123 make -n build >"$dry"
-grep -q 'image="ghcr.io/rbe/reelbox:abc123"' "$dry" || fail "CI build does not tag the workflow image"
-grep -q 'docker save -o "dist/image.tar"' "$dry" || fail "CI build does not save the image archive"
-grep -q 'podman build -f Containerfile' "$dry" || fail "build recipe lost podman build"
-make -n publish-container >"$dry"
-if grep -q 'build -f Containerfile' "$dry"; then
-  fail "publish-container builds the image again"
-fi
-grep -q 'docker load -i "dist/image.tar"' "$dry" || fail "publish-container does not load the image archive"
-grep -q 'docker push' "$dry" || fail "publish-container does not push the loaded image"
-grep -F -q 'scripts/publish_version.py' "$dry" || fail "publish-container does not resolve the version from git"
-grep -F -q 'dest_version="ghcr.io/rbe/reelbox:$version_tag"' "$dry" || fail "publish-container does not tag MAJOR.MINOR.PATCH-<run>"
-grep -F -q 'dest_latest="ghcr.io/rbe/reelbox:latest"' "$dry" || fail "publish-container does not tag latest"
-grep -F -q 'docker push "$dest_version"' "$dry" || fail "publish-container does not push the semver build tag"
-grep -F -q 'docker push "$dest_latest"' "$dry" || fail "publish-container does not push latest"
-grep -F -q 'podman push "$dest_version"' "$dry" || fail "podman publish does not push the semver build tag"
-grep -F -q 'podman push "$dest_latest"' "$dry" || fail "podman publish does not push latest"
-if grep -F -q 'docker push "$loaded"' "$dry" || grep -F -q 'podman push "$loaded"' "$dry"; then
-  fail "publish-container pushes the archive tag"
-fi
-if grep -F -q 'docker push "$image"' "$dry" || grep -F -q 'podman push "$image"' "$dry"; then
-  fail "publish-container pushes the archive tag"
-fi
-ver_line=$(grep -n 'scripts/publish_version.py' "$dry" | head -1 | cut -d: -f1)
-push_line=$(grep -n 'docker push "$dest_version"' "$dry" | head -1 | cut -d: -f1)
-if [ -z "$ver_line" ] || [ -z "$push_line" ] || [ "$ver_line" -ge "$push_line" ]; then
-  fail "the version tag is not resolved before the push"
-fi
-if grep -q 'cleanup-package-versions\|cleanup_package_versions' "$dry"; then
-  fail "publish-container cleans up before the push succeeds"
-fi
-make -n cleanup-package-versions >"$dry"
-grep -q 'scripts/cleanup_package_versions.py' "$dry" || fail "cleanup-package-versions does not run its script"
+grep -q 'cancel-in-progress: ${{ github.event_name == '\''push'\'' && github.ref != format('\''refs/heads/{0}'\'', github.event.repository.default_branch) }}' "$workflow" \
+  || fail "in-progress runs on main are cancelled"
 
 job_body() {
   awk -v job="$1" '
@@ -233,132 +229,186 @@ job_body() {
   ' "$workflow"
 }
 
-got_jobs=$(awk '
-  $0 == "jobs:" { injobs = 1; next }
-  injobs && /^  [a-z0-9-]+:$/ { name = $1; sub(/:$/, "", name); print name }
-' "$workflow")
-want_jobs=$(printf '%s\n' setup build test publish-container report)
-if [ "$got_jobs" != "$want_jobs" ]; then
-  fail "unexpected jobs: ${got_jobs}"
+job_needs() {
+  awk -v job="$1" '
+    $0 ~ "^  " job ":$" { injob = 1; next }
+    injob && /^  [a-z0-9-]+:$/ { exit }
+    injob && /^    needs:/ {
+      print
+      if ($0 ~ /\[/) exit
+      inneeds = 1
+      next
+    }
+    injob && inneeds && /^      -/ { print; next }
+    injob && inneeds { exit }
+  ' "$workflow"
+}
+
+setup_body=$(job_body setup)
+build_body=$(job_body build)
+test_body=$(job_body test)
+publish_body=$(job_body publish-container)
+report_body=$(job_body report)
+
+if grep -q '^    if:' <<<"$setup_body"; then
+  fail "setup does not run for every dispatch"
 fi
-if grep -q 'github.sha' "$workflow"; then
-  fail "workflow publishes the commit SHA"
+first_run=$(printf '%s\n' "$setup_body" | grep -n 'run:' | head -1)
+printf '%s\n' "$first_run" | grep -q 'make cleanup-actions-artifacts' || fail "setup does not start with artifact cleanup"
+if printf '%s\n' "$build_body" "$test_body" "$publish_body" "$report_body" | grep -q 'cleanup-actions-artifacts'; then
+  fail "artifact cleanup runs outside setup"
 fi
-if grep -q 'inputs.version' "$workflow"; then
-  fail "workflow still accepts a version input"
-fi
-if grep -q 'DISPATCH_VERSION' "$workflow"; then
-  fail "workflow still passes a typed version"
-fi
-if grep -q ':edge' "$workflow"; then
-  fail "workflow publishes an edge tag"
+printf '%s\n' "$setup_body" | grep -q 'actions: write' || fail "setup token cannot delete Actions artifacts"
+printf '%s\n' "$setup_body" | grep -q 'GH_TOKEN: ${{ github.token }}' || fail "artifact cleanup has no token"
+cleanup_at=$(printf '%s\n' "$setup_body" | grep -n 'make cleanup-actions-artifacts' | head -1 | cut -d: -f1)
+upload_at=$(printf '%s\n' "$setup_body" | grep -n 'actions/upload-artifact' | head -1 | cut -d: -f1)
+if [[ -z "$cleanup_at" || -z "$upload_at" || "$cleanup_at" -ge "$upload_at" ]]; then
+  fail "setup uploads before it deletes old artifacts"
 fi
 
-publish_body=$(job_body publish-container)
+printf '%s\n' "$build_body" | grep -q "inputs.job" || fail "choosing build does not run build"
+printf '%s\n' "$build_body" | grep -q 'publish-container' || fail "choosing publish-container does not run build"
+printf '%s\n' "$test_body" | grep -q 'publish-container' || fail "choosing publish-container does not run test"
+if printf '%s\n' "$build_body" | grep -q 'download-artifact'; then
+  fail "build downloads an artifact it does not need"
+fi
+printf '%s\n' "$test_body" | grep -q 'name: pydeps' || fail "test does not download pydeps"
+build_needs=$(job_needs build)
+test_needs=$(job_needs test)
+grep -q 'needs: setup' <<<"$build_needs" || fail "build does not need setup"
+grep -q 'needs: setup' <<<"$test_needs" || fail "test does not need setup"
+if grep -q 'test' <<<"$build_needs"; then
+  fail "build waits for test"
+fi
+if grep -q 'build' <<<"$test_needs"; then
+  fail "test waits for build"
+fi
+
+publish_needs=$(job_needs publish-container)
+grep -q 'build' <<<"$publish_needs" || fail "publish-container does not need build"
+grep -q 'test' <<<"$publish_needs" || fail "publish-container does not need test"
+if grep -q 'report' <<<"$publish_needs"; then
+  fail "publish-container waits for report"
+fi
+if grep -q 'always()' <<<"$publish_body"; then
+  # the log upload uses always(); the job if must not.
+  if printf '%s\n' "$publish_body" | awk '$0 ~ /^    if:/ {print; exit}' | grep -q 'always()'; then
+    fail "publish runs when build or test failed"
+  fi
+fi
+printf '%s\n' "$publish_body" | grep -q "github.event.repository.default_branch" || fail "publish is not limited to the default branch"
+printf '%s\n' "$publish_body" | grep -q "github.event_name == 'push'" || fail "a push to main does not publish"
+printf '%s\n' "$publish_body" | grep -q "inputs.job == 'publish-container'" || fail "workflow_dispatch cannot publish"
+if printf '%s\n' "$publish_body" | grep -q "refs/heads/master"; then
+  fail "a push to master publishes"
+fi
+printf '%s\n' "$publish_body" | grep -q 'packages: write' || fail "publish cannot push the image"
 printf '%s\n' "$publish_body" | grep -q 'fetch-depth: 0' || fail "publish cannot see the nearest tag"
 printf '%s\n' "$publish_body" | grep -q 'fetch-tags: true' || fail "publish does not fetch tags"
 printf '%s\n' "$publish_body" | grep -q 'github.run_number' || fail "publish does not use the GitHub run number"
-printf '%s\n' "$publish_body" | grep -q 'password: ${{ secrets.GITHUB_TOKEN }}' || fail "publish does not log in with the GitHub token"
+printf '%s\n' "$publish_body" | grep -q 'REGISTRY_USER: ${{ github.actor }}' || fail "login does not use the GitHub actor"
+printf '%s\n' "$publish_body" | grep -q 'REGISTRY_TOKEN: ${{ github.token }}' || fail "login does not use the GitHub token"
+login_make=$(printf '%s\n' "$publish_body" | grep -n 'make login' | head -1 | cut -d: -f1)
 publish_make=$(printf '%s\n' "$publish_body" | grep -n 'make publish-container' | head -1 | cut -d: -f1)
-cleanup_make=$(printf '%s\n' "$publish_body" | grep -n 'make cleanup-package-versions' | head -1 | cut -d: -f1)
-if [ -z "$publish_make" ] || [ -z "$cleanup_make" ] || [ "$cleanup_make" -le "$publish_make" ]; then
+cleanup_make=$(printf '%s\n' "$publish_body" | grep -n 'make cleanup-container-versions' | head -1 | cut -d: -f1)
+if [[ -z "$login_make" || -z "$publish_make" || "$login_make" -ge "$publish_make" ]]; then
+  fail "publish does not log in before the push"
+fi
+if [[ -z "$publish_make" || -z "$cleanup_make" || "$cleanup_make" -le "$publish_make" ]]; then
   fail "cleanup does not run after the push"
 fi
-cleanup_step=$(printf '%s\n' "$publish_body" | awk '
-  /^      - / { block = $0 "\n"; next }
-  { block = block $0 "\n" }
-  /make cleanup-package-versions/ { printf "%s", block; exit }
-')
-printf '%s\n' "$cleanup_step" | grep -q 'success()' || fail "cleanup does not require the push to succeed"
-printf '%s\n' "$cleanup_step" | grep -q 'GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}' || fail "cleanup does not use the publish token"
-if printf '%s\n' "$cleanup_step" | grep -q 'always()'; then
-  fail "cleanup runs when publish is skipped or fails"
-fi
-if printf '%s\n' "$cleanup_step" | grep -q 'failure()'; then
-  fail "cleanup runs when publish fails"
-fi
-if printf '%s\n' "$cleanup_step" | grep -q 'make publish-container'; then
-  fail "cleanup step is mixed with the push"
-fi
-
-artifact_cleanup_steps=$(awk '
-  /^      - / { block = $0 "\n"; next }
-  { block = block $0 "\n" }
-  /make cleanup-actions-artifacts/ {
-    n++
-    if (block !~ /GITHUB_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/) missing++
+if ! awk '
+  function check() {
+    if (block ~ /make cleanup-container-versions/) {
+      found = 1
+      if (block ~ /always\(\)/ || block ~ /failure\(\)/) bad = 1
+      if (block !~ /GH_TOKEN: \$\{\{ github\.token \}\}/) bad = 1
+    }
   }
-  END { printf "%d %d\n", n + 0, missing + 0 }
-' "$workflow")
-if [ "$artifact_cleanup_steps" != "5 0" ]; then
-  fail "artifact cleanup is not in every job with the GitHub token (${artifact_cleanup_steps})"
+  /^      - / { check(); block = $0 "\n"; next }
+  { block = block $0 "\n" }
+  END { check(); exit (found && !bad) ? 0 : 1 }
+' <<<"$publish_body"; then
+  fail "cleanup does not stay on the successful push"
 fi
-awk '
-  /^permissions:/ { inperm = 1; next }
-  inperm && /^jobs:/ { exit }
-  inperm && /actions: write/ { found = 1 }
-  END { exit found ? 0 : 1 }
-' "$workflow" || fail "workflow token cannot delete Actions artifacts"
-printf '%s\n' "$publish_body" | grep -q 'actions: write' || fail "publish token cannot delete Actions artifacts"
-for job in setup build test publish-container report; do
-  job_body "$job" | grep -q 'make cleanup-actions-artifacts' || fail "${job} does not free old image artifacts"
-done
-make -n cleanup-actions-artifacts >"$dry"
-grep -q 'scripts/cleanup_actions_artifacts.py' "$dry" || fail "cleanup-actions-artifacts does not run its script"
 
-for skill in plan develop review release; do
-  test -f ".cursor/skills/${skill}/SKILL.md" || fail "missing skill ${skill}"
+report_needs=$(job_needs report)
+for need in setup build test publish-container; do
+  grep -q "${need}" <<<"$report_needs" || fail "report does not wait for ${need}"
 done
-if [ -e docs/pipeline-rules.md ] || [ -e docs/BUGS.md ] || [ -e docs/FEATURES.md ] || [ -e docs/WAVES.md ]; then
-  fail "pipeline rules or an empty ledger are back beside the skills"
+if grep -q 'docs' <<<"$report_needs"; then
+  fail "report waits for a docs job"
 fi
-doc=.cursor/skills/release/SKILL.md
-grep -q 'cleanup-actions-artifacts' "$doc" || fail "release skill does not name the artifact cleanup target"
-grep -F -q 'at least one hour old' "$doc" || fail "release skill does not age out the image artifact"
-grep -q 'cleanup-package-versions' "$doc" || fail "release skill does not name the cleanup target"
-grep -F -q 'keeps the current published package version and exactly one former' "$doc" || fail "release skill does not keep one former"
-grep -F -q 'If only one version exists, delete nothing.' "$doc" || fail "release skill drops the single-version rule"
-grep -F -q 'A skipped or failed publish deletes nothing.' "$doc" || fail "release skill deletes after a skipped publish"
-grep -F -q 'not another package version' "$doc" || fail "release skill treats latest as a package version"
-grep -F -q 'will not invent a version' "$doc" || fail "release skill invents a version when no tag exists"
-grep -F -q 'does not publish a sha tag or an edge tag' "$doc" || fail "release skill still publishes a sha or edge tag"
-for other in AGENTS.md .cursor/skills/plan/SKILL.md .cursor/skills/develop/SKILL.md .cursor/skills/review/SKILL.md; do
-  if grep -q 'cleanup-package-versions' "$other"; then
+printf '%s\n' "$report_body" | grep -q '!cancelled()' || fail "report runs after the workflow is cancelled"
+if printf '%s\n' "$report_body" | grep -q "result == 'success'"; then
+  fail "report requires an earlier job to succeed"
+fi
+if printf '%s\n' "$report_body" | grep -q 'refs/heads/main'; then
+  fail "report does not run on a branch push"
+fi
+printf '%s\n' "$report_body" | grep -q 'pattern: report-\*' || fail "report does not collect the job logs"
+printf '%s\n' "$report_body" | grep -q 'make report' || fail "report does not call make report"
+printf '%s\n' "$report_body" | grep -q 'JOB_RESULT_PUBLISH_CONTAINER' || fail "report does not record the publish result"
+last=$(grep -E '^  [a-z0-9-]+:$' "$workflow" | tail -1)
+if [[ "$last" != "  report:" ]]; then
+  fail "the last job is ${last}"
+fi
+if grep -q 'needs.report' "$workflow"; then
+  fail "a job still reads the report result"
+fi
+
+rules=docs/pipeline-rules.md
+test -f "$rules" || fail "missing pipeline rules"
+test -s docs/BUGS.md || fail "BUGS.md is missing"
+test -s docs/FEATURES.md || fail "FEATURES.md is missing"
+test -s docs/WAVES.md || fail "WAVES.md is missing"
+grep -q 'No open bugs.' docs/BUGS.md || fail "BUGS.md does not say whether work is open"
+grep -q 'No open features.' docs/FEATURES.md || fail "FEATURES.md does not say whether work is open"
+grep -q 'No open waves.' docs/WAVES.md || fail "WAVES.md does not say whether work is open"
+for needle in \
+  'no `docs` job' \
+  'Host Python 3.13' \
+  'cleanup-container-versions' \
+  'exactly one former' \
+  'If only one version exists, delete nothing.' \
+  'A skipped or failed publish deletes nothing.' \
+  'not another package version' \
+  'will not invent a version' \
+  'does not publish an edge tag' \
+  'the full commit SHA' \
+  'make login' \
+  'once they are an hour old' \
+  'kept for 1 day' \
+  'kept for 14' \
+  'Podman is the only container engine.' \
+  'build/report/index.md'
+ do
+  grep -F -q "$needle" "$rules" || fail "pipeline rules dropped: ${needle}"
+done
+grep -q 'does not render docs' "$rules" || fail "pipeline rules do not explain the missing docs job"
+
+release=.cursor/skills/release/SKILL.md
+test -f "$release" || fail "missing release skill"
+grep -q 'docs/pipeline-rules.md' "$release" || fail "release skill does not point at the pipeline rules"
+if grep -q 'cleanup-package-versions' "$release"; then
+  fail "release skill still names the old cleanup target"
+fi
+if grep -F -q 'at least one hour old' "$release"; then
+  fail "release skill restates the artifact rule"
+fi
+grep -q 'publishContainer --> report' README.md || fail "README diagram does not run report after publish"
+if grep -q 'report --> publishContainer' README.md; then
+  fail "README diagram still runs publish after report"
+fi
+for other in .cursor/skills/plan/SKILL.md .cursor/skills/develop/SKILL.md .cursor/skills/review/SKILL.md; do
+  if grep -q 'cleanup-container-versions\|cleanup-package-versions\|cleanup-actions-artifacts' "$other"; then
     fail "$other repeats publish cleanup"
   fi
-  if grep -q 'cleanup-actions-artifacts' "$other"; then
-    fail "$other repeats artifact cleanup"
-  fi
-  if grep -F -q 'report` is the last job' "$other"; then
-    fail "$other repeats the report job rule"
-  fi
 done
 
-for needle in \
-  test_one_version_deletes_nothing \
-  test_keeps_current_and_one_former \
-  test_latest_is_not_a_third_version
- do
-  grep -q "$needle" tests/test_cleanup_package_versions.py || fail "cleanup contract lost ${needle}"
-done
-for needle in \
-  test_no_tag_fails \
-  test_strips_v_and_appends_run_number \
-  test_ignores_edge_and_sha_tags
- do
-  grep -q "$needle" tests/test_publish_version.py || fail "version contract lost ${needle}"
-done
-for needle in \
-  test_deletes_old_image_and_pydeps \
-  test_keeps_the_current_run \
-  test_keeps_a_young_archive_from_another_run
- do
-  grep -q "$needle" tests/test_cleanup_actions_artifacts.py || fail "artifact cleanup contract lost ${needle}"
-done
-python3 -m unittest tests/test_publish_version.py tests/test_cleanup_package_versions.py tests/test_cleanup_actions_artifacts.py || fail "version and cleanup tests failed"
-
+cmp -s .dockerignore .containerignore || fail ".dockerignore and .containerignore differ"
 for file in .dockerignore .containerignore; do
-  for needle in '.claude' '.cursor' 'AGENTS.md' 'docs' 'secrets' 'tests' '**/*.md'; do
+  for needle in '.claude' '.cursor' 'AGENTS.md' 'docs' 'secrets' 'tests' '**/*.md' 'build'; do
     grep -q -F -- "$needle" "$file" || fail "$file does not exclude $needle"
   done
   for kept in 'plugins' 'config' 'image'; do
@@ -367,5 +417,38 @@ for file in .dockerignore .containerignore; do
     fi
   done
 done
+grep -q '^build/$' .gitignore || fail ".gitignore does not ignore build/"
+
+for skill in plan develop review release; do
+  test -f ".cursor/skills/${skill}/SKILL.md" || fail "missing skill ${skill}"
+done
+
+for needle in \
+  test_one_version_deletes_nothing \
+  test_keeps_current_and_one_former \
+  test_commit_sha_keeps_current_and_one_former \
+  test_latest_is_not_a_third_version \
+  test_bad_tag_deletes_nothing
+ do
+  grep -q "$needle" tests/test_cleanup_package_versions.py || fail "cleanup contract lost ${needle}"
+done
+for needle in \
+  test_no_tag_fails \
+  test_strips_v_and_appends_run_number \
+  test_ignores_edge_and_sha_tags \
+  test_nearer_prerelease_fails \
+  test_publish_tag_uses_the_commit_sha_when_no_version_tag
+ do
+  grep -q "$needle" tests/test_publish_version.py || fail "version contract lost ${needle}"
+done
+for needle in \
+  test_deletes_old_image_and_pydeps \
+  test_keeps_the_current_run \
+  test_keeps_a_young_archive_from_another_run \
+  test_keeps_report_and_docs
+ do
+  grep -q "$needle" tests/test_cleanup_actions_artifacts.py || fail "artifact cleanup contract lost ${needle}"
+done
+python3 -m unittest tests/test_publish_version.py tests/test_cleanup_package_versions.py tests/test_cleanup_actions_artifacts.py || fail "version and cleanup tests failed"
 
 echo "pipeline workflow and image ignore files"
