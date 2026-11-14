@@ -6,7 +6,7 @@ The Makefile is the interface. A laptop and CI run the same targets. Workflow YA
 
 Podman is the only container engine. The image is `ghcr.io/rbe/reelbox`. The host does not need Node.
 
-Do not commit private data. Cookies, `downloads/`, and `.env` stay out of git.
+Do not commit private data. Cookies, `downloads/`, and `.env` stay out of git. `DOWNLOADS` selects that directory and defaults to `downloads/` in the checkout. A leading `~` is the home directory. Whisper weights use the host Hugging Face hub cache (`~/.cache/huggingface/hub`, or `$XDG_CACHE_HOME/huggingface/hub`), not a second copy in the repo. `WHISPER_CACHE` points somewhere else.
 
 The image leaves out `.claude/`, `AGENTS.md`, and `docs/`.
 

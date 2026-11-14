@@ -5,8 +5,9 @@ Writes a plain-text transcript next to the media file, and a WebVTT file
 with the same words and timings. Inference is CPU-only through faster-whisper.
 No API key is read.
 
-Weights are loaded from REELBOX_WHISPER_MODEL_DIR. A download happens only when
-that directory does not already contain the model and
+Weights are loaded from REELBOX_WHISPER_MODEL_DIR. That directory is the host
+Hugging Face hub cache, mounted into the container. A download happens only
+when that cache does not already contain the model and
 REELBOX_WHISPER_ALLOW_DOWNLOAD is enabled. Tests leave the download disabled
 and pass a fake model, so they never need the weights.
 """
@@ -15,7 +16,9 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 # Short names accepted by faster-whisper 1.2.1. The values are the Hugging Face
@@ -48,7 +51,8 @@ MEDIA_SUFFIXES = {
 }
 
 DEFAULT_MODEL = 'medium'
-DEFAULT_MODEL_DIR = '/var/cache/whisper'
+# Mount point of the host Hugging Face hub cache. Not a second cache.
+DEFAULT_MODEL_DIR = '/var/cache/huggingface/hub'
 DOWNLOAD_ROOT = Path('/downloads')
 
 
@@ -90,23 +94,59 @@ def _has_model_bin(folder):
     return any(path.is_file() for path in folder.glob('snapshots/*/model.bin'))
 
 
-def weights_present(model_name, model_dir):
-    """True when a local CTranslate2 model.bin is already available.
+def _directory_with_bin(folder):
+    """Directory whose model.bin is this folder or one Hugging Face snapshot."""
+    folder = Path(folder)
+    direct = folder / 'model.bin'
+    if direct.is_file() or direct.is_symlink():
+        if _has_model_bin(folder):
+            return folder
+    matches = [
+        path.parent
+        for path in folder.glob('snapshots/*/model.bin')
+        if _has_model_bin(path.parent)
+    ]
+    if not matches:
+        return None
+    return max(matches, key=lambda path: path.stat().st_mtime)
 
-    Recognizes a converted model directory, a folder named after the model
-    inside the cache, and the Hugging Face snapshot layout faster-whisper
-    writes when download_root is the cache directory.
+
+def snapshot_directory(model_name, model_dir):
+    """Existing checkpoint directory, or None when the cache does not have it.
+
+    Recognizes a converted model directory, a folder named after the model,
+    the older ct2/ layout, and the Hugging Face snapshot layout faster-whisper
+    writes under models--<org>--<name>/.
     """
+    model_dir = Path(model_dir)
     local = Path(model_name)
     if local.is_absolute() and _has_model_bin(local):
-        return True
-    named = Path(model_dir) / model_name
+        return _directory_with_bin(local)
+    named = model_dir / model_name
     if _has_model_bin(named):
-        return True
+        return _directory_with_bin(named)
+    legacy = model_dir / 'ct2' / model_name.replace('/', '--')
+    if _has_model_bin(legacy):
+        return _directory_with_bin(legacy)
     repo_id = repo_id_for(model_name)
     if repo_id is None:
-        return False
-    return _has_model_bin(cache_dir_for(model_dir, repo_id))
+        return None
+    folder = cache_dir_for(model_dir, repo_id)
+    ref = folder / 'refs' / 'main'
+    if ref.is_file():
+        revision = ref.read_text(encoding='utf-8').strip()
+        if revision and revision not in {'.', '..'} and '/' not in revision:
+            pinned = folder / 'snapshots' / revision
+            if _has_model_bin(pinned):
+                return pinned
+    if _has_model_bin(folder):
+        return _directory_with_bin(folder)
+    return None
+
+
+def weights_present(model_name, model_dir):
+    """True when a local CTranslate2 model.bin is already available."""
+    return snapshot_directory(model_name, model_dir) is not None
 
 
 def validate_model_name(model_name):
@@ -386,53 +426,112 @@ def fallback_chain(requested, available):
     return fitting, note
 
 
-def _replace_symlinks(root):
-    """Copy symlink targets into real files.
+def _resolve_cached_file(path, depth=0):
+    """Regular file for a cache entry. Does not rewrite the cache.
 
-    Hugging Face stores model.bin as a symlink. A Podman volume on macOS
-    often leaves that symlink unreadable, and CTranslate2 then aborts the
-    process with no transcript.
+    Hugging Face stores model.bin as a symlink into blobs/. A Podman volume
+    on macOS often will not open that symlink. readlink still names the blob,
+    which is a regular file in the same cache.
     """
-    for path in list(Path(root).rglob('*')):
-        if not path.is_symlink():
+    path = Path(path)
+    if depth > 8:
+        raise ModelNotAvailable(f'Whisper weight {path} is a symlink loop.')
+    if path.is_symlink():
+        link = os.readlink(path)
+        target = Path(link)
+        if not target.is_absolute():
+            target = path.parent / link
+        target = Path(os.path.normpath(str(target)))
+        if target.is_symlink() or target.is_file():
+            return _resolve_cached_file(target, depth + 1)
+        resolved = Path(os.path.realpath(path))
+        if resolved.is_file() and not resolved.is_symlink():
+            return resolved
+        raise ModelNotAvailable(
+            f'Whisper weight {path} points at missing {target}.'
+        )
+    if path.is_file():
+        return path
+    raise ModelNotAvailable(f'Whisper weight {path} is missing.')
+
+
+def _contains_symlink(folder):
+    return any(path.is_symlink() for path in Path(folder).rglob('*'))
+
+
+def _materialize_snapshot(snapshot):
+    """Temporary directory of regular files. The cache is left unchanged."""
+    snapshot = Path(snapshot)
+    dest = Path(tempfile.mkdtemp(prefix='reelbox-whisper-'))
+    for path in snapshot.rglob('*'):
+        if path.is_dir() and not path.is_symlink():
+            (dest / path.relative_to(snapshot)).mkdir(parents=True, exist_ok=True)
             continue
-        target = Path(os.path.realpath(path))
-        if not target.is_file():
-            raise ModelNotAvailable(
-                f'Whisper weight {path} points at missing {target}.'
-            )
-        data = target.read_bytes()
-        path.unlink()
-        path.write_bytes(data)
+        if not path.is_file() and not path.is_symlink():
+            continue
+        rel = path.relative_to(snapshot)
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(_resolve_cached_file(path), target)
+    weight = dest / 'model.bin'
+    if not weight.is_file() or weight.is_symlink():
+        raise ModelNotAvailable(
+            f"Whisper model has no usable model.bin in {snapshot}."
+        )
+    return dest
+
+
+def readable_model_dir(snapshot):
+    """Directory CTranslate2 can open.
+
+    Regular files are used in place. Hugging Face symlinks are not: a Podman
+    volume on macOS often leaves them unreadable, and CTranslate2 then aborts
+    before any transcript is written. Those entries are copied to a temporary
+    directory for this process. The copy is not written back into the cache.
+    """
+    snapshot = Path(snapshot)
+    weight = snapshot / 'model.bin'
+    if weight.is_file() and not weight.is_symlink() and not _contains_symlink(snapshot):
+        return snapshot
+    return _materialize_snapshot(snapshot)
 
 
 def prepare_model_dir(model_name, model_dir, allow_download, snapshot_download=None):
-    """Return a directory of real model files for one checkpoint."""
-    dest = Path(model_dir) / 'ct2' / model_name.replace('/', '--')
-    weights = dest / 'model.bin'
-    if weights.is_file() and not weights.is_symlink():
-        return dest
-    if snapshot_download is None:
-        from huggingface_hub import snapshot_download as snapshot_download
-        print(
-            f'downloading Whisper {model_name} into {cache_display(model_dir)}',
-            file=sys.stderr,
-            flush=True,
+    """Return a directory of model files for one checkpoint.
+
+    A model already in the cache is reused. Nothing is downloaded, and the
+    cache is not copied into another directory inside the repo.
+    """
+    model_dir = Path(model_dir)
+    found = snapshot_directory(model_name, model_dir)
+    if found is None:
+        if not allow_download:
+            raise ModelNotAvailable(
+                f"Whisper model '{model_name}' is not in {cache_display(model_dir)}. "
+                'Run transcribe once so it can be downloaded, '
+                'or set WHISPER_MODEL to a local model directory.'
+            )
+        if snapshot_download is None:
+            from huggingface_hub import snapshot_download as snapshot_download
+            print(
+                f'downloading Whisper {model_name} into {cache_display(model_dir)}',
+                file=sys.stderr,
+                flush=True,
+            )
+        spec = download_spec(model_name, model_dir)
+        model_dir.mkdir(parents=True, exist_ok=True)
+        snapshot_download(
+            repo_id=spec['repo_id'],
+            cache_dir=spec['cache_dir'],
+            allow_patterns=spec['allow_patterns'],
+            local_files_only=False,
         )
-    spec = download_spec(model_name, dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    snapshot_download(
-        spec['repo_id'],
-        local_dir=str(dest),
-        allow_patterns=spec['allow_patterns'],
-        local_files_only=not allow_download,
-    )
-    _replace_symlinks(dest)
-    if not weights.is_file() or weights.is_symlink():
-        raise ModelNotAvailable(
-            f"Whisper model '{model_name}' has no usable model.bin in {dest}."
-        )
-    return dest
+        found = snapshot_directory(model_name, model_dir)
+        if found is None:
+            raise ModelNotAvailable(
+                f"Whisper model '{model_name}' has no usable model.bin in {model_dir}."
+            )
+    return readable_model_dir(found)
 
 
 def transcribe_file(media, model, language=None):

@@ -260,4 +260,28 @@ if "$SCRIPT" "$root" extra >/tmp/move-out5 2>/tmp/move-err5; then
   fail "extra arguments should fail"
 fi
 
+echo "tilde downloads directory is the one that is read"
+tilde_home="$TMP/tilde-home"
+tilde_root="$tilde_home/Downloads/reelbox"
+mkdir -p "$tilde_root/instagram/ada/saved videos"
+printf 'saved' > "$tilde_root/instagram/ada/saved videos/keep.mp4"
+HOME="$tilde_home" "$SCRIPT" '~/Downloads/reelbox' >/tmp/move-tilde-out 2>/tmp/move-tilde-err
+if [[ ! -f "$tilde_root/instagram/ada/saved videos/keep.mp4" ]]; then
+  fail "a tilde downloads path was not the directory that was read"
+fi
+if [[ -d "$PWD/~" || -d "$ROOT/~" ]]; then
+  fail "tilde was treated as a relative directory"
+fi
+grep -q 'keep downloads/instagram/ada/saved videos/keep.mp4 (the info json does not name an account)' /tmp/move-tilde-out
+
+echo "DOWNLOADS is the directory when no argument is passed"
+env_root="$TMP/env-downloads"
+mkdir -p "$env_root/instagram/ada/saved videos"
+printf 'saved' > "$env_root/instagram/ada/saved videos/keep.mp4"
+DOWNLOADS="$env_root" "$SCRIPT" >/tmp/move-env-out 2>/tmp/move-env-err
+grep -q 'keep downloads/instagram/ada/saved videos/keep.mp4 (the info json does not name an account)' /tmp/move-env-out
+if [[ ! -f "$env_root/instagram/ada/saved videos/keep.mp4" ]]; then
+  fail "DOWNLOADS was not the directory that was read"
+fi
+
 echo "instagram list move tests passed"
