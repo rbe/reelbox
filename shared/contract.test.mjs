@@ -1,7 +1,9 @@
 // Client side of the shared contract. The cases live next to this file.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -71,11 +73,16 @@ test("response cases", () => {
 
 function startServer() {
   return new Promise((resolve, reject) => {
+    const home = mkdtempSync(path.join(tmpdir(), "reelbox-contract-"));
     const child = spawn("python3", ["-m", "server", "--port", "0"], {
       cwd: root,
       env: {
         ...process.env,
-        COOKIES: path.join(root, "secrets", "cookies.txt.missing"),
+        HOME: home,
+        XDG_CONFIG_HOME: path.join(home, "config"),
+        XDG_DATA_HOME: path.join(home, "data"),
+        XDG_CACHE_HOME: path.join(home, "cache"),
+        COOKIES: path.join(home, "missing-cookies.txt"),
       },
       stdio: ["ignore", "pipe", "pipe"],
     });

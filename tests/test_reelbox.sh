@@ -7,6 +7,10 @@ REELBOX="$ROOT/reelbox"
 REELBOX_SRC="$ROOT/server/reelbox"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
+# Keep XDG paths and the installed command inside this test directory.
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME COOKIES
+export HOME="$TMP/home"
+mkdir -p "$HOME"
 
 fail() {
   echo "FAIL: $*" >&2
@@ -84,7 +88,13 @@ grep -q -- '--download-archive' /tmp/reelbox-out
 grep -q 'playlist_title' /tmp/reelbox-out
 grep -q -- '--pull=never' /tmp/reelbox-out
 grep -q -- '--userns=keep-id' /tmp/reelbox-out
-grep -q 'server/config/yt-dlp.conf:/etc/yt-dlp/config:ro' /tmp/reelbox-out
+grep -q "$HOME/.config/reelbox/yt-dlp.conf:/etc/yt-dlp/config:ro" /tmp/reelbox-out
+grep -q "$HOME/.cache/reelbox:/tmp/cache" /tmp/reelbox-out
+cmp -s "$HOME/.config/reelbox/yt-dlp.conf" "$ROOT/server/config/yt-dlp.conf" \
+  || fail "the config directory was not seeded from the shipped defaults"
+if grep -q 'server/config/yt-dlp.conf:/etc/yt-dlp/config' /tmp/reelbox-out; then
+  fail "the checkout config should not be the mounted file"
+fi
 if grep -q 'saved reels' /tmp/reelbox-out || grep -q 'saved posts' /tmp/reelbox-out; then
   fail "saved download should not use a reels or posts folder"
 fi
@@ -794,8 +804,8 @@ shown=$(DOWNLOADS=/Users/ada/reelbox/downloads bash -c 'source "$1"; shorten_dow
 if [[ "$shown" != '[Merger] Merging formats into "downloads/youtube/nasa/videos/clip.mp4"' ]]; then
   fail "quoted download path was not shortened: $shown"
 fi
-shown=$(DOWNLOADS=/Users/ada/reelbox/downloads bash -c 'source "$1"; shorten_download_line "Missing /Users/ada/reelbox/secrets/cookies.txt"' bash "$TMP/paths.sh")
-if [[ "$shown" != "Missing /Users/ada/reelbox/secrets/cookies.txt" ]]; then
+shown=$(DOWNLOADS=/Users/ada/reelbox/downloads bash -c 'source "$1"; shorten_download_line "Missing /Users/ada/.local/share/reelbox/cookies.txt"' bash "$TMP/paths.sh")
+if [[ "$shown" != "Missing /Users/ada/.local/share/reelbox/cookies.txt" ]]; then
   fail "a path outside downloads was rewritten: $shown"
 fi
 if DOWNLOADS=/Users/ada/reelbox/downloads bash -c 'source "$1"; shorten_podman_output false' bash "$TMP/paths.sh"; then
@@ -820,9 +830,10 @@ if [[ "$err" != "failed downloads/instagram/ada/saved videos/clip.mp4" ]]; then
 fi
 
 echo "DOWNLOADS defaults to the downloads directory next to reelbox"
-mkdir -p "$TMP/checkout/server"
+mkdir -p "$TMP/checkout/server/config"
 cp "$REELBOX" "$TMP/checkout/reelbox"
 cp "$REELBOX_SRC" "$TMP/checkout/server/reelbox"
+cp "$ROOT/server/config/yt-dlp.conf" "$TMP/checkout/server/config/yt-dlp.conf"
 chmod +x "$TMP/checkout/reelbox" "$TMP/checkout/server/reelbox"
 env -u DOWNLOADS -u WHISPER_CACHE -u HF_HUB_CACHE -u HUGGINGFACE_HUB_CACHE -u HF_HOME -u XDG_CACHE_HOME \
   "$TMP/checkout/reelbox" help >/tmp/reelbox-out
@@ -1090,6 +1101,144 @@ if [[ ! -f "$move_root/youtube/nasa/images/still.jpg.info.json" ]]; then
 fi
 if [[ -e "$move_root/youtube/nasa/videos/still.info.json" ]]; then
   fail "still.info.json should leave videos"
+fi
+
+echo "XDG directories are reelbox under each base"
+sed -n '/^# --- path settings (tested) ---$/,/^# --- end path settings ---$/p' "$REELBOX_SRC" > "$TMP/settings.sh"
+shown=$(HOME=/Users/ada bash -c 'source "$1"; reelbox_config_dir; reelbox_data_dir; reelbox_cache_dir; reelbox_bin_dir' bash "$TMP/settings.sh")
+if [[ "$shown" != $'/Users/ada/.config/reelbox\n/Users/ada/.local/share/reelbox\n/Users/ada/.cache/reelbox\n/Users/ada/.local/bin' ]]; then
+  fail "default XDG directories were wrong: $shown"
+fi
+shown=$(HOME=/Users/ada XDG_CONFIG_HOME=/cfg XDG_DATA_HOME=/data XDG_CACHE_HOME='~/xdg-cache' \
+  bash -c 'source "$1"; reelbox_config_dir; reelbox_data_dir; reelbox_cache_dir' bash "$TMP/settings.sh")
+if [[ "$shown" != $'/cfg/reelbox\n/data/reelbox\n/Users/ada/xdg-cache/reelbox' ]]; then
+  fail "XDG variables were not honored: $shown"
+fi
+
+echo "help names the data directory as the default jar"
+env -u COOKIES "$REELBOX" help >/tmp/reelbox-out
+grep -q "Cookies are read from $HOME/.local/share/reelbox/cookies.txt" /tmp/reelbox-out
+grep -q "Config: $HOME/.config/reelbox" /tmp/reelbox-out
+grep -q "Cache: $HOME/.cache/reelbox" /tmp/reelbox-out
+grep -q "Command: $HOME/.local/bin/reelbox" /tmp/reelbox-out
+
+echo "doctor prints the XDG directories and does not require a secrets jar"
+if env -u COOKIES "$REELBOX" doctor --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "doctor should fail when the jar is missing"
+fi
+grep -q "Config: $HOME/.config/reelbox" /tmp/reelbox-out
+grep -q "Data: $HOME/.local/share/reelbox" /tmp/reelbox-out
+grep -q "Cache: $HOME/.cache/reelbox" /tmp/reelbox-out
+grep -q "Cookies: $HOME/.local/share/reelbox/cookies.txt" /tmp/reelbox-out
+grep -q 'secrets/cookies.txt.example' /tmp/reelbox-err
+if grep -q 'sessionid' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "a missing jar should not look like a session"
+fi
+
+echo "XDG variables select the mounted config and cache"
+file=$(write_cookies 600)
+HOME="$TMP/xdg-home" \
+  XDG_CONFIG_HOME="$TMP/xdg-config" \
+  XDG_DATA_HOME="$TMP/xdg-data" \
+  XDG_CACHE_HOME="$TMP/xdg-cache" \
+  DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out
+grep -q "$TMP/xdg-config/reelbox/yt-dlp.conf:/etc/yt-dlp/config:ro" /tmp/reelbox-out
+grep -q "$TMP/xdg-cache/reelbox:/tmp/cache" /tmp/reelbox-out
+test -f "$TMP/xdg-config/reelbox/yt-dlp.conf"
+
+echo "the config env file wins over a checkout .env"
+mkdir -p "$TMP/cfg-home/.config/reelbox" "$TMP/from-config"
+printf 'DOWNLOADS=%s\n' "$TMP/from-config" > "$TMP/cfg-home/.config/reelbox/env"
+printf 'DOWNLOADS=%s\n' "$TMP/from-dot" > "$TMP/checkout/.env"
+HOME="$TMP/cfg-home" env -u DOWNLOADS -u XDG_CONFIG_HOME \
+  "$TMP/checkout/reelbox" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q "$TMP/from-config:/downloads" /tmp/reelbox-out
+if grep -q "$TMP/from-dot:/downloads" /tmp/reelbox-out; then
+  fail "a checkout .env should not beat the config env file"
+fi
+if grep -q 'Move it to' /tmp/reelbox-err; then
+  fail "the config env file should not ask to be moved"
+fi
+
+echo "an existing secrets jar is used until it is moved"
+legacy="$TMP/legacy-checkout"
+legacy_home="$TMP/legacy-home"
+mkdir -p "$legacy/server/config" "$legacy/secrets" "$legacy_home"
+cp "$REELBOX" "$legacy/reelbox"
+cp "$REELBOX_SRC" "$legacy/server/reelbox"
+cp "$ROOT/server/config/yt-dlp.conf" "$legacy/server/config/yt-dlp.conf"
+chmod +x "$legacy/reelbox" "$legacy/server/reelbox"
+{
+  printf '%s\n' '# Netscape HTTP Cookie File'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tlegacy-session-value'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tcsrftoken\tlegacy-csrf-value'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tds_user_id\tlegacy-user'
+} > "$legacy/secrets/instagram.txt"
+chmod 600 "$legacy/secrets/instagram.txt"
+HOME="$legacy_home" env -u COOKIES -u XDG_DATA_HOME \
+  "$legacy/reelbox" instagram-check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'sessionid, csrftoken, ds_user_id present' /tmp/reelbox-out
+grep -q "Move it to $legacy_home/.local/share/reelbox/cookies.txt" /tmp/reelbox-err
+grep -q "$legacy/secrets/instagram.txt" /tmp/reelbox-err
+if grep -q 'legacy-session-value' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "the fallback printed a cookie value"
+fi
+
+echo "a checkout cookies.txt is the jar when several are present"
+{
+  printf '%s\n' '# Netscape HTTP Cookie File'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tcookies-file-session'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tcsrftoken\tcookies-file-csrf'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tds_user_id\tcookies-file-user'
+} > "$legacy/secrets/cookies.txt"
+chmod 600 "$legacy/secrets/cookies.txt"
+{
+  printf '%s\n' '# Netscape HTTP Cookie File'
+  printf '%s\n' $'.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tyoutube-login-value'
+  printf '%s\n' $'.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tyoutube-sapisid-value'
+} > "$legacy/secrets/youtube-cookies.txt"
+chmod 600 "$legacy/secrets/youtube-cookies.txt"
+HOME="$legacy_home" env -u COOKIES -u XDG_DATA_HOME \
+  "$legacy/reelbox" instagram-check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'sessionid, csrftoken, ds_user_id present' /tmp/reelbox-out
+grep -q "$legacy/secrets/cookies.txt" /tmp/reelbox-err
+if grep -q 'youtube-login-value' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "the fallback printed a youtube cookie value"
+fi
+if grep -q 'cookies-file-session' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "the fallback printed the instagram cookie value"
+fi
+
+echo "the data directory jar wins over a checkout jar"
+mkdir -p "$legacy_home/.local/share/reelbox"
+{
+  printf '%s\n' '# Netscape HTTP Cookie File'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tdata-dir-session'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tcsrftoken\tdata-dir-csrf'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tds_user_id\tdata-dir-user'
+} > "$legacy_home/.local/share/reelbox/cookies.txt"
+chmod 600 "$legacy_home/.local/share/reelbox/cookies.txt"
+HOME="$legacy_home" env -u COOKIES -u XDG_DATA_HOME \
+  "$legacy/reelbox" doctor --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q "Cookies: $legacy_home/.local/share/reelbox/cookies.txt" /tmp/reelbox-out
+if grep -q "$legacy/secrets/cookies.txt" /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "a data directory jar should replace the checkout jar"
+fi
+if grep -q 'data-dir-session' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "doctor printed a cookie value"
+fi
+
+echo "the installed command runs the checkout"
+bin_home="$TMP/bin-home"
+mkdir -p "$bin_home"
+HOME="$bin_home" env -u COOKIES "$REELBOX" help >/tmp/reelbox-out
+test -x "$bin_home/.local/bin/reelbox"
+grep -q "exec $ROOT/server/reelbox" "$bin_home/.local/bin/reelbox"
+HOME="$bin_home" "$bin_home/.local/bin/reelbox" help >/tmp/reelbox-out
+grep -q "Data: $bin_home/.local/share/reelbox" /tmp/reelbox-out
+if grep -q 'sessionid' "$bin_home/.local/bin/reelbox"; then
+  fail "the launcher contains a cookie name from a jar"
 fi
 
 echo "reelbox script tests passed"

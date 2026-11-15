@@ -37,9 +37,26 @@ class ContractTests(unittest.TestCase):
         cls.host = host
         cls.port = port
         cls.base = f'http://{host}:{port}'
+        cls._home = tempfile.TemporaryDirectory()
+        cls._saved_env = {
+            key: os.environ.get(key)
+            for key in ('HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'COOKIES')
+        }
+        home = cls._home.name
+        os.environ['HOME'] = home
+        os.environ['XDG_CONFIG_HOME'] = os.path.join(home, 'config')
+        os.environ['XDG_DATA_HOME'] = os.path.join(home, 'data')
+        os.environ['XDG_CACHE_HOME'] = os.path.join(home, 'cache')
+        os.environ['COOKIES'] = os.path.join(home, 'missing-cookies.txt')
 
     @classmethod
     def tearDownClass(cls):
+        for key, value in cls._saved_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        cls._home.cleanup()
         cls.httpd.shutdown()
         cls.httpd.server_close()
         cls.thread.join(timeout=5)
@@ -79,7 +96,7 @@ class ContractTests(unittest.TestCase):
 
     def test_live_cases(self):
         previous = os.environ.get('COOKIES')
-        os.environ['COOKIES'] = str(ROOT / 'secrets' / 'cookies.txt.missing')
+        os.environ['COOKIES'] = os.path.join(os.environ['HOME'], 'missing-cookies.txt')
         try:
             for case in self.cases['live']:
                 status, payload = self.post(case['path'], case['body'])

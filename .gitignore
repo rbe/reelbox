@@ -1,6 +1,7 @@
 downloads/
 .cache/
-secrets/cookies.txt
+secrets/*
+!secrets/cookies.txt.example
 .env
 .venv/
 pydeps/

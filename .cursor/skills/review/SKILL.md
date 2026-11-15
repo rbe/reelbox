@@ -13,6 +13,6 @@ Read that artifact before calling a run done. When the report job runs is in `do
 
 `tests/test_pipeline.sh` locks the workflow shape, `sdlc.mk`, and the pipeline rules. When that wording moves, change the test in the same commit.
 
-On review, confirm the diff has no cookie jar, no `downloads/` tree, and no `.env`. Jobs, tags, and ignore files are the release skill's check.
+On review, confirm the diff has no cookie jar, no `downloads/` tree, and no `.env`. Cookies belong in `$XDG_DATA_HOME/reelbox` or `~/.local/share/reelbox`. A `secrets/` jar is only the short-lived fallback. Jobs, tags, and ignore files are the release skill's check.
 
 Saved files have one layout: `Posts by <username>/saved videos` and `saved images`, with a named list under `Posts by <username>/<collection>/`. The folder is the username, not the display name. `Post by` is that folder, not a second layout.

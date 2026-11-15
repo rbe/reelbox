@@ -4,7 +4,7 @@ Reelbox downloads video, audio, and images with yt-dlp. The shippable output is 
 
 The Makefile is the interface. A laptop and CI run the same targets. Workflow YAML calls `make`. Downloads and transcripts stay on `./reelbox`.
 
-Podman is the only container engine. The host does not need Node. Building `@rbe/reelbox-client` needs Node. The HTTP API is `python3 -m server`. The contract is `shared/openapi.json`. The API has no authentication. Cookie files stay on the machine.
+Podman is the only container engine. The host does not need Node. Building `@rbe/reelbox-client` needs Node. The HTTP API is `python3 -m server`. The contract is `shared/openapi.json`. The API has no authentication. Cookie files stay on the machine, in `$XDG_DATA_HOME/reelbox` or `~/.local/share/reelbox`. Config is `$XDG_CONFIG_HOME/reelbox` or `~/.config/reelbox`. The yt-dlp cache is `$XDG_CACHE_HOME/reelbox` or `~/.cache/reelbox`. The command Reelbox installs is `~/.local/bin/reelbox`. Downloads stay where `DOWNLOADS` says; unset, that is the checkout `downloads/` directory.
 
 Do not commit private data. Cookies, `downloads/`, and `.env` stay out of git. The image leaves out `.claude/`, `.cursor/`, `AGENTS.md`, and `docs/`. `.containerignore` keeps them out of the build.
 
