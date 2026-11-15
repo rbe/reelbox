@@ -17,6 +17,8 @@ Questions this repo needs:
 
 Standing limits for a slice:
 
+- Config, cookies, and the yt-dlp cache are the XDG `reelbox` directories (`~/.config`, `~/.local/share`, `~/.cache`, or the `XDG_*_HOME` variables when set). The installed command is `~/.local/bin/reelbox`. Downloads stay on `DOWNLOADS`.
+
 - A saved file is a personal copy of something that account can already open. Instagram's terms restrict automated collection. The saved command waits between requests. Do not plan a tight loop, another account's saved posts, or republishing.
 - `Post by <username>` is the same folder as `Posts by <username>`. It is not a second layout, not a list, and not another account.
 - A wave is one pull-request-sized slice that still ships only the image. Open work is written in `docs/BUGS.md`, `docs/FEATURES.md`, and `docs/WAVES.md`. An empty ledger says so in one sentence.

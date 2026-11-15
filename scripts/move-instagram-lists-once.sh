@@ -34,7 +34,7 @@ The account folder is always "Posts by <account>" (plural). "Post by <account>" 
 
 Files already sitting directly in a collection folder still move into videos/ and images/ under that folder. Account folders and YouTube are left alone. The download archive is not changed. One python3 process reads the local info json only. This script does not call Instagram.
 
-downloads_dir defaults to DOWNLOADS from the environment or from .env beside this repo, or to $ROOT/downloads when that is unset. A leading ~ and \$VAR expand the same way as ./reelbox.
+downloads_dir defaults to DOWNLOADS from the environment, from \$XDG_CONFIG_HOME/reelbox/env or ~/.config/reelbox/env, or from .env beside this repo when that config file is absent, or to $ROOT/downloads when that is unset. A leading ~ and \$VAR expand the same way as ./reelbox. Downloads are not moved into the config directory.
 EOF
 }
 

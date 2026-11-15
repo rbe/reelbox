@@ -3,6 +3,11 @@
 
 yt-dlp writes the cookie jar back on exit. The mount at /cookies/cookies.txt
 is read-only so that a container cannot rewrite the session on the Mac.
+
+The host file is the data jar: $XDG_DATA_HOME/reelbox/cookies.txt, or
+~/.local/share/reelbox/cookies.txt. The host cache is
+$XDG_CACHE_HOME/reelbox, or ~/.cache/reelbox, mounted where XDG_CACHE_HOME
+points inside the container.
 """
 
 from __future__ import annotations
@@ -13,6 +18,22 @@ import sys
 
 COOKIE_MOUNT = '/cookies/cookies.txt'
 COOKIE_COPY = '/tmp/cookies.txt'
+DEFAULT_CACHE = '/tmp/cache'
+
+
+def cache_directory():
+    """Cache directory for this container.
+
+    The wrapper sets XDG_CACHE_HOME to the mount of the host reelbox cache.
+    """
+    path = os.environ.get('XDG_CACHE_HOME') or DEFAULT_CACHE
+    if len(path) > 1:
+        path = path.rstrip('/')
+    return path or DEFAULT_CACHE
+
+
+def ensure_cache_directory():
+    os.makedirs(cache_directory(), exist_ok=True)
 
 
 def rewrite_cookie_args(argv):
@@ -48,6 +69,7 @@ def uses_cookie_mount(argv):
 
 def main():
     argv = list(sys.argv[1:])
+    ensure_cache_directory()
     if uses_cookie_mount(argv) and os.path.isfile(COOKIE_MOUNT):
         shutil.copyfile(COOKIE_MOUNT, COOKIE_COPY)
         os.chmod(COOKIE_COPY, 0o600)

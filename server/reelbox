@@ -3,7 +3,9 @@
 # Do not run this with sudo. Podman on a Mac is rootless inside the machine VM.
 set -euo pipefail
 
-# This file lives in server/. The checkout root still holds .env, secrets, and downloads.
+# This file lives in server/. Config, cookies, and cache are XDG directories
+# under reelbox/. Downloads stay in the checkout unless DOWNLOADS is set.
+# The command this file installs is $HOME/.local/bin/reelbox.
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 
 # --- path settings (tested) ---
@@ -37,9 +39,15 @@ dotenv_value() {
 }
 
 load_dotenv() {
-  local file="$ROOT/.env"
+  local file line key val
+  # Settings live in the config directory. A checkout .env still applies
+  # until that file exists.
+  file="$(reelbox_config_dir)/env"
+  if [[ ! -f "$file" && -f "$ROOT/.env" ]]; then
+    echo "Using $ROOT/.env. Move it to $(reelbox_config_dir)/env" >&2
+    file="$ROOT/.env"
+  fi
   [[ -f "$file" ]] || return 0
-  local line key val
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line#"${line%%[![:space:]]*}"}"
     line="${line%"${line##*[![:space:]]}"}"
@@ -172,11 +180,144 @@ default_whisper_cache() {
   hf_home="${hf_home%/}"
   printf '%s/hub\n' "$hf_home"
 }
+
+# One reelbox directory under each XDG base. Empty vars use the defaults.
+reelbox_config_dir() {
+  if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
+    printf '%s/reelbox\n' "$(expand_user_path "$XDG_CONFIG_HOME")"
+  else
+    printf '%s/.config/reelbox\n' "$HOME"
+  fi
+}
+
+reelbox_data_dir() {
+  if [[ -n "${XDG_DATA_HOME:-}" ]]; then
+    printf '%s/reelbox\n' "$(expand_user_path "$XDG_DATA_HOME")"
+  else
+    printf '%s/.local/share/reelbox\n' "$HOME"
+  fi
+}
+
+reelbox_cache_dir() {
+  if [[ -n "${XDG_CACHE_HOME:-}" ]]; then
+    printf '%s/reelbox\n' "$(expand_user_path "$XDG_CACHE_HOME")"
+  else
+    printf '%s/.cache/reelbox\n' "$HOME"
+  fi
+}
+
+# This repo has no XDG user-bin variable. ~/.local/bin is the place.
+reelbox_bin_dir() {
+  printf '%s/.local/bin\n' "$HOME"
+}
 # --- end path settings ---
 
+# A jar already in secrets/ keeps a current install working. The default path
+# is the data directory. This never prints a cookie value. The header line is
+# the only line looked at here.
+legacy_secrets_jar() {
+  local dir="$ROOT/secrets" name header found="" preferred="" count=0
+  [[ -d "$dir" ]] || return 1
+  for name in "$dir"/*; do
+    [[ -f "$name" ]] || continue
+    case "$name" in
+      *.example) continue ;;
+    esac
+    header=""
+    IFS= read -r header < "$name" || true
+    case "$header" in
+      '# Netscape HTTP Cookie File'*|'# HTTP Cookie File'*) ;;
+      *) continue ;;
+    esac
+    count=$((count + 1))
+    found="$name"
+    if [[ "${name##*/}" == 'cookies.txt' ]]; then
+      preferred="$name"
+    fi
+  done
+  if [[ -n "$preferred" ]]; then
+    printf '%s\n' "$preferred"
+    return 0
+  fi
+  if [[ "$count" -eq 1 ]]; then
+    printf '%s\n' "$found"
+    return 0
+  fi
+  return 1
+}
+
+resolve_cookies_path() {
+  local data jar legacy
+  if [[ -n "${COOKIES+x}" ]]; then
+    expand_user_path "$COOKIES"
+    return 0
+  fi
+  data=$(reelbox_data_dir)
+  jar="${data}/cookies.txt"
+  if [[ -f "$jar" ]]; then
+    printf '%s\n' "$jar"
+    return 0
+  fi
+  legacy=$(legacy_secrets_jar || true)
+  if [[ -n "$legacy" ]]; then
+    echo "Using the cookie jar still in the checkout ($legacy). Move it to $jar" >&2
+    printf '%s\n' "$legacy"
+    return 0
+  fi
+  printf '%s\n' "$jar"
+}
+
+# The image already contains the shipped defaults. The mounted file is the
+# one in the config directory, copied from the checkout the first time.
+ensure_ytdlp_config() {
+  local dir file template
+  dir=$(reelbox_config_dir)
+  file="${dir}/yt-dlp.conf"
+  if [[ -f "$file" ]]; then
+    printf '%s\n' "$file"
+    return 0
+  fi
+  template="$ROOT/server/config/yt-dlp.conf"
+  if [[ ! -f "$template" ]]; then
+    echo "Missing the shipped yt-dlp defaults ($template)." >&2
+    return 1
+  fi
+  mkdir -p "$dir"
+  cp "$template" "$file"
+  printf '%s\n' "$file"
+}
+
+# Launcher in ~/.local/bin. It runs this checkout. A failed install does not
+# stop a download. The launcher does not contain cookie values.
+install_reelbox_bin() {
+  local dir dest tmp target
+  dir=$(reelbox_bin_dir)
+  dest="${dir}/reelbox"
+  target="$ROOT/server/reelbox"
+  [[ -f "$target" ]] || return 0
+  mkdir -p "$dir" || return 0
+  tmp="${dest}.new"
+  {
+    printf '%s\n' '#!/usr/bin/env bash'
+    printf '%s\n' '# Installed by Reelbox. The program stays in the checkout.'
+    printf 'exec %q "$@"\n' "$target"
+  } > "$tmp" || return 0
+  chmod 755 "$tmp" || { rm -f "$tmp"; return 0; }
+  if [[ -f "$dest" ]] && cmp -s "$tmp" "$dest"; then
+    rm -f "$tmp"
+    return 0
+  fi
+  mv -f "$tmp" "$dest" || rm -f "$tmp"
+}
+
 load_dotenv
-COOKIES=$(expand_user_path "${COOKIES:-$ROOT/secrets/cookies.txt}")
+REELBOX_CONFIG=$(reelbox_config_dir)
+REELBOX_DATA=$(reelbox_data_dir)
+REELBOX_CACHE=$(reelbox_cache_dir)
+REELBOX_BIN=$(reelbox_bin_dir)
+COOKIES=$(resolve_cookies_path)
 DOWNLOADS=$(expand_user_path "${DOWNLOADS:-$ROOT/downloads}")
+install_reelbox_bin
 IMAGE="${IMAGE:-reelbox:local}"
 INCLUDE="${INCLUDE:-reels}"
 TZ="${TZ:-}"
@@ -219,10 +360,23 @@ saved, account, collections, and check-cookies still work. Each prints its new n
 
 The published image is ghcr.io/rbe/reelbox. From this directory:
   make build
-  # export secrets/cookies.txt from an instagram.com browser tab, then:
-  chmod 600 secrets/cookies.txt
+  # Export the Instagram jar from a browser tab on instagram.com, then:
+  mkdir -p "$REELBOX_DATA"
+  chmod 600 "$REELBOX_DATA/cookies.txt"
   ./reelbox doctor
   ./reelbox instagram-saved YOUR_USERNAME --playlist-end 2
+
+Config: $REELBOX_CONFIG
+  \$XDG_CONFIG_HOME/reelbox when that variable is set, otherwise ~/.config/reelbox.
+  yt-dlp.conf is copied there from the shipped defaults. Settings are the env file in that directory.
+Data: $REELBOX_DATA
+  \$XDG_DATA_HOME/reelbox when that variable is set, otherwise ~/.local/share/reelbox.
+  cookies.txt is the jar. A YouTube jar is youtube-cookies.txt in the same directory, selected with COOKIES.
+Cache: $REELBOX_CACHE
+  \$XDG_CACHE_HOME/reelbox when that variable is set, otherwise ~/.cache/reelbox.
+  Whisper weights stay in the Hugging Face hub cache, not in this directory.
+Command: $REELBOX_BIN/reelbox
+  There is no XDG bin variable in this repo. ~/.local/bin is the place.
 
 Downloads go to $DOWNLOADS.
 Set DOWNLOADS to move that directory. A leading ~ is your home directory.
@@ -242,6 +396,7 @@ An image file is moved to images/ when YouTube returns one.
 A single video URL stays on ./reelbox download URL.
 A carousel saves every slide of that post. --playlist-end limits posts, not slides.
 Cookies are read from $COOKIES and mounted read-only.
+A jar still in secrets/ is used until you move it to $REELBOX_DATA/cookies.txt.
 
 ./reelbox transcribe is local files: what is said in a downloaded video, as a .txt file
 beside it (and a .vtt file with timings). It does not read cookies.
@@ -294,7 +449,8 @@ check_cookies() {
   if [[ ! -f "$COOKIES" ]]; then
     echo "Missing $COOKIES" >&2
     echo "Export a Netscape cookies.txt from a browser tab open on https://www.instagram.com." >&2
-    echo "See secrets/cookies.txt.example. Do not use the old \"Get cookies.txt\" extension; yt-dlp's FAQ flags it as malware." >&2
+    echo "Save it as $COOKIES with mode 600. The shape is secrets/cookies.txt.example." >&2
+    echo "Do not use the old \"Get cookies.txt\" extension; yt-dlp's FAQ flags it as malware." >&2
     return 2
   fi
   if [[ ! -r "$COOKIES" ]]; then
@@ -501,7 +657,9 @@ run_podman() {
   cmd+=(-w /downloads)
   set_bind "$DOWNLOADS" /downloads
   cmd+=("$BIND_FLAG" "$BIND_SPEC")
-  set_bind "$ROOT/server/config/yt-dlp.conf" /etc/yt-dlp/config ro
+  set_bind "$(ensure_ytdlp_config)" /etc/yt-dlp/config ro
+  cmd+=("$BIND_FLAG" "$BIND_SPEC")
+  set_bind "$REELBOX_CACHE" /tmp/cache
   cmd+=("$BIND_FLAG" "$BIND_SPEC")
   if [[ ${#EXTRA_VOLUME_ARGS[@]} -gt 0 ]]; then
     cmd+=("${EXTRA_VOLUME_ARGS[@]}")
@@ -521,7 +679,7 @@ run_podman() {
   fi
   need_podman
   need_image
-  mkdir -p "$DOWNLOADS"
+  mkdir -p "$DOWNLOADS" "$REELBOX_CACHE"
   if [[ ${#EXTRA_VOLUME_ARGS[@]} -gt 0 ]]; then
     mkdir -p "$WHISPER_CACHE"
     warn_shared_path "$WHISPER_CACHE" "whisper model cache"
@@ -741,6 +899,10 @@ cmd_doctor() {
   local status=0
   echo "Image: $IMAGE"
   echo "Downloads: $DOWNLOADS"
+  echo "Config: $REELBOX_CONFIG"
+  echo "Data: $REELBOX_DATA"
+  echo "Cache: $REELBOX_CACHE"
+  echo "Command: $REELBOX_BIN/reelbox"
   echo "Whisper cache: $WHISPER_CACHE"
   echo "Cookies: $COOKIES"
   echo "Include: $INCLUDE"
@@ -1498,6 +1660,7 @@ check_youtube_cookies() {
   if [[ ! -f "$COOKIES" ]]; then
     echo "Missing $COOKIES" >&2
     echo "Export a Netscape cookies.txt from a browser tab open on https://www.youtube.com." >&2
+    echo "Save it as $REELBOX_DATA/youtube-cookies.txt and set COOKIES to that file." >&2
     echo "See the yt-dlp wiki on exporting YouTube cookies. Do not use the old \"Get cookies.txt\" extension; yt-dlp's FAQ flags it as malware." >&2
     return 2
   fi

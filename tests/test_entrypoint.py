@@ -1,4 +1,6 @@
 import importlib.util
+import os
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -41,6 +43,34 @@ class EntrypointTests(unittest.TestCase):
         self.assertTrue(entry.uses_cookie_mount(['--cookies=/cookies/cookies.txt']))
         self.assertFalse(entry.uses_cookie_mount(['--no-update', 'https://example.com/a']))
         self.assertFalse(entry.uses_cookie_mount(['--cookies', '/elsewhere/cookies.txt']))
+
+    def test_cache_directory_follows_xdg_cache_home(self):
+        entry = load_entrypoint()
+        previous = os.environ.get('XDG_CACHE_HOME')
+        os.environ['XDG_CACHE_HOME'] = '/var/xdg/reelbox/'
+        try:
+            self.assertEqual(entry.cache_directory(), '/var/xdg/reelbox')
+        finally:
+            if previous is None:
+                os.environ.pop('XDG_CACHE_HOME', None)
+            else:
+                os.environ['XDG_CACHE_HOME'] = previous
+        self.assertEqual(entry.cache_directory(), '/tmp/cache')
+
+    def test_ensure_cache_directory_creates_the_xdg_cache(self):
+        entry = load_entrypoint()
+        previous = os.environ.get('XDG_CACHE_HOME')
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory) / 'reelbox'
+            os.environ['XDG_CACHE_HOME'] = str(cache) + '/'
+            try:
+                entry.ensure_cache_directory()
+            finally:
+                if previous is None:
+                    os.environ.pop('XDG_CACHE_HOME', None)
+                else:
+                    os.environ['XDG_CACHE_HOME'] = previous
+            self.assertTrue(cache.is_dir())
 
 
 if __name__ == '__main__':

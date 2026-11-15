@@ -364,10 +364,23 @@ cp "$SCRIPT" "$env_checkout/scripts/move-instagram-lists-once.sh"
 cp "$ROOT/server/reelbox" "$env_checkout/server/reelbox"
 printf 'saved' > "$env_home/from-dotenv/instagram/ada/saved videos/keep.mp4"
 printf '%s\n' 'export DOWNLOADS = $BOX/from-dotenv # comment' > "$env_checkout/.env"
-BOX="$env_home" env -u DOWNLOADS "$env_checkout/scripts/move-instagram-lists-once.sh" >/tmp/move-dotenv-out
+BOX="$env_home" HOME="$env_home" env -u DOWNLOADS -u XDG_CONFIG_HOME \
+  "$env_checkout/scripts/move-instagram-lists-once.sh" >/tmp/move-dotenv-out
 grep -q 'keep downloads/instagram/ada/saved videos/keep.mp4 (the info json does not name an account)' /tmp/move-dotenv-out
 if [[ ! -f "$env_home/from-dotenv/instagram/ada/saved videos/keep.mp4" ]]; then
   fail ".env DOWNLOADS was not the directory that was read"
+fi
+
+echo "DOWNLOADS in the config env wins over a checkout .env"
+mkdir -p "$env_home/.config/reelbox" "$env_home/from-config/instagram/ada/saved videos"
+printf 'saved' > "$env_home/from-config/instagram/ada/saved videos/config-keep.mp4"
+printf 'DOWNLOADS=%s\n' "$env_home/from-config" > "$env_home/.config/reelbox/env"
+printf 'DOWNLOADS=%s\n' "$env_home/from-dotenv" > "$env_checkout/.env"
+HOME="$env_home" env -u DOWNLOADS -u XDG_CONFIG_HOME \
+  "$env_checkout/scripts/move-instagram-lists-once.sh" >/tmp/move-config-out
+grep -q 'config-keep.mp4' /tmp/move-config-out
+if [[ ! -f "$env_home/from-config/instagram/ada/saved videos/config-keep.mp4" ]]; then
+  fail "the config env DOWNLOADS was not the directory that was read"
 fi
 
 echo "instagram list move tests passed"

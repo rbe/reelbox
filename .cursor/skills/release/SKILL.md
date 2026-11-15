@@ -9,4 +9,6 @@ The pipeline rules are [docs/pipeline-rules.md](../../../docs/pipeline-rules.md)
 
 `.github/workflows/publish-client.yml` publishes `@rbe/reelbox-client`. It is not the image workflow.
 
+The image copies `server/config/yt-dlp.conf` as the baked default. Host config, the cookie jar, the yt-dlp cache, and `~/.local/bin/reelbox` stay outside the checkout and outside the build context. `secrets` stays ignored while a checkout jar still works.
+
 Tag `v1.0.0` on `main` only after that workflow is the one on `main`. A tag push does not publish. Start `publish-container` from the Actions tab.

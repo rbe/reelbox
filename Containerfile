@@ -59,6 +59,8 @@ RUN chmod 755 /usr/local/bin/reelbox-entrypoint /usr/local/bin/reelbox-transcrib
 WORKDIR /downloads
 VOLUME ["/downloads"]
 
+# XDG_CACHE_HOME is the mount of the host reelbox cache
+# ($XDG_CACHE_HOME/reelbox or ~/.cache/reelbox). The entrypoint creates it.
 ENV HOME=/tmp \
     XDG_CACHE_HOME=/tmp/cache \
     PYTHONDONTWRITEBYTECODE=1 \
