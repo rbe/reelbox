@@ -23,16 +23,6 @@ YT_DLP_VERSION := $(shell sed -n 's/^ARG YT_DLP_VERSION=//p' Containerfile)
 
 include sdlc.mk
 
-# make version still refuses a missing tag and a nearer pre-release. Cleanup
-# also accepts the commit SHA that publish-container records in that case.
-define SDLC_TAG
-tag="$(PUBLISHED_TAG)"; \
-if [ -z "$$tag" ] && [ -f build/publish-version.txt ]; then tag=$$(cat build/publish-version.txt); fi; \
-if [ -z "$$tag" ]; then tag=$$($(THIS_MAKE) -s --no-print-directory version); fi; \
-printf '%s\n' "$$tag" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[1-9][0-9]*$$|^[0-9a-f]{40}$$' \
-  || { echo "Publish tag '$$tag' is not MAJOR.MINOR.PATCH-run or a commit SHA. Refusing to delete." >&2; exit 1; }
-endef
-
 setup: ## Match CI: install the pinned yt-dlp and coverage for the tests
 	@$(call SDLC_LOG,setup,_setup)
 
@@ -48,10 +38,10 @@ login: ## Match CI: log in to ghcr.io with REGISTRY_USER and REGISTRY_TOKEN
 	test -n "$${REGISTRY_TOKEN:-}" || { echo "login needs REGISTRY_TOKEN" >&2; exit 1; }; \
 	printf '%s\n' "$$REGISTRY_TOKEN" | podman login ghcr.io --username "$$REGISTRY_USER" --password-stdin
 
-publish-container: ## Match CI: push MAJOR.MINOR.PATCH-run or the commit SHA, and latest. Run make login first
+publish-container: ## Match CI: push the version, and latest on the default branch. Run make login first
 	@$(call SDLC_LOG,publish-container,_publish-container)
 
-.PHONY: login publish-tag _setup _build _test _publish-container
+.PHONY: login _setup _build _test _publish-container
 
 _setup:
 	@set -eu; \
@@ -115,30 +105,6 @@ _test:
 	printf '# test\n\nStatus: %s\n\nUnittest, coverage, and the shell checks.\n' "$$word" > build/summaries/test.md; \
 	exit $$status
 
-publish-tag: ## Print the tag publish-container pushes
-	@set -eu; \
-	err=$$(mktemp); \
-	if version=$$($(THIS_MAKE) -s --no-print-directory version 2>"$$err"); then \
-		rm -f "$$err"; \
-		printf '%s\n' "$$version"; \
-		exit 0; \
-	fi; \
-	shallow=$$(git rev-parse --is-shallow-repository 2>/dev/null || printf '%s' false); \
-	described=$$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true); \
-	if [ "$$shallow" = true ] || [ -n "$$described" ]; then \
-		cat "$$err" >&2; \
-		rm -f "$$err"; \
-		echo "No strict vMAJOR.MINOR.PATCH tag. Refusing to invent a version." >&2; \
-		exit 1; \
-	fi; \
-	rm -f "$$err"; \
-	version=$$(git rev-parse --verify HEAD); \
-	printf '%s\n' "$$version" | grep -Eq '^[0-9a-f]{40}$$' || { \
-		echo "HEAD is not a commit SHA. Refusing to invent a version." >&2; \
-		exit 1; \
-	}; \
-	printf '%s\n' "$$version"
-
 _publish-container:
 	@set -eu; \
 	mkdir -p build build/summaries; \
@@ -156,14 +122,12 @@ _publish-container:
 		echo "publish-container loads the image from the build job and does not build again." >&2; \
 		exit 1; \
 	fi; \
-	if ! version=$$($(THIS_MAKE) -s --no-print-directory publish-tag); then \
-		echo "No strict vMAJOR.MINOR.PATCH tag. Refusing to invent a version." >&2; \
-		exit 1; \
-	fi; \
-	printf '%s\n' "$$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[1-9][0-9]*$$|^[0-9a-f]{40}$$' || { \
+	version=$$($(THIS_MAKE) -s --no-print-directory version); \
+	printf '%s\n' "$$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[1-9][0-9]*$$' || { \
 		echo "Refusing to publish '$$version'." >&2; \
 		exit 1; \
 	}; \
+	tags=$$($(THIS_MAKE) -s --no-print-directory publish-tags); \
 	if ! command -v podman >/dev/null 2>&1; then \
 		echo "Podman is not installed." >&2; \
 		exit 1; \
@@ -171,9 +135,10 @@ _publish-container:
 	loaded=$$(head -n 1 "$$ref_file"); \
 	printf '%s\n' "$$version" > build/publish-version.txt; \
 	podman load -i "$$archive"; \
-	podman tag "$$loaded" "$(IMAGE):$$version"; \
-	podman tag "$$loaded" "$(IMAGE):latest"; \
-	podman push "$(IMAGE):$$version"; \
-	podman push "$(IMAGE):latest"; \
-	printf '# publish-container\n\nStatus: pushed\nImage: %s\nTags:\n- %s\n- latest\n' "$(IMAGE)" "$$version" > build/summaries/publish-container.md; \
+	for tag in $$tags; do \
+		podman tag "$$loaded" "$(IMAGE):$$tag"; \
+		podman push "$(IMAGE):$$tag"; \
+	done; \
+	shown=$$(printf '%s\n' "$$tags" | sed 's/^/- /'); \
+	printf '# publish-container\n\nStatus: pushed\nImage: %s\nTags:\n%s\n' "$(IMAGE)" "$$shown" > build/summaries/publish-container.md; \
 	wrote=1
