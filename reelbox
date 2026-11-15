@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checkout entry. The program lives in server/reelbox.
 # ./reelbox stays the command so existing paths keep working.
+# make install copies server/reelbox onto PATH. That copy does not use this checkout.
 set -euo pipefail
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 exec "$ROOT/server/reelbox" "$@"

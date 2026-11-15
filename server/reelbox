@@ -3,10 +3,51 @@
 # Do not run this with sudo. Podman on a Mac is rootless inside the machine VM.
 set -euo pipefail
 
-# This file lives in server/. Config, cookies, and cache are XDG directories
-# under reelbox/. Downloads stay in the checkout unless DOWNLOADS is set.
-# The command this file installs is $HOME/.local/bin/reelbox.
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+# Checkout: this file is server/reelbox, started by ./reelbox.
+# Installed: make install copies this file to $PREFIX/bin/reelbox
+# (default ~/.local/bin/reelbox). That copy does not read the checkout.
+# A bare name is resolved on PATH so the installed command is not treated
+# as the checkout when $0 has no slash.
+_reelbox_arg="${BASH_SOURCE[0]:-$0}"
+case "$_reelbox_arg" in
+  */*)
+    SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$_reelbox_arg")" && pwd)
+    ;;
+  *)
+    SCRIPT_DIR=""
+    _reelbox_ifs=$IFS
+    IFS=:
+    for _reelbox_dir in ${PATH:-}; do
+      if [[ -z "$_reelbox_dir" ]]; then
+        _reelbox_dir=.
+      fi
+      if [[ -f "$_reelbox_dir/$_reelbox_arg" ]]; then
+        SCRIPT_DIR=$(CDPATH= cd -- "$_reelbox_dir" && pwd)
+        break
+      fi
+    done
+    IFS=$_reelbox_ifs
+    unset _reelbox_dir _reelbox_ifs
+    if [[ -z "$SCRIPT_DIR" ]]; then
+      SCRIPT_DIR=$(CDPATH= cd -- . && pwd)
+    fi
+    ;;
+esac
+unset _reelbox_arg
+
+# Checkout mode only when the file on disk is server/reelbox. The installed
+# copy is named reelbox in a bin directory, so deleting the checkout cannot
+# change which mode this process is in.
+REELBOX_MODE=installed
+ROOT=""
+case "$SCRIPT_DIR" in
+  */server)
+    if [[ -f "$SCRIPT_DIR/reelbox" ]]; then
+      ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+      REELBOX_MODE=checkout
+    fi
+    ;;
+esac
 
 # --- path settings (tested) ---
 # Unquoted values drop a trailing # comment. Quoted values keep it.
@@ -43,7 +84,12 @@ load_dotenv() {
   # Settings live in the config directory. A checkout .env still applies
   # until that file exists.
   file="$(reelbox_config_dir)/env"
-  if [[ ! -f "$file" && -f "$ROOT/.env" ]]; then
+  # A checkout .env still applies until the config file exists. The installed
+  # command never reads a checkout .env.
+  # Unset mode is the sourced path-settings block (the one-time move script).
+  # That block still belongs to a checkout. The installed command sets
+  # REELBOX_MODE=installed and does not read a checkout .env.
+  if [[ ! -f "$file" && "${REELBOX_MODE:-checkout}" == checkout && -f "$ROOT/.env" ]]; then
     echo "Using $ROOT/.env. Move it to $(reelbox_config_dir)/env" >&2
     file="$ROOT/.env"
   fi
@@ -206,7 +252,8 @@ reelbox_cache_dir() {
   fi
 }
 
-# This repo has no XDG user-bin variable. ~/.local/bin is the place.
+# Default place make install copies the command. PREFIX chooses another
+# prefix at install time. This repo has no XDG user-bin variable.
 reelbox_bin_dir() {
   printf '%s/.local/bin\n' "$HOME"
 }
@@ -216,7 +263,10 @@ reelbox_bin_dir() {
 # is the data directory. This never prints a cookie value. The header line is
 # the only line looked at here.
 legacy_secrets_jar() {
-  local dir="$ROOT/secrets" name header found="" preferred="" count=0
+  local dir name header found="" preferred="" count=0
+  # secrets/ is a checkout path. The installed command uses the data directory.
+  [[ "$REELBOX_MODE" == checkout ]] || return 1
+  dir="$ROOT/secrets"
   [[ -d "$dir" ]] || return 1
   for name in "$dir"/*; do
     [[ -f "$name" ]] || continue
@@ -395,6 +445,12 @@ ensure_ytdlp_config() {
     printf '%s\n' "$file"
     return 0
   fi
+  # The image already has the baked defaults. Only a checkout copies the
+  # shipped file into the config directory. The installed command does not
+  # read that path.
+  if [[ "$REELBOX_MODE" != checkout ]]; then
+    return 0
+  fi
   template="$ROOT/server/config/yt-dlp.conf"
   if [[ ! -f "$template" ]]; then
     echo "Missing the shipped yt-dlp defaults ($template)." >&2
@@ -405,34 +461,17 @@ ensure_ytdlp_config() {
   printf '%s\n' "$file"
 }
 
-# Launcher in ~/.local/bin. It runs this checkout. A failed install does not
-# stop a download. The launcher does not contain cookie values.
-install_reelbox_bin() {
-  local dir dest tmp target
-  dir=$(reelbox_bin_dir)
-  dest="${dir}/reelbox"
-  target="$ROOT/server/reelbox"
-  [[ -f "$target" ]] || return 0
-  mkdir -p "$dir" || return 0
-  tmp="${dest}.new"
-  {
-    printf '%s\n' '#!/usr/bin/env bash'
-    printf '%s\n' '# Installed by Reelbox. The program stays in the checkout.'
-    printf 'exec %q "$@"\n' "$target"
-  } > "$tmp" || return 0
-  chmod 755 "$tmp" || { rm -f "$tmp"; return 0; }
-  if [[ -f "$dest" ]] && cmp -s "$tmp" "$dest"; then
-    rm -f "$tmp"
-    return 0
-  fi
-  mv -f "$tmp" "$dest" || rm -f "$tmp"
-}
-
 load_dotenv
 REELBOX_CONFIG=$(reelbox_config_dir)
 REELBOX_DATA=$(reelbox_data_dir)
 REELBOX_CACHE=$(reelbox_cache_dir)
-REELBOX_BIN=$(reelbox_bin_dir)
+# Checkout help names the default install location. The installed command
+# reports the directory it was copied to.
+if [[ "$REELBOX_MODE" == checkout ]]; then
+  REELBOX_BIN=$(reelbox_bin_dir)
+else
+  REELBOX_BIN="$SCRIPT_DIR"
+fi
 # COOKIES, when set, replaces the provider jar for this run. Unset, each
 # command reads instagram/cookies.txt or youtube/cookies.txt under the data directory.
 COOKIES_FROM_ENV=0
@@ -442,9 +481,25 @@ if [[ -n "${COOKIES+x}" ]]; then
 else
   COOKIES=""
 fi
-DOWNLOADS=$(expand_user_path "${DOWNLOADS:-$ROOT/downloads}")
-install_reelbox_bin
-IMAGE="${IMAGE:-reelbox:local}"
+# ./reelbox keeps the checkout downloads directory. The installed command
+# has no checkout, so an unset DOWNLOADS is ~/downloads.
+if [[ -z "${DOWNLOADS:-}" ]]; then
+  if [[ "$REELBOX_MODE" == checkout ]]; then
+    DOWNLOADS="$ROOT/downloads"
+  else
+    DOWNLOADS="$HOME/downloads"
+  fi
+fi
+DOWNLOADS=$(expand_user_path "$DOWNLOADS")
+# ./reelbox runs the image from make build. The installed command runs the
+# published image. IMAGE in the environment or the config env file wins.
+if [[ -z "${IMAGE:-}" ]]; then
+  if [[ "$REELBOX_MODE" == checkout ]]; then
+    IMAGE="reelbox:local"
+  else
+    IMAGE="ghcr.io/rbe/reelbox"
+  fi
+fi
 INCLUDE="${INCLUDE:-reels}"
 TZ="${TZ:-}"
 WHISPER_MODEL="${WHISPER_MODEL:-medium}"
@@ -460,6 +515,25 @@ EXTRA_ENV_ARGS=()
 EXTRA_VOLUME_ARGS=()
 
 usage() {
+  local image_note config_note command_note downloads_note cookies_note
+  if [[ "$REELBOX_MODE" == checkout ]]; then
+    image_note="The published image is ghcr.io/rbe/reelbox. This checkout runs ${IMAGE}.
+From this directory:
+  make build
+  make install"
+    config_note="yt-dlp.conf is copied there from the shipped defaults. Settings are the env file in that directory."
+    command_note="make install copies this file to ~/.local/bin/reelbox. Set PREFIX to choose another prefix. The copy does not need this checkout."
+    downloads_note="When DOWNLOADS is unset, files go to the downloads directory in this checkout."
+    cookies_note="A single cookies.txt in ${REELBOX_DATA} or in secrets/ is used for both until you split it."
+  else
+    image_note="This command runs ${IMAGE} with Podman. It does not read a git checkout.
+Pull the image once if it is not already in the local store:
+  podman pull ${IMAGE}"
+    config_note="yt-dlp.conf in that directory is mounted when the file is already there. Otherwise the image's baked defaults are used. This command does not read a checkout config."
+    command_note="This copy does not need a git checkout. Plugins and the default yt-dlp config come from the image."
+    downloads_note="When DOWNLOADS is unset, files go to ${HOME}/downloads."
+    cookies_note="A single cookies.txt in ${REELBOX_DATA} is used for both until you split it."
+  fi
   cat <<EOF
 Usage: ./reelbox [--dry-run] <command> [arguments]
 
@@ -484,8 +558,7 @@ Usage: ./reelbox [--dry-run] <command> [arguments]
 
 saved, account, collections, and check-cookies still work. Each prints its new name, then runs.
 
-The published image is ghcr.io/rbe/reelbox. From this directory:
-  make build
+$image_note
   # Export the Instagram jar from a browser tab on instagram.com, then:
   mkdir -p "$REELBOX_DATA/instagram" "$REELBOX_DATA/youtube"
   chmod 600 "$REELBOX_DATA/instagram/cookies.txt" "$REELBOX_DATA/youtube/cookies.txt"
@@ -494,7 +567,7 @@ The published image is ghcr.io/rbe/reelbox. From this directory:
 
 Config: $REELBOX_CONFIG
   \$XDG_CONFIG_HOME/reelbox when that variable is set, otherwise ~/.config/reelbox.
-  yt-dlp.conf is copied there from the shipped defaults. Settings are the env file in that directory.
+  $config_note
 Data: $REELBOX_DATA
   \$XDG_DATA_HOME/reelbox when that variable is set, otherwise ~/.local/share/reelbox.
   Instagram cookies are instagram/cookies.txt. YouTube cookies are youtube/cookies.txt.
@@ -502,11 +575,11 @@ Cache: $REELBOX_CACHE
   \$XDG_CACHE_HOME/reelbox when that variable is set, otherwise ~/.cache/reelbox.
   Whisper weights stay in the Hugging Face hub cache, not in this directory.
 Command: $REELBOX_BIN/reelbox
-  There is no XDG bin variable in this repo. ~/.local/bin is the place.
+  $command_note
 
 Downloads go to $DOWNLOADS.
 Set DOWNLOADS to move that directory. A leading ~ is your home directory.
-When DOWNLOADS is unset, files go to the downloads directory next to this script.
+$downloads_note
 Log lines print paths relative to that directory, as downloads/<rest>.
 The archives are downloads/instagram/.archive.txt and downloads/youtube/.archive.txt inside it.
 INCLUDE=reels|videos|all selects Instagram media. reels is the default.
@@ -524,7 +597,7 @@ A carousel saves every slide of that post. --playlist-end limits posts, not slid
 Instagram commands read $REELBOX_DATA/instagram/cookies.txt.
 YouTube commands read $REELBOX_DATA/youtube/cookies.txt.
 download and run pick the jar from the URL, or from a bare instagram or youtube name, and stop when the provider is unknown.
-A single cookies.txt in $REELBOX_DATA or in secrets/ is used for both until you split it.
+$cookies_note
 COOKIES, when set, replaces the jar for this run. The host file is mounted read-only.
 
 ./reelbox transcribe is local files: what is said in a downloaded video, as a .txt file
@@ -579,7 +652,11 @@ check_cookies() {
   if [[ ! -f "$COOKIES" ]]; then
     echo "Missing $COOKIES" >&2
     echo "Export a Netscape cookies.txt from a browser tab open on https://www.instagram.com." >&2
-    echo "Save it as $COOKIES with mode 600. The shape is secrets/cookies.txt.example." >&2
+    if [[ "$REELBOX_MODE" == checkout ]]; then
+      echo "Save it as $COOKIES with mode 600. The shape is secrets/cookies.txt.example." >&2
+    else
+      echo "Save it as $COOKIES with mode 600." >&2
+    fi
     echo "Do not use the old \"Get cookies.txt\" extension; yt-dlp's FAQ flags it as malware." >&2
     return 2
   fi
@@ -680,7 +757,11 @@ EOF
 
 need_image() {
   if ! podman image exists "$IMAGE" >/dev/null 2>&1; then
-    echo "Image $IMAGE is not built yet. Run: make build" >&2
+    if [[ "$REELBOX_MODE" == checkout ]]; then
+      echo "Image $IMAGE is not built yet. Run: make build" >&2
+    else
+      echo "Image $IMAGE is not in the local store. Pull it with: podman pull $IMAGE" >&2
+    fi
     exit 2
   fi
 }
@@ -775,7 +856,8 @@ set_bind() {
 }
 
 run_podman() {
-  local cmd
+  local cmd config_file
+  config_file=$(ensure_ytdlp_config) || return $?
   cmd=(podman run --rm --pull=never --userns=keep-id)
   cmd+=(-e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache -e PYTHONUNBUFFERED=1)
   if [[ -n "$TZ" ]]; then
@@ -787,8 +869,10 @@ run_podman() {
   cmd+=(-w /downloads)
   set_bind "$DOWNLOADS" /downloads
   cmd+=("$BIND_FLAG" "$BIND_SPEC")
-  set_bind "$(ensure_ytdlp_config)" /etc/yt-dlp/config ro
-  cmd+=("$BIND_FLAG" "$BIND_SPEC")
+  if [[ -n "$config_file" ]]; then
+    set_bind "$config_file" /etc/yt-dlp/config ro
+    cmd+=("$BIND_FLAG" "$BIND_SPEC")
+  fi
   set_bind "$REELBOX_CACHE" /tmp/cache
   cmd+=("$BIND_FLAG" "$BIND_SPEC")
   if [[ ${#EXTRA_VOLUME_ARGS[@]} -gt 0 ]]; then
@@ -1060,14 +1144,25 @@ cmd_doctor() {
   fi
   need_podman || status=$?
   if ! podman image exists "$IMAGE" >/dev/null 2>&1; then
-    echo "Image $IMAGE is not built yet. Run: make build" >&2
+    if [[ "$REELBOX_MODE" == checkout ]]; then
+      echo "Image $IMAGE is not built yet. Run: make build" >&2
+    else
+      echo "Image $IMAGE is not in the local store. Pull it with: podman pull $IMAGE" >&2
+    fi
     return 2
   fi
   mkdir -p "$DOWNLOADS"
   MOUNT_COOKIES=0
   # --list-extractors runs before yt-dlp loads plugins, so it cannot see
   # instagram:saved. Constructing YoutubeDL is the same path a download uses.
-  run_podman --entrypoint python "$IMAGE" -c 'import subprocess, sys
+  # Plugins are the ones baked into the image, not a checkout directory.
+  local plugin_check image_hint
+  if [[ "$REELBOX_MODE" == checkout ]]; then
+    image_hint="make build"
+  else
+    image_hint="podman pull $IMAGE"
+  fi
+  plugin_check='import subprocess, sys
 from yt_dlp import YoutubeDL
 subprocess.check_call(["yt-dlp", "--version"])
 subprocess.check_call(["deno", "--version"])
@@ -1075,7 +1170,7 @@ subprocess.check_call(["ffprobe", "-version"], stdout=subprocess.DEVNULL)
 try:
     import faster_whisper
 except ImportError:
-    sys.exit("faster-whisper is missing from the image. Run: make build")
+    sys.exit("faster-whisper is missing from the image. Run: IMAGE_HINT")
 with YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
     names = {ie.IE_NAME for ie in ydl._ies.values()}
 missing = [name for name in ("instagram:saved", "instagram:account") if name not in names]
@@ -1083,7 +1178,9 @@ if missing:
     sys.exit("plugin was not loaded from /etc/yt-dlp/plugins: " + ", ".join(missing))
 print("instagram:saved")
 print("instagram:account")
-print("faster-whisper")' \
+print("faster-whisper")'
+  plugin_check=${plugin_check//IMAGE_HINT/$image_hint}
+  run_podman --entrypoint python "$IMAGE" -c "$plugin_check" \
     || status=$?
   return "$status"
 }
@@ -2271,9 +2368,14 @@ main() {
   case "$command" in
     -h|--help|help) usage ;;
     build)
-      echo "Build the image with make, from this directory:" >&2
-      echo "  make build" >&2
-      echo "  make build CHANNEL=nightly" >&2
+      if [[ "$REELBOX_MODE" == checkout ]]; then
+        echo "Build the image with make, from this directory:" >&2
+        echo "  make build" >&2
+        echo "  make build CHANNEL=nightly" >&2
+      else
+        echo "This command runs the published image ${IMAGE}." >&2
+        echo "Pull it with: podman pull ${IMAGE}" >&2
+      fi
       exit 2
       ;;
     doctor) cmd_doctor "$@" ;;
