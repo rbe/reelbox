@@ -10,6 +10,8 @@ The shippable output is the container image `ghcr.io/rbe/reelbox`. The image con
 
 `./reelbox` runs that image with Podman and `--pull=never`. The default name is `reelbox:local`. Point `IMAGE` at a published tag after that tag is already in the local Podman store, for example `IMAGE=ghcr.io/rbe/reelbox:1.0.0-<run>` or `IMAGE=ghcr.io/rbe/reelbox:latest`. The version tag is `MAJOR.MINOR.PATCH-<run>` from the nearest git tag `vMAJOR.MINOR.PATCH` and the GitHub run number. On the default branch, `latest` is that same image. A publish from another ref does not move `latest`. No strict tag fails the publish.
 
+`make install` copies `server/reelbox` to `~/.local/bin/reelbox`. That file is the command on `PATH`. It is not a symlink into this checkout. Deleting or moving the checkout leaves it working. It runs the published image `ghcr.io/rbe/reelbox` with Podman. `PREFIX` selects another prefix; the binary is then `$PREFIX/bin/reelbox`.
+
 There is no official yt-dlp download image. The Dockerfiles in [`bundle/docker`](https://github.com/yt-dlp/yt-dlp/tree/master/bundle/docker) build the upstream executable. They are not something you run to fetch a video.
 
 You also need a Netscape `cookies.txt` exported from a browser where you are logged in to instagram.com. Saved posts are private. The container has no browser, so `--cookies-from-browser` cannot work inside it. The browser encrypts its cookie store with the login keychain, and the container cannot decrypt that store.
@@ -21,11 +23,15 @@ From this project directory:
 ```bash
 make setup
 make build
+make install
+podman pull ghcr.io/rbe/reelbox
 ```
 
 `make setup` installs the yt-dlp version pinned in the `Containerfile`, and coverage, into `pydeps/` for the tests. On macOS, when Podman is installed and `podman info` fails, that target creates the machine if it is missing and then starts it. `make build` builds the image with Podman, tags `reelbox:local`, and saves `build/image/reelbox-image.tar`. Podman is the only engine.
 
-`./reelbox` passes `--userns=keep-id` so files written under the downloads directory belong to you. Do not run it with `sudo`. That directory is `DOWNLOADS`. Unset, it is `downloads/` next to this script. `DOWNLOADS=~/Downloads/reelbox` works: a leading `~` is your home directory.
+`make install` copies `server/reelbox` to `~/.local/bin/reelbox` (`$PREFIX/bin/reelbox` when `PREFIX` is set). The copy does not read this checkout for plugins, config, or the script. Config, cookies, and the yt-dlp cache stay in the XDG `reelbox` directories. Downloads follow `DOWNLOADS`. When that is unset, the installed command uses `~/downloads`. Pull `ghcr.io/rbe/reelbox` once; the command uses `--pull=never`, so the image has to already be in the local Podman store.
+
+`./reelbox` in this checkout stays the development command. It runs `reelbox:local`. It passes `--userns=keep-id` so files written under the downloads directory belong to you. Do not run it with `sudo`. That directory is `DOWNLOADS`. Unset, it is `downloads/` in this checkout. `DOWNLOADS=~/Downloads/reelbox` works: a leading `~` is your home directory. The same `DOWNLOADS` rule applies to the installed command.
 
 A Podman machine only shares the home directory, `/tmp`, `/private`, and `/var/folders` by default. Keep the repo, the cookies file, and the download folder on one of those paths. A folder outside that set never receives the files, and the download still looks successful.
 
@@ -342,6 +348,7 @@ flowchart LR
 make                                 list the targets
 make setup                           install the test dependencies into pydeps
 make build                           build reelbox:local and save build/image/reelbox-image.tar
+make install                         copy reelbox to ~/.local/bin (PREFIX overrides). The copy does not need this checkout
 make test                            unit tests and coverage, no model download
 make report                          write build/report/index.md from the run logs
 make login                           log Podman in to ghcr.io
@@ -366,17 +373,17 @@ make cleanup-actions-artifacts       delete artifacts at least one hour old, exc
 
 `INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, `IMAGE`, `TZ`, `WHISPER_MODEL`, and `WHISPER_CACHE` can be set in the environment or in `~/.config/reelbox/env` (see `.env.example`). When `XDG_CONFIG_HOME` is set, that file is `$XDG_CONFIG_HOME/reelbox/env`. A `.env` in this checkout still applies when the config file is absent. The environment wins. A leading `~` in `DOWNLOADS`, `COOKIES`, or `WHISPER_CACHE` is your home directory. `COOKIES`, when set, replaces the provider jar for that one run. Leave it unset so Instagram and YouTube each use their own file. `TZ`, when set, is passed into the container.
 
-`./reelbox` installs a launcher at `~/.local/bin/reelbox`. There is no XDG bin variable in this repo. The launcher runs `server/reelbox` in this checkout.
+`make install` is how `reelbox` gets onto `PATH` without this checkout. There is no XDG bin variable in this repo. The default path is `~/.local/bin/reelbox`. `./reelbox` does not write that file.
 
 ## Layout
 
 ```text
 .cursor/skills/               plan, develop, review, release
 Containerfile                  Python 3.13, ffmpeg, yt-dlp, deno, faster-whisper
-Makefile                       setup, build, test, report, publish-container
+Makefile                       setup, build, test, report, publish-container, install
 sdlc.mk                        shared version, cleanup, report, and help
-reelbox                        runs server/reelbox
-server/reelbox                 host-side Podman wrapper
+reelbox                        checkout command; runs server/reelbox
+server/reelbox                 host-side Podman wrapper; make install copies this file
 server/image/transcribe.py     speech-to-text, CPU only
 server/config/yt-dlp.conf      shipped yt-dlp defaults, copied into the config directory
 server/plugins/instagram-saved/
@@ -393,7 +400,7 @@ secrets/cookies.txt.example    shape of a jar, not a session
 ~/.local/share/reelbox/youtube/cookies.txt
                                YouTube jar. $XDG_DATA_HOME/reelbox/youtube/cookies.txt when that is set
 ~/.cache/reelbox/              yt-dlp cache. $XDG_CACHE_HOME/reelbox when that is set
-~/.local/bin/reelbox           command Reelbox installs
+~/.local/bin/reelbox           command make install copies. $PREFIX/bin/reelbox when PREFIX is set
 downloads/                     default output when DOWNLOADS is unset, not in git
 ~/.cache/huggingface/hub/      Whisper weights (host Hugging Face cache)
 ```

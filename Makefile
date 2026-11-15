@@ -18,6 +18,8 @@ PYTHON ?= $(shell if command -v python3.13 >/dev/null 2>&1; then command -v pyth
 PYDEPS := pydeps
 LOCAL_IMAGE ?= reelbox:local
 IMAGE_TAR := build/image/reelbox-image.tar
+# make install copies server/reelbox. Unset, the binary is ~/.local/bin/reelbox.
+PREFIX ?= $(HOME)/.local
 CHANNEL ?= stable
 YT_DLP_VERSION := $(shell sed -n 's/^ARG YT_DLP_VERSION=//p' Containerfile)
 
@@ -41,7 +43,32 @@ login: ## Match CI: log in to ghcr.io with REGISTRY_USER and REGISTRY_TOKEN
 publish-container: ## Match CI: push the version, and latest on the default branch. Run make login first
 	@$(call SDLC_LOG,publish-container,_publish-container)
 
-.PHONY: login _setup _build _test _publish-container
+.PHONY: login _setup _build _test _publish-container install
+
+install: ## Copy reelbox to PREFIX/bin (default ~/.local/bin). The copy does not need this checkout
+	@set -eu; \
+	prefix="$(PREFIX)"; \
+	first=$$(printf '%s' "$$prefix" | cut -c1); \
+	rest=$$(printf '%s' "$$prefix" | cut -c2-); \
+	if [ "$$first" = '~' ]; then \
+		case "$$rest" in \
+			"") prefix="$$HOME" ;; \
+			/*) prefix="$$HOME$$rest" ;; \
+		esac; \
+	fi; \
+	if [ -z "$$prefix" ] || [ "$$prefix" = / ]; then \
+		echo "PREFIX must be a directory prefix, not empty or /." >&2; \
+		exit 1; \
+	fi; \
+	mkdir -p "$$prefix/bin"; \
+	rm -f "$$prefix/bin/reelbox"; \
+	cp server/reelbox "$$prefix/bin/reelbox"; \
+	chmod 755 "$$prefix/bin/reelbox"; \
+	if [ -L "$$prefix/bin/reelbox" ]; then \
+		echo "install left a symlink at $$prefix/bin/reelbox" >&2; \
+		exit 1; \
+	fi; \
+	printf '%s\n' "$$prefix/bin/reelbox"
 
 _setup:
 	@set -eu; \

@@ -9,6 +9,6 @@ The pipeline rules are [docs/pipeline-rules.md](../../../docs/pipeline-rules.md)
 
 `.github/workflows/publish-client.yml` publishes `@rbe/reelbox-client`. It is not the image workflow.
 
-The image copies `server/config/yt-dlp.conf` as the baked default. Host config, the Instagram and YouTube cookie jars, the yt-dlp cache, and `~/.local/bin/reelbox` stay outside the checkout and outside the build context. Those jars are `instagram/cookies.txt` and `youtube/cookies.txt` under `$XDG_DATA_HOME/reelbox` or `~/.local/share/reelbox`. `secrets` stays ignored while a checkout `cookies.txt` still works as the fallback for both.
+The image copies `server/config/yt-dlp.conf` as the baked default. Host config, the Instagram and YouTube cookie jars, the yt-dlp cache, and the command `make install` copies stay outside the checkout and outside the build context. That command is `~/.local/bin/reelbox`, or `$PREFIX/bin/reelbox` when `PREFIX` is set. It runs the published image and does not need the checkout. Those jars are `instagram/cookies.txt` and `youtube/cookies.txt` under `$XDG_DATA_HOME/reelbox` or `~/.local/share/reelbox`. `secrets` stays ignored while a checkout `cookies.txt` still works as the fallback for both.
 
 Tag `v1.0.0` on `main` only after that workflow is the one on `main`. A tag push does not publish. Start `publish-container` from the Actions tab.

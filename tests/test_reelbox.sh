@@ -1346,16 +1346,147 @@ if HOME="$prov_home" env -u COOKIES -u XDG_DATA_HOME \
 fi
 grep -q 'Unknown provider' /tmp/reelbox-err
 
-echo "the installed command runs the checkout"
-bin_home="$TMP/bin-home"
-mkdir -p "$bin_home"
-HOME="$bin_home" env -u COOKIES "$REELBOX" help >/tmp/reelbox-out
-test -x "$bin_home/.local/bin/reelbox"
-grep -q "exec $ROOT/server/reelbox" "$bin_home/.local/bin/reelbox"
-HOME="$bin_home" "$bin_home/.local/bin/reelbox" help >/tmp/reelbox-out
-grep -q "Data: $bin_home/.local/share/reelbox" /tmp/reelbox-out
-if grep -q 'sessionid' "$bin_home/.local/bin/reelbox"; then
-  fail "the launcher contains a cookie name from a jar"
+echo "make install copies a command that does not need the checkout"
+prefix="$TMP/prefix"
+( cd "$ROOT" && make install PREFIX="$prefix" )
+dest="$prefix/bin/reelbox"
+test -f "$dest"
+test -x "$dest"
+if [[ -L "$dest" ]]; then
+  fail "install must copy reelbox, not symlink it"
+fi
+cmp -s "$REELBOX_SRC" "$dest" || fail "install must copy server/reelbox"
+if grep -q "$ROOT" "$dest"; then
+  fail "the installed command embeds the checkout path"
+fi
+dry_install=$(cd "$ROOT" && make -n install PREFIX="$prefix")
+grep -q 'cp server/reelbox' <<<"$dry_install" || fail "install does not copy server/reelbox"
+if grep -q 'ln -s' <<<"$dry_install"; then
+  fail "install recipe symlinks reelbox"
+fi
+
+echo "install replaces a symlink and honors PREFIX"
+link_prefix="$TMP/link-prefix"
+mkdir -p "$link_prefix/bin"
+ln -s "$REELBOX_SRC" "$link_prefix/bin/reelbox"
+( cd "$ROOT" && make install PREFIX="$link_prefix" )
+if [[ -L "$link_prefix/bin/reelbox" ]]; then
+  fail "install must replace a symlink with a copy"
+fi
+cmp -s "$REELBOX_SRC" "$link_prefix/bin/reelbox" || fail "replaced symlink is not the program"
+( cd "$ROOT" && make install HOME="$TMP/default-home" )
+test -x "$TMP/default-home/.local/bin/reelbox"
+test ! -L "$TMP/default-home/.local/bin/reelbox"
+( cd "$ROOT" && make install HOME="$TMP/unused-home" PREFIX="$TMP/custom-prefix" )
+test -x "$TMP/custom-prefix/bin/reelbox"
+if [[ -e "$TMP/unused-home/.local/bin/reelbox" ]]; then
+  fail "PREFIX should replace the default ~/.local prefix"
+fi
+( cd "$ROOT" && make install HOME="$TMP/tilde-home" PREFIX='~/from-tilde' )
+test -x "$TMP/tilde-home/from-tilde/bin/reelbox"
+test ! -L "$TMP/tilde-home/from-tilde/bin/reelbox"
+
+echo "the installed command runs after the checkout is gone"
+tree="$TMP/install-tree"
+mkdir -p "$tree/server"
+cp "$ROOT/Makefile" "$ROOT/sdlc.mk" "$ROOT/Containerfile" "$tree/"
+cp "$REELBOX_SRC" "$tree/server/reelbox"
+( cd "$tree" && make install PREFIX="$TMP/from-tree" HOME="$TMP/tree-home" )
+rm -rf "$tree"
+inst_home="$TMP/inst-home"
+mkdir -p "$inst_home"
+installed="$TMP/from-tree/bin/reelbox"
+( cd "$TMP" && HOME="$inst_home" env -u DOWNLOADS -u COOKIES -u IMAGE -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME \
+  "$installed" help ) >/tmp/reelbox-out
+grep -q 'ghcr.io/rbe/reelbox' /tmp/reelbox-out
+grep -q 'podman pull ghcr.io/rbe/reelbox' /tmp/reelbox-out
+grep -q "Downloads go to $inst_home/downloads" /tmp/reelbox-out
+grep -q "Instagram commands read $inst_home/.local/share/reelbox/instagram/cookies.txt" /tmp/reelbox-out
+grep -q "YouTube commands read $inst_home/.local/share/reelbox/youtube/cookies.txt" /tmp/reelbox-out
+grep -q "Command: $installed" /tmp/reelbox-out
+grep -q 'does not need a git checkout' /tmp/reelbox-out
+if grep -q "$ROOT" /tmp/reelbox-out; then
+  fail "installed help mentions the checkout"
+fi
+if grep -q 'reelbox:local' /tmp/reelbox-out; then
+  fail "the installed command should run the published image"
+fi
+if grep -q 'secrets/' /tmp/reelbox-out; then
+  fail "the installed command should not mention a checkout secrets directory"
+fi
+( cd "$TMP" && PATH="$TMP/from-tree/bin:${PATH:-}" HOME="$inst_home" env -u DOWNLOADS -u COOKIES -u IMAGE \
+  reelbox help ) >/tmp/reelbox-out
+grep -q "Command: $installed" /tmp/reelbox-out
+
+echo "the installed command uses XDG paths and ignores a checkout"
+poison="$TMP/poison"
+mkdir -p "$poison/server/config" "$poison/secrets" "$poison/downloads"
+printf 'DOWNLOADS=%s\n' "$poison/from-dot" > "$poison/.env"
+printf 'poison-template\n' > "$poison/server/config/yt-dlp.conf"
+{
+  printf '%s\n' '# Netscape HTTP Cookie File'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tpoison-session'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tcsrftoken\tpoison-csrf'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tds_user_id\tpoison-user'
+} > "$poison/secrets/cookies.txt"
+chmod 600 "$poison/secrets/cookies.txt"
+jar="$inst_home/.local/share/reelbox/instagram/cookies.txt"
+mkdir -p "$(dirname -- "$jar")"
+file=$(write_cookies 600)
+cp "$file" "$jar"
+chmod 600 "$jar"
+( cd /tmp && HOME="$inst_home" env -u DOWNLOADS -u COOKIES -u IMAGE -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME \
+  "$installed" --dry-run instagram-saved ada ) >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'ghcr.io/rbe/reelbox' /tmp/reelbox-out
+grep -q "$inst_home/downloads:/downloads" /tmp/reelbox-out
+grep -q "$jar:/cookies/cookies.txt" /tmp/reelbox-out
+grep -q "$inst_home/.cache/reelbox:/tmp/cache" /tmp/reelbox-out
+if grep -q 'yt-dlp.conf' /tmp/reelbox-out; then
+  fail "the installed command mounted a config it did not already have"
+fi
+if [[ -e "$inst_home/.config/reelbox/yt-dlp.conf" ]]; then
+  fail "the installed command copied a checkout config"
+fi
+if grep -q "$ROOT" /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "the installed dry-run mentioned the checkout"
+fi
+if grep -q "$poison" /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "the installed command read a checkout path"
+fi
+if grep -q 'server/plugins' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "the installed command read checkout plugins"
+fi
+if grep -q 'poison-session' /tmp/reelbox-out /tmp/reelbox-err || grep -q 'super-secret-session' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "the installed dry-run printed a cookie value"
+fi
+mkdir -p "$inst_home/.config/reelbox"
+printf '%s\n' '# installed-config' > "$inst_home/.config/reelbox/yt-dlp.conf"
+( cd /tmp && HOME="$inst_home" env -u DOWNLOADS -u COOKIES -u IMAGE -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME \
+  "$installed" --dry-run instagram-saved ada ) >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q "$inst_home/.config/reelbox/yt-dlp.conf:/etc/yt-dlp/config:ro" /tmp/reelbox-out
+if grep -q "$ROOT/server/config" /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "an existing config should not come from the checkout"
+fi
+
+echo "a checkout command stays local and does not replace the installed copy"
+before=$(cksum "$installed")
+HOME="$inst_home" env -u COOKIES "$REELBOX" help >/tmp/reelbox-out
+after=$(cksum "$installed")
+if [[ "$before" != "$after" ]]; then
+  fail "./reelbox rewrote the installed command"
+fi
+if [[ -e "$inst_home/.local/bin/reelbox" ]]; then
+  fail "./reelbox should not install a launcher"
+fi
+grep -q "Command: $inst_home/.local/bin/reelbox" /tmp/reelbox-out
+grep -q 'reelbox:local' /tmp/reelbox-out
+grep -q 'make install' /tmp/reelbox-out
+file=$(write_cookies 600)
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out
+grep -q 'reelbox:local' /tmp/reelbox-out
+if grep -q 'ghcr.io/rbe/reelbox' /tmp/reelbox-out; then
+  fail "a checkout dry-run should keep the local image"
 fi
 
 echo "reelbox script tests passed"
