@@ -14,6 +14,13 @@ def load_entrypoint():
 
 
 class EntrypointTests(unittest.TestCase):
+    def test_docstring_names_both_jars(self):
+        text = load_entrypoint().__doc__ or ''
+        self.assertIn('instagram/cookies.txt', text)
+        self.assertIn('youtube/cookies.txt', text)
+        self.assertIn('~/.local/share/reelbox/instagram/cookies.txt', text)
+        self.assertIn('~/.local/share/reelbox/youtube/cookies.txt', text)
+
     def test_rewrites_the_read_only_cookie_path(self):
         entry = load_entrypoint()
         argv = entry.rewrite_cookie_args([

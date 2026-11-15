@@ -295,8 +295,8 @@
       "body": { "url": "https://example.com/video.mp4", "dry_run": true },
       "status": 200,
       "command": "download",
-      "exit_code": 0,
-      "stdout_contains": "dry-run: not executing"
+      "exit_code": 2,
+      "stderr_contains": "Unknown provider"
     },
     {
       "name": "transcribe dry-run",
