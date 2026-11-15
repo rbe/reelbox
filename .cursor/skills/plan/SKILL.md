@@ -10,7 +10,7 @@ Ask one question, then wait. Ask only what the message left open. Stop when the 
 Questions this repo needs:
 
 - Which surface: Instagram saved, one account's posts, a saved collection, YouTube saved, a single URL, or transcribe?
-- Whose cookies, and which site is in the jar? Saved posts belong to the account that owns the cookies. Another account's saved feed is out of scope.
+- Whose cookies, and which site is in the jar? Instagram is `<data>/instagram/cookies.txt` and YouTube is `<data>/youtube/cookies.txt`, under `$XDG_DATA_HOME/reelbox` or `~/.local/share/reelbox`. A single `cookies.txt` in that directory or in `secrets/` is the fallback for both until it is split. Saved posts belong to the account that owns the Instagram jar. Another account's saved feed is out of scope.
 - Would this move files already on disk? New Instagram saved files have one layout: `downloads/instagram/<you>/Posts by <username>/saved videos`, or `Posts by <username>/<collection>/saved videos` when a list is named. Images use `saved images`. The folder is the username, not the display name. The name is plural `Posts by`.
 - Does the container contract change (entrypoint, plugin path, yt-dlp pin, ignore list)?
 - Would this need a new workflow job? Reelbox keeps a job only when this repo has that output. The release skill owns the current job list.

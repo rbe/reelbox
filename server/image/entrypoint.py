@@ -4,10 +4,14 @@
 yt-dlp writes the cookie jar back on exit. The mount at /cookies/cookies.txt
 is read-only so that a container cannot rewrite the session on the Mac.
 
-The host file is the data jar: $XDG_DATA_HOME/reelbox/cookies.txt, or
-~/.local/share/reelbox/cookies.txt. The host cache is
-$XDG_CACHE_HOME/reelbox, or ~/.cache/reelbox, mounted where XDG_CACHE_HOME
-points inside the container.
+The wrapper mounts one provider jar at that path. Instagram commands mount
+$XDG_DATA_HOME/reelbox/instagram/cookies.txt, or
+~/.local/share/reelbox/instagram/cookies.txt. YouTube commands mount
+$XDG_DATA_HOME/reelbox/youtube/cookies.txt, or
+~/.local/share/reelbox/youtube/cookies.txt. A single cookies.txt in that
+data directory, or a jar still in secrets/, is the fallback for both until
+it is split. The host cache is $XDG_CACHE_HOME/reelbox, or ~/.cache/reelbox,
+mounted where XDG_CACHE_HOME points inside the container.
 """
 
 from __future__ import annotations

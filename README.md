@@ -33,24 +33,26 @@ A Podman machine only shares the home directory, `/tmp`, `/private`, and `/var/f
 
 1. In Chrome, install **Get cookies.txt LOCALLY**. In Firefox, install **cookies.txt**. yt-dlp's [FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp) names these two. Uninstall the older Chrome extension named only "Get cookies.txt"; that FAQ reports it as malware.
 2. Log in at [instagram.com](https://www.instagram.com) and complete any security check Instagram shows.
-3. With that tab open, export cookies for **this site only**. Save the file as `~/.local/share/reelbox/cookies.txt`. When `XDG_DATA_HOME` is set, that directory is `$XDG_DATA_HOME/reelbox/` instead.
-4. Lock it down:
+3. With that tab open, export cookies for **this site only**. Save the file as `~/.local/share/reelbox/instagram/cookies.txt`. When `XDG_DATA_HOME` is set, that directory is `$XDG_DATA_HOME/reelbox/instagram/` instead. YouTube is a second jar, `~/.local/share/reelbox/youtube/cookies.txt` (`$XDG_DATA_HOME/reelbox/youtube/cookies.txt` when that variable is set).
+4. Lock them down:
 
 ```bash
-mkdir -p ~/.local/share/reelbox
-chmod 600 ~/.local/share/reelbox/cookies.txt
+mkdir -p ~/.local/share/reelbox/instagram
+chmod 600 ~/.local/share/reelbox/instagram/cookies.txt
 ./reelbox doctor
 ```
 
-A jar that is already in `secrets/` is still used, so a current checkout keeps working. Move it once, then the fallback can go away:
+A single `cookies.txt` already in `~/.local/share/reelbox/` or in `secrets/` is still used for both providers, so a current checkout keeps working. Split it once, then the fallback can go away. If that file is the Instagram session, move it and export YouTube into the other jar:
 
 ```bash
-mkdir -p ~/.local/share/reelbox ~/.config/reelbox
-mv secrets/cookies.txt ~/.local/share/reelbox/cookies.txt
-chmod 600 ~/.local/share/reelbox/cookies.txt
+mkdir -p ~/.local/share/reelbox/instagram ~/.local/share/reelbox/youtube ~/.config/reelbox
+mv ~/.local/share/reelbox/cookies.txt ~/.local/share/reelbox/instagram/cookies.txt
+mv secrets/cookies.txt ~/.local/share/reelbox/instagram/cookies.txt
+mv secrets/youtube-cookies.txt ~/.local/share/reelbox/youtube/cookies.txt
+chmod 600 ~/.local/share/reelbox/instagram/cookies.txt ~/.local/share/reelbox/youtube/cookies.txt
 ```
 
-When `XDG_DATA_HOME` is set, the destination is `$XDG_DATA_HOME/reelbox/cookies.txt`. A YouTube jar in `secrets/youtube-cookies.txt` moves to `youtube-cookies.txt` in that same directory. Point `COOKIES` at it from `~/.config/reelbox/env`. A checkout `.env` moves to that `env` file (`$XDG_CONFIG_HOME/reelbox/env` when `XDG_CONFIG_HOME` is set).
+Skip a `mv` when that file is not there. When the old file mixes both sites, split those lines into the two jars instead of moving it whole. When `XDG_DATA_HOME` is set, the destinations are `$XDG_DATA_HOME/reelbox/instagram/cookies.txt` and `$XDG_DATA_HOME/reelbox/youtube/cookies.txt`. A checkout `.env` moves to `~/.config/reelbox/env` (`$XDG_CONFIG_HOME/reelbox/env` when `XDG_CONFIG_HOME` is set).
 
 The file is a live login. `./reelbox` refuses to mount it unless mode `600` (owner read/write, nobody else). It also refuses a jar that contains more than Instagram, because a full browser export is a password for every site in it. `doctor` checks for `sessionid`, `csrftoken`, and `ds_user_id` and does not print their values.
 
@@ -175,28 +177,25 @@ Watch Later, another playlist, and a channel video tab are videos. When the file
 
 Both commands append ids to `downloads/youtube/.archive.txt`. A video already listed there is not downloaded again, including when it shows up from the other YouTube command. The command waits 2 seconds between requests. Start with `--playlist-end 2`. YouTube may rate-limit or lock an account that downloads too quickly.
 
-These commands need a YouTube login in `COOKIES`. Keep that file separate from the Instagram jar. `./reelbox` refuses a jar that mixes in other sites. Export **youtube.com** with the same cookies extension, from a logged-in tab, and `chmod 600` the file. yt-dlp treats the session as logged in when `LOGIN_INFO` and `SAPISID` (or `__Secure-1PAPISID` / `__Secure-3PAPISID`) are present on youtube.com. `google.com` cookies may sit beside those. The check prints the names and does not print the values. YouTube rotates cookies on an open tab; the [yt-dlp wiki](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies) describes exporting from a private window and then closing it. Point `COOKIES` at that file. Keep it next to the Instagram jar:
+These commands read `~/.local/share/reelbox/youtube/cookies.txt`. When `XDG_DATA_HOME` is set, that file is `$XDG_DATA_HOME/reelbox/youtube/cookies.txt`. Instagram commands do not read it. `./reelbox` refuses a jar that mixes in other sites. Export **youtube.com** with the same cookies extension, from a logged-in tab, and `chmod 600` the file. yt-dlp treats the session as logged in when `LOGIN_INFO` and `SAPISID` (or `__Secure-1PAPISID` / `__Secure-3PAPISID`) are present on youtube.com. `google.com` cookies may sit beside those. The check prints the names and does not print the values. YouTube rotates cookies on an open tab; the [yt-dlp wiki](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies) describes exporting from a private window and then closing it.
 
 ```bash
-COOKIES=~/.local/share/reelbox/youtube-cookies.txt ./reelbox youtube-saved --playlist-end 2
+./reelbox youtube-saved --playlist-end 2
 ```
-
-When `XDG_DATA_HOME` is set, use `$XDG_DATA_HOME/reelbox/youtube-cookies.txt`.
 
 A single video URL still uses `./reelbox download`. No image rebuild is required for these two commands; they call yt-dlp, which already has the extractors.
 
-## Any other site
+## A single URL
 
-yt-dlp supports the sites listed in [supportedsites.md](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md). The same image downloads them. Cookies are attached when `~/.local/share/reelbox/cookies.txt` exists and passes the checks. When `XDG_DATA_HOME` is set, that file is `$XDG_DATA_HOME/reelbox/cookies.txt`.
+`./reelbox download` and `./reelbox run` pick the jar from the URL. An `instagram.com` URL uses the Instagram jar. A `youtube.com` or `youtu.be` URL uses the YouTube jar. A bare `instagram` or `youtube` argument names the provider when the URL does not. Any other host stops with `Unknown provider` and does not mount a jar.
 
 ```bash
 ./reelbox download 'https://www.youtube.com/watch?v=VIDEO_ID'
 ./reelbox download -x --audio-format mp3 'https://www.youtube.com/watch?v=VIDEO_ID'
 ./reelbox download 'https://www.instagram.com/reel/SHORTCODE/'
-./reelbox download 'https://www.reddit.com/r/memes/comments/POST_ID/'
 ```
 
-Output goes to `downloads/<site>/...`. Extra arguments are passed through to yt-dlp. Watch Later is `./reelbox youtube-saved`. A whole channel is `./reelbox youtube-account CHANNEL`. `./reelbox download` accepts either the Instagram jar or a YouTube jar.
+Output goes to `downloads/<site>/...`. Extra arguments are passed through to yt-dlp. Watch Later is `./reelbox youtube-saved`. A whole channel is `./reelbox youtube-account CHANNEL`.
 
 A direct image URL works when the site serves the file. A meme that is a video is a normal media download. Instagram photo posts in your saved feed need `INCLUDE=all`, which stores them under `saved images`. `./reelbox instagram-account` with `INCLUDE=all` stores that account's photos under `images`. Stock yt-dlp still has no general "download this Instagram photo" path for a single `/p/` URL; the saved-feed and account plugins fill formats from the image CDN only for items they list themselves.
 
@@ -261,7 +260,7 @@ podman run --rm --pull=never --userns=keep-id \
   -v "$DOWNLOADS:/downloads" \
   -v "$HOME/.cache/reelbox:/tmp/cache" \
   -v "$HOME/.config/reelbox/yt-dlp.conf:/etc/yt-dlp/config:ro" \
-  -v "$HOME/.local/share/reelbox/cookies.txt:/cookies/cookies.txt:ro" \
+  -v "$HOME/.local/share/reelbox/instagram/cookies.txt:/cookies/cookies.txt:ro" \
   reelbox:local \
   --cookies /cookies/cookies.txt \
   --extractor-args 'instagramsaved:include=reels' \
@@ -305,7 +304,7 @@ make build ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
 - A saved video is usually someone else's copyright. A personal copy of something your account can already open is the use this is built for. Saving a video does not give you a license to republish it.
 - CDN links inside a saved-feed response expire. Run the download now. Don't flatten the playlist and expect yesterday's URLs to work.
 - Datacenter IP addresses are often blocked by Instagram. Run the image from a residential network. A cloud server often fails even with valid cookies.
-- `downloads/` is gitignored. Cookie jars live in `~/.local/share/reelbox/` (or `$XDG_DATA_HOME/reelbox/`), not in the checkout. A jar left in `secrets/` is still used until you move it. Don't commit a jar, and don't paste a cookie file into a chat.
+- `downloads/` is gitignored. Cookie jars live in `~/.local/share/reelbox/instagram/cookies.txt` and `~/.local/share/reelbox/youtube/cookies.txt` (or under `$XDG_DATA_HOME/reelbox/`). A single `cookies.txt` in that data directory or in `secrets/` is still used for both until you split it. Don't commit a jar, and don't paste a cookie file into a chat.
 
 ## HTTP API
 
@@ -357,15 +356,15 @@ make cleanup-actions-artifacts       delete artifacts at least one hour old, exc
 ./reelbox instagram-collections USERNAME       Instagram saved collections
 ./reelbox youtube-saved [playlist] [yt-dlp…]   YouTube saved [playlist]
 ./reelbox youtube-account CHANNEL [yt-dlp…]    YouTube account: one channel, no list
-./reelbox download [yt-dlp…] URL     Any yt-dlp URL: a single video or other site, by URL
-./reelbox run [yt-dlp…]              Any yt-dlp URL: yt-dlp with no extra flags
+./reelbox download [yt-dlp…] URL     Instagram or YouTube by URL. The jar follows the URL
+./reelbox run [yt-dlp…]              Instagram or YouTube URL: yt-dlp with that provider's jar
 ./reelbox transcribe [--model medium] [path…]
                                      Local files: speech transcript beside each video
 ./reelbox transcribe --force         Local files: transcribe again, replacing .txt files
 ./reelbox instagram-check-cookies              Instagram cookies: check the jar without printing secrets
 ```
 
-`INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, `IMAGE`, `TZ`, `WHISPER_MODEL`, and `WHISPER_CACHE` can be set in the environment or in `~/.config/reelbox/env` (see `.env.example`). When `XDG_CONFIG_HOME` is set, that file is `$XDG_CONFIG_HOME/reelbox/env`. A `.env` in this checkout still applies when the config file is absent. The environment wins. A leading `~` in `DOWNLOADS`, `COOKIES`, or `WHISPER_CACHE` is your home directory. `TZ`, when set, is passed into the container.
+`INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, `IMAGE`, `TZ`, `WHISPER_MODEL`, and `WHISPER_CACHE` can be set in the environment or in `~/.config/reelbox/env` (see `.env.example`). When `XDG_CONFIG_HOME` is set, that file is `$XDG_CONFIG_HOME/reelbox/env`. A `.env` in this checkout still applies when the config file is absent. The environment wins. A leading `~` in `DOWNLOADS`, `COOKIES`, or `WHISPER_CACHE` is your home directory. `COOKIES`, when set, replaces the provider jar for that one run. Leave it unset so Instagram and YouTube each use their own file. `TZ`, when set, is passed into the container.
 
 `./reelbox` installs a launcher at `~/.local/bin/reelbox`. There is no XDG bin variable in this repo. The launcher runs `server/reelbox` in this checkout.
 
@@ -389,7 +388,10 @@ scripts/move-instagram-lists-once.sh
                                one-time collection move, then delete this file
 secrets/cookies.txt.example    shape of a jar, not a session
 ~/.config/reelbox/             config. $XDG_CONFIG_HOME/reelbox when that is set
-~/.local/share/reelbox/        cookies and other state. $XDG_DATA_HOME/reelbox when that is set
+~/.local/share/reelbox/instagram/cookies.txt
+                               Instagram jar. $XDG_DATA_HOME/reelbox/instagram/cookies.txt when that is set
+~/.local/share/reelbox/youtube/cookies.txt
+                               YouTube jar. $XDG_DATA_HOME/reelbox/youtube/cookies.txt when that is set
 ~/.cache/reelbox/              yt-dlp cache. $XDG_CACHE_HOME/reelbox when that is set
 ~/.local/bin/reelbox           command Reelbox installs
 downloads/                     default output when DOWNLOADS is unset, not in git

@@ -153,13 +153,18 @@ DOWNLOADS="$TMP/downloads" COOKIES="$file" \
 grep -q '/ada/saved/collections/' /tmp/reelbox-out
 grep -q -- '--flat-playlist' /tmp/reelbox-out
 
-echo "dry-run download without cookies does not mount a jar"
-DOWNLOADS="$TMP/downloads" COOKIES="$TMP/missing-cookies.txt" \
-  "$REELBOX" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
-if grep -q -- '--cookies' /tmp/reelbox-out; then
-  fail "download without a cookies file should not pass --cookies"
+echo "dry-run download of an unknown provider does not mount a jar"
+if DOWNLOADS="$TMP/downloads" COOKIES="$TMP/missing-cookies.txt" \
+  "$REELBOX" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "an unknown provider should fail"
 fi
-grep -q 'https://example.com/video.mp4' /tmp/reelbox-out
+grep -q 'Unknown provider' /tmp/reelbox-err
+if grep -q -- '--cookies' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "an unknown provider should not pass --cookies"
+fi
+if grep -q '/cookies/cookies.txt' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "an unknown provider should not mount a jar"
+fi
 
 echo "rejects a bad include value"
 if INCLUDE=memes COOKIES="$file" "$REELBOX" instagram-saved ada --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
@@ -299,7 +304,7 @@ grep -q 'not downloaded again' /tmp/reelbox-out
 echo "help states the provider and the action"
 "$REELBOX" help >/tmp/reelbox-out
 grep -q 'Local setup:' /tmp/reelbox-out
-grep -q 'Any yt-dlp URL: YouTube and other sites, by URL' /tmp/reelbox-out
+grep -q 'Instagram or YouTube by URL. The jar follows the URL' /tmp/reelbox-out
 grep -q 'Instagram saved \[collection\]' /tmp/reelbox-out
 grep -q 'Instagram account posts' /tmp/reelbox-out
 grep -q 'Instagram only' /tmp/reelbox-out
@@ -309,7 +314,7 @@ grep -q 'YouTube account:' /tmp/reelbox-out
 grep -q 'youtube-saved' /tmp/reelbox-out
 grep -q 'youtube-account' /tmp/reelbox-out
 grep -q 'Instagram saved collections' /tmp/reelbox-out
-grep -q 'Any yt-dlp URL: yt-dlp with no extra flags' /tmp/reelbox-out
+grep -q "Instagram or YouTube URL: yt-dlp with that provider's jar" /tmp/reelbox-out
 grep -q 'Local files: speech transcript' /tmp/reelbox-out
 grep -q 'Instagram cookies:' /tmp/reelbox-out
 grep -q 'instagram-saved' /tmp/reelbox-out
@@ -322,7 +327,7 @@ echo "download help keeps YouTube on a URL"
 if "$REELBOX" download >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "download without a URL should fail"
 fi
-grep -q 'Any yt-dlp URL: YouTube and other sites, by URL' /tmp/reelbox-err
+grep -q 'Instagram or YouTube by URL. The jar follows the URL.' /tmp/reelbox-err
 grep -q 'Instagram account posts use ./reelbox instagram-account' /tmp/reelbox-err
 
 echo "saved help is Instagram saved [collection]"
@@ -337,10 +342,10 @@ if "$REELBOX" instagram-collections >/tmp/reelbox-out 2>/tmp/reelbox-err; then
 fi
 grep -q 'Instagram saved collections' /tmp/reelbox-err
 
-echo "run help is any yt-dlp URL"
+echo "run help names the provider jar"
 "$REELBOX" --dry-run run >/tmp/reelbox-out 2>/tmp/reelbox-err
-grep -q 'Any yt-dlp URL: yt-dlp with no extra flags' /tmp/reelbox-err
-grep -q 'YouTube and other sites pass a URL' /tmp/reelbox-err
+grep -q "Instagram or YouTube URL: yt-dlp with that provider's jar." /tmp/reelbox-err
+grep -q 'Name the provider with instagram or youtube when the URL does not.' /tmp/reelbox-err
 grep -q -- '--help' /tmp/reelbox-out
 
 echo "dry-run account reels"
@@ -663,7 +668,7 @@ if COOKIES="$yfile" "$REELBOX" youtube-account 'https://www.youtube.com/@nasa/pl
 fi
 grep -q 'Not a YouTube channel video tab' /tmp/reelbox-err
 
-echo "download accepts a youtube jar and still accepts an instagram jar"
+echo "download uses the jar for the URL"
 yfile=$(write_youtube_cookies 600)
 DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
   "$REELBOX" download --dry-run 'https://www.youtube.com/watch?v=abcdefghijk' >/tmp/reelbox-out 2>/tmp/reelbox-err
@@ -675,12 +680,17 @@ if grep -q 'youtube-login-secret' /tmp/reelbox-out /tmp/reelbox-err; then
 fi
 file=$(write_cookies 600)
 DOWNLOADS="$TMP/downloads" COOKIES="$file" \
-  "$REELBOX" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
+  "$REELBOX" download --dry-run 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out
 grep -q -- '--cookies' /tmp/reelbox-out
-grep -q 'https://example.com/video.mp4' /tmp/reelbox-out
+grep -q 'https://www.instagram.com/reel/Cabc123/' /tmp/reelbox-out
+grep -q 'sessionid, csrftoken, ds_user_id present' /tmp/reelbox-out
 if grep -q 'super-secret-session' /tmp/reelbox-out; then
   fail "download dry-run printed the instagram session"
 fi
+if COOKIES="$file" "$REELBOX" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "an instagram jar does not make an unknown provider known"
+fi
+grep -q 'Unknown provider' /tmp/reelbox-err
 
 echo "legacy channel URL and live tab"
 DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
@@ -855,9 +865,11 @@ fi
 
 echo "DOWNLOADS in .env expands a tilde and the environment wins"
 printf '%s\n' 'DOWNLOADS=~/Downloads/reelbox' > "$TMP/checkout/.env"
-HOME="$TMP/home" env -u DOWNLOADS "$TMP/checkout/reelbox" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
+HOME="$TMP/home" env -u DOWNLOADS COOKIES="$file" \
+  "$TMP/checkout/reelbox" download --dry-run 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out
 grep -q "$TMP/home/Downloads/reelbox:/downloads" /tmp/reelbox-out
-HOME="$TMP/home" DOWNLOADS="$TMP/from-env" "$TMP/checkout/reelbox" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
+HOME="$TMP/home" DOWNLOADS="$TMP/from-env" COOKIES="$file" \
+  "$TMP/checkout/reelbox" download --dry-run 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out
 grep -q "$TMP/from-env:/downloads" /tmp/reelbox-out
 if grep -q "$TMP/home/Downloads/reelbox:/downloads" /tmp/reelbox-out; then
   fail "an environment DOWNLOADS should win over .env"
@@ -973,19 +985,22 @@ fi
 
 echo "run uses the same cookie checks"
 file=$(write_cookies 644)
-if COOKIES="$file" "$REELBOX" run --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+if COOKIES="$file" "$REELBOX" run --dry-run 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "run should reject a world-readable jar"
 fi
 grep -q 'chmod 600' /tmp/reelbox-err
 file=$(write_cookies 600)
 DOWNLOADS="$TMP/downloads" COOKIES="$file" \
-  "$REELBOX" run --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
-grep -q -- '--cookies' /tmp/reelbox-out || true
+  "$REELBOX" run --dry-run 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out
+grep -q -- '--cookies' /tmp/reelbox-out
 grep -q "$file:/cookies/cookies.txt" /tmp/reelbox-out
-DOWNLOADS="$TMP/downloads" COOKIES="$TMP/missing-run-cookies.txt" \
-  "$REELBOX" run --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
-if grep -q '/cookies/cookies.txt' /tmp/reelbox-out; then
-  fail "run without a cookies file should not mount one"
+if DOWNLOADS="$TMP/downloads" COOKIES="$TMP/missing-run-cookies.txt" \
+  "$REELBOX" run --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "run of an unknown provider should fail"
+fi
+grep -q 'Unknown provider' /tmp/reelbox-err
+if grep -q '/cookies/cookies.txt' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "run of an unknown provider should not mount a jar"
 fi
 
 echo "an instagram download uses the shared archive"
@@ -993,10 +1008,10 @@ file=$(write_cookies 600)
 DOWNLOADS="$TMP/downloads" COOKIES="$file" \
   "$REELBOX" download --dry-run 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out
 grep -q '/downloads/instagram/.archive.txt' /tmp/reelbox-out
-DOWNLOADS="$TMP/downloads" COOKIES="$file" \
-  "$REELBOX" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
+DOWNLOADS="$TMP/downloads" COOKIES="$yfile" \
+  "$REELBOX" download --dry-run 'https://www.youtube.com/watch?v=abcdefghijk' >/tmp/reelbox-out
 if grep -q '/downloads/instagram/.archive.txt' /tmp/reelbox-out; then
-  fail "a non-instagram download should not use the instagram archive"
+  fail "a youtube download should not use the instagram archive"
 fi
 
 echo "saved downloads use Posts by the username"
@@ -1014,8 +1029,8 @@ if grep -q '/%(list_name)s/%(playlist_title)s' /tmp/reelbox-out && grep -q '/vid
 fi
 
 echo "a colon in DOWNLOADS uses a mount that keeps the colon"
-DOWNLOADS="$TMP/colon:box" COOKIES="$TMP/missing-cookies.txt" \
-  "$REELBOX" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
+DOWNLOADS="$TMP/colon:box" COOKIES="$yfile" \
+  "$REELBOX" download --dry-run 'https://youtu.be/abcdefghijk' >/tmp/reelbox-out
 grep -q -- '--mount' /tmp/reelbox-out
 grep -F -q "src=$TMP/colon:box" /tmp/reelbox-out
 grep -F -q 'dst=/downloads' /tmp/reelbox-out
@@ -1068,8 +1083,8 @@ fi
 echo "dotenv accepts export, spaces, and a trailing comment"
 mkdir -p "$TMP/dotenv-home"
 printf '%s\n' 'export DOWNLOADS = $BOX/from-dotenv # comment' > "$TMP/checkout/.env"
-BOX="$TMP/dotenv-home" HOME="$TMP/dotenv-home" env -u DOWNLOADS \
-  "$TMP/checkout/reelbox" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out
+BOX="$TMP/dotenv-home" HOME="$TMP/dotenv-home" env -u DOWNLOADS COOKIES="$file" \
+  "$TMP/checkout/reelbox" download --dry-run 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out
 grep -q "$TMP/dotenv-home/from-dotenv:/downloads" /tmp/reelbox-out
 
 echo "youtube image sidecars use the stem, and a video with that stem stays"
@@ -1117,7 +1132,8 @@ fi
 
 echo "help names the data directory as the default jar"
 env -u COOKIES "$REELBOX" help >/tmp/reelbox-out
-grep -q "Cookies are read from $HOME/.local/share/reelbox/cookies.txt" /tmp/reelbox-out
+grep -q "Instagram commands read $HOME/.local/share/reelbox/instagram/cookies.txt" /tmp/reelbox-out
+grep -q "YouTube commands read $HOME/.local/share/reelbox/youtube/cookies.txt" /tmp/reelbox-out
 grep -q "Config: $HOME/.config/reelbox" /tmp/reelbox-out
 grep -q "Cache: $HOME/.cache/reelbox" /tmp/reelbox-out
 grep -q "Command: $HOME/.local/bin/reelbox" /tmp/reelbox-out
@@ -1129,7 +1145,8 @@ fi
 grep -q "Config: $HOME/.config/reelbox" /tmp/reelbox-out
 grep -q "Data: $HOME/.local/share/reelbox" /tmp/reelbox-out
 grep -q "Cache: $HOME/.cache/reelbox" /tmp/reelbox-out
-grep -q "Cookies: $HOME/.local/share/reelbox/cookies.txt" /tmp/reelbox-out
+grep -q "Instagram cookies: $HOME/.local/share/reelbox/instagram/cookies.txt" /tmp/reelbox-out
+grep -q "YouTube cookies: $HOME/.local/share/reelbox/youtube/cookies.txt" /tmp/reelbox-out
 grep -q 'secrets/cookies.txt.example' /tmp/reelbox-err
 if grep -q 'sessionid' /tmp/reelbox-out /tmp/reelbox-err; then
   fail "a missing jar should not look like a session"
@@ -1151,8 +1168,8 @@ echo "the config env file wins over a checkout .env"
 mkdir -p "$TMP/cfg-home/.config/reelbox" "$TMP/from-config"
 printf 'DOWNLOADS=%s\n' "$TMP/from-config" > "$TMP/cfg-home/.config/reelbox/env"
 printf 'DOWNLOADS=%s\n' "$TMP/from-dot" > "$TMP/checkout/.env"
-HOME="$TMP/cfg-home" env -u DOWNLOADS -u XDG_CONFIG_HOME \
-  "$TMP/checkout/reelbox" download --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out 2>/tmp/reelbox-err
+HOME="$TMP/cfg-home" env -u DOWNLOADS -u XDG_CONFIG_HOME COOKIES="$file" \
+  "$TMP/checkout/reelbox" download --dry-run 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out 2>/tmp/reelbox-err
 grep -q "$TMP/from-config:/downloads" /tmp/reelbox-out
 if grep -q "$TMP/from-dot:/downloads" /tmp/reelbox-out; then
   fail "a checkout .env should not beat the config env file"
@@ -1179,7 +1196,8 @@ chmod 600 "$legacy/secrets/instagram.txt"
 HOME="$legacy_home" env -u COOKIES -u XDG_DATA_HOME \
   "$legacy/reelbox" instagram-check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err
 grep -q 'sessionid, csrftoken, ds_user_id present' /tmp/reelbox-out
-grep -q "Move it to $legacy_home/.local/share/reelbox/cookies.txt" /tmp/reelbox-err
+grep -q "Move it to $legacy_home/.local/share/reelbox/instagram/cookies.txt" /tmp/reelbox-err
+grep -q "$legacy_home/.local/share/reelbox/youtube/cookies.txt" /tmp/reelbox-err
 grep -q "$legacy/secrets/instagram.txt" /tmp/reelbox-err
 if grep -q 'legacy-session-value' /tmp/reelbox-out /tmp/reelbox-err; then
   fail "the fallback printed a cookie value"
@@ -1221,13 +1239,112 @@ mkdir -p "$legacy_home/.local/share/reelbox"
 chmod 600 "$legacy_home/.local/share/reelbox/cookies.txt"
 HOME="$legacy_home" env -u COOKIES -u XDG_DATA_HOME \
   "$legacy/reelbox" doctor --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err
-grep -q "Cookies: $legacy_home/.local/share/reelbox/cookies.txt" /tmp/reelbox-out
+grep -q "Instagram cookies: $legacy_home/.local/share/reelbox/cookies.txt" /tmp/reelbox-out
+grep -q "YouTube cookies: $legacy_home/.local/share/reelbox/cookies.txt" /tmp/reelbox-out
 if grep -q "$legacy/secrets/cookies.txt" /tmp/reelbox-out /tmp/reelbox-err; then
   fail "a data directory jar should replace the checkout jar"
 fi
 if grep -q 'data-dir-session' /tmp/reelbox-out /tmp/reelbox-err; then
   fail "doctor printed a cookie value"
 fi
+
+echo "provider jars win over a single cookies.txt"
+prov_home="$TMP/prov-home"
+mkdir -p "$prov_home/.local/share/reelbox/instagram" "$prov_home/.local/share/reelbox/youtube"
+{
+  printf '%s\n' '# Netscape HTTP Cookie File'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tshared-session'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tcsrftoken\tshared-csrf'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tds_user_id\tshared-user'
+} > "$prov_home/.local/share/reelbox/cookies.txt"
+chmod 600 "$prov_home/.local/share/reelbox/cookies.txt"
+{
+  printf '%s\n' '# Netscape HTTP Cookie File'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tig-session'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tcsrftoken\tig-csrf'
+  printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tds_user_id\tig-user'
+} > "$prov_home/.local/share/reelbox/instagram/cookies.txt"
+chmod 600 "$prov_home/.local/share/reelbox/instagram/cookies.txt"
+{
+  printf '%s\n' '# Netscape HTTP Cookie File'
+  printf '%s\n' $'.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tyt-login'
+  printf '%s\n' $'.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tyt-sapisid'
+} > "$prov_home/.local/share/reelbox/youtube/cookies.txt"
+chmod 600 "$prov_home/.local/share/reelbox/youtube/cookies.txt"
+HOME="$prov_home" env -u COOKIES -u XDG_DATA_HOME \
+  "$REELBOX" instagram-check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'sessionid, csrftoken, ds_user_id present' /tmp/reelbox-out
+if grep -q 'Split it once' /tmp/reelbox-err; then
+  fail "an instagram jar should replace the single cookies.txt"
+fi
+if grep -q 'ig-session' /tmp/reelbox-out /tmp/reelbox-err || grep -q 'shared-session' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "provider jar check printed a cookie value"
+fi
+DOWNLOADS="$TMP/downloads" HOME="$prov_home" env -u COOKIES -u XDG_DATA_HOME \
+  "$REELBOX" --dry-run youtube-saved >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q "$prov_home/.local/share/reelbox/youtube/cookies.txt:/cookies/cookies.txt" /tmp/reelbox-out
+if grep -q "$prov_home/.local/share/reelbox/cookies.txt:/cookies/cookies.txt" /tmp/reelbox-out; then
+  fail "youtube-saved should not mount the single cookies.txt"
+fi
+if grep -q 'yt-login' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "youtube jar check printed a cookie value"
+fi
+
+echo "a single cookies.txt is the fallback for both providers"
+single_home="$TMP/single-home"
+mkdir -p "$single_home/.local/share/reelbox"
+cp "$prov_home/.local/share/reelbox/cookies.txt" "$single_home/.local/share/reelbox/cookies.txt"
+chmod 600 "$single_home/.local/share/reelbox/cookies.txt"
+HOME="$single_home" env -u COOKIES -u XDG_DATA_HOME \
+  "$REELBOX" instagram-check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'sessionid, csrftoken, ds_user_id present' /tmp/reelbox-out
+grep -q "Split it once: Instagram to $single_home/.local/share/reelbox/instagram/cookies.txt and YouTube to $single_home/.local/share/reelbox/youtube/cookies.txt." /tmp/reelbox-err
+if HOME="$single_home" env -u COOKIES -u XDG_DATA_HOME \
+  "$REELBOX" youtube-saved --dry-run >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "an instagram cookies.txt should not pass the youtube check"
+fi
+grep -q 'LOGIN_INFO:MISSING' /tmp/reelbox-err
+grep -q "$single_home/.local/share/reelbox/cookies.txt" /tmp/reelbox-err
+grep -q "$single_home/.local/share/reelbox/youtube/cookies.txt" /tmp/reelbox-err
+if grep -q 'shared-session' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "the shared jar printed a cookie value"
+fi
+
+echo "XDG_DATA_HOME selects the provider jars"
+xdg_root="$TMP/xdg-jars"
+mkdir -p "$xdg_root/reelbox/instagram" "$xdg_root/reelbox/youtube" "$TMP/xdg-jar-home"
+cp "$prov_home/.local/share/reelbox/instagram/cookies.txt" "$xdg_root/reelbox/instagram/cookies.txt"
+cp "$prov_home/.local/share/reelbox/youtube/cookies.txt" "$xdg_root/reelbox/youtube/cookies.txt"
+chmod 600 "$xdg_root/reelbox/instagram/cookies.txt" "$xdg_root/reelbox/youtube/cookies.txt"
+HOME="$TMP/xdg-jar-home" XDG_DATA_HOME="$xdg_root" env -u COOKIES \
+  "$REELBOX" instagram-check-cookies >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'sessionid, csrftoken, ds_user_id present' /tmp/reelbox-out
+if grep -q "$TMP/xdg-jar-home/.local/share/reelbox" /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "XDG_DATA_HOME should replace the default data directory"
+fi
+DOWNLOADS="$TMP/downloads" HOME="$TMP/xdg-jar-home" XDG_DATA_HOME="$xdg_root" env -u COOKIES \
+  "$REELBOX" download --dry-run 'https://youtu.be/abcdefghijk' >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q "$xdg_root/reelbox/youtube/cookies.txt:/cookies/cookies.txt" /tmp/reelbox-out
+grep -q 'youtu.be/abcdefghijk' /tmp/reelbox-out
+
+echo "a named provider selects the jar and a conflict fails"
+DOWNLOADS="$TMP/downloads" HOME="$prov_home" env -u COOKIES -u XDG_DATA_HOME \
+  "$REELBOX" download --dry-run youtube 'https://example.com/video.mp4' >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q "$prov_home/.local/share/reelbox/youtube/cookies.txt:/cookies/cookies.txt" /tmp/reelbox-out
+grep -q 'https://example.com/video.mp4' /tmp/reelbox-out
+if grep -q 'yt-login' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "named provider printed a cookie value"
+fi
+if HOME="$prov_home" env -u COOKIES -u XDG_DATA_HOME \
+  "$REELBOX" download --dry-run instagram 'https://www.youtube.com/watch?v=abcdefghijk' >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "a named provider that disagrees with the URL should fail"
+fi
+grep -q 'Unknown provider' /tmp/reelbox-err
+if HOME="$prov_home" env -u COOKIES -u XDG_DATA_HOME \
+  "$REELBOX" run --dry-run 'https://www.instagram.com/reel/Cabc123/' 'https://youtu.be/abcdefghijk' >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "two providers in one run should fail"
+fi
+grep -q 'Unknown provider' /tmp/reelbox-err
 
 echo "the installed command runs the checkout"
 bin_home="$TMP/bin-home"

@@ -109,6 +109,8 @@ class ContractTests(unittest.TestCase):
                     self.assertEqual(payload['exit_code'], case['exit_code'], case['name'])
                 if 'stdout_contains' in case:
                     self.assertIn(case['stdout_contains'], payload['stdout'], case['name'])
+                if 'stderr_contains' in case:
+                    self.assertIn(case['stderr_contains'], payload['stderr'], case['name'])
                 if case['status'] == 400:
                     self.assertNotIn('secret', json.dumps(payload))
         finally:

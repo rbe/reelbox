@@ -246,25 +246,143 @@ legacy_secrets_jar() {
   return 1
 }
 
-resolve_cookies_path() {
-  local data jar legacy
-  if [[ -n "${COOKIES+x}" ]]; then
-    expand_user_path "$COOKIES"
+# Provider jars live under the data directory. A single cookies.txt in that
+# directory, or a jar still in secrets/, is the fallback for both providers
+# until it is split. This looks at file names and the Netscape header line.
+# It does not print a cookie value.
+resolve_provider_cookies() {
+  local provider="$1" jar fallback legacy
+  RESOLVED_COOKIES_NOTE=""
+  jar="${REELBOX_DATA}/${provider}/cookies.txt"
+  if [[ -f "$jar" ]]; then
+    RESOLVED_COOKIES="$jar"
     return 0
   fi
-  data=$(reelbox_data_dir)
-  jar="${data}/cookies.txt"
-  if [[ -f "$jar" ]]; then
-    printf '%s\n' "$jar"
+  fallback="${REELBOX_DATA}/cookies.txt"
+  if [[ -f "$fallback" ]]; then
+    RESOLVED_COOKIES="$fallback"
+    RESOLVED_COOKIES_NOTE="Using the single cookie jar at $fallback for $provider. Split it once: Instagram to ${REELBOX_DATA}/instagram/cookies.txt and YouTube to ${REELBOX_DATA}/youtube/cookies.txt."
     return 0
   fi
   legacy=$(legacy_secrets_jar || true)
   if [[ -n "$legacy" ]]; then
-    echo "Using the cookie jar still in the checkout ($legacy). Move it to $jar" >&2
-    printf '%s\n' "$legacy"
+    RESOLVED_COOKIES="$legacy"
+    RESOLVED_COOKIES_NOTE="Using the cookie jar still in the checkout ($legacy) for $provider. Move it to ${REELBOX_DATA}/instagram/cookies.txt for Instagram and ${REELBOX_DATA}/youtube/cookies.txt for YouTube."
     return 0
   fi
-  printf '%s\n' "$jar"
+  RESOLVED_COOKIES="$jar"
+}
+
+# Selects the jar for one provider. COOKIES in the environment replaces that
+# file for this run. The note is printed once per provider.
+use_cookies() {
+  local provider="$1"
+  if [[ "${ACTIVE_COOKIE_PROVIDER:-}" == "$provider" ]]; then
+    return 0
+  fi
+  if [[ "$COOKIES_FROM_ENV" == 1 ]]; then
+    ACTIVE_COOKIE_PROVIDER="$provider"
+    return 0
+  fi
+  resolve_provider_cookies "$provider"
+  COOKIES="$RESOLVED_COOKIES"
+  if [[ -n "$RESOLVED_COOKIES_NOTE" ]]; then
+    printf '%s\n' "$RESOLVED_COOKIES_NOTE" >&2
+  fi
+  ACTIVE_COOKIE_PROVIDER="$provider"
+}
+
+# Host from an http(s) URL. Userinfo and the port are dropped. Nothing is fetched.
+cookie_url_host() {
+  local rest="${1#*://}"
+  rest="${rest%%/*}"
+  rest="${rest%%\?*}"
+  rest="${rest%%#*}"
+  rest="${rest##*@}"
+  rest="${rest%%:*}"
+  printf '%s' "$rest"
+}
+
+# Sets COOKIE_PROVIDER from a bare provider name or from the URL host.
+# A bare "instagram" or "youtube" is removed from the arguments left in
+# CLASSIFIED_ARGS. An unknown host fails. This does not read a cookie jar.
+classify_cookie_provider() {
+  local arg lower host host_kind="" kind="" named="" saw_unknown=""
+  local -a kept
+  kept=()
+  COOKIE_PROVIDER=""
+  CLASSIFIED_ARGS=()
+  for arg in "$@"; do
+    case "$arg" in
+      instagram|youtube)
+        if [[ -z "$named" ]]; then
+          named="$arg"
+          continue
+        fi
+        if [[ "$named" != "$arg" ]]; then
+          echo "Unknown provider: both $named and $arg were named. Pass instagram or youtube." >&2
+          return 2
+        fi
+        continue
+        ;;
+    esac
+    kept+=("$arg")
+    lower=$(printf '%s' "$arg" | tr '[:upper:]' '[:lower:]')
+    case "$lower" in
+      http://*|https://*) ;;
+      *) continue ;;
+    esac
+    host=$(cookie_url_host "$lower")
+    case "$host" in
+      instagram.com|www.instagram.com|m.instagram.com)
+        host_kind=instagram
+        ;;
+      youtube.com|www.youtube.com|m.youtube.com|music.youtube.com|youtu.be|www.youtu.be|youtube-nocookie.com|www.youtube-nocookie.com)
+        host_kind=youtube
+        ;;
+      *)
+        if [[ -z "$host" ]]; then
+          host="that URL"
+        fi
+        saw_unknown="$host"
+        continue
+        ;;
+    esac
+    if [[ -n "$kind" && "$kind" != "$host_kind" ]]; then
+      echo "Unknown provider: the URLs name both Instagram and YouTube. Pass one." >&2
+      return 2
+    fi
+    kind="$host_kind"
+  done
+  if [[ -n "$named" && -n "$kind" && "$named" != "$kind" ]]; then
+    echo "Unknown provider: $named was named and the URL is $kind. Pass one." >&2
+    return 2
+  fi
+  if [[ -n "$saw_unknown" && ( -z "$named" || -n "$kind" ) ]]; then
+    echo "Unknown provider: ${saw_unknown} is not Instagram or YouTube." >&2
+    echo "download and run use the Instagram jar for an instagram.com URL and the YouTube jar for a youtube.com or youtu.be URL." >&2
+    return 2
+  fi
+  if [[ -n "$named" ]]; then
+    COOKIE_PROVIDER="$named"
+  else
+    COOKIE_PROVIDER="$kind"
+  fi
+  if [[ ${#kept[@]} -gt 0 ]]; then
+    CLASSIFIED_ARGS=("${kept[@]}")
+  else
+    CLASSIFIED_ARGS=()
+  fi
+}
+
+args_have_cookies() {
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      --cookies|--cookies=*) return 0 ;;
+    esac
+  done
+  return 1
 }
 
 # The image already contains the shipped defaults. The mounted file is the
@@ -315,7 +433,15 @@ REELBOX_CONFIG=$(reelbox_config_dir)
 REELBOX_DATA=$(reelbox_data_dir)
 REELBOX_CACHE=$(reelbox_cache_dir)
 REELBOX_BIN=$(reelbox_bin_dir)
-COOKIES=$(resolve_cookies_path)
+# COOKIES, when set, replaces the provider jar for this run. Unset, each
+# command reads instagram/cookies.txt or youtube/cookies.txt under the data directory.
+COOKIES_FROM_ENV=0
+if [[ -n "${COOKIES+x}" ]]; then
+  COOKIES_FROM_ENV=1
+  COOKIES=$(expand_user_path "$COOKIES")
+else
+  COOKIES=""
+fi
 DOWNLOADS=$(expand_user_path "${DOWNLOADS:-$ROOT/downloads}")
 install_reelbox_bin
 IMAGE="${IMAGE:-reelbox:local}"
@@ -339,7 +465,7 @@ Usage: ./reelbox [--dry-run] <command> [arguments]
 
   doctor                Local setup: check Podman, Instagram cookies, ffmpeg, deno, and plugins
   download [options] URL
-                        Any yt-dlp URL: YouTube and other sites, by URL
+                        Instagram or YouTube by URL. The jar follows the URL.
   instagram-saved [username|URL] [collection] [yt-dlp options]
                         Instagram saved [collection]: your saved videos and photos
   instagram-account <username> [yt-dlp options]
@@ -351,7 +477,7 @@ Usage: ./reelbox [--dry-run] <command> [arguments]
                         YouTube saved [playlist]: Watch Later, Liked, or any playlist
   youtube-account <channel> [yt-dlp options]
                         YouTube account: one channel, no list, by name, @handle, or URL
-  run [yt-dlp options]  Any yt-dlp URL: yt-dlp with no extra flags
+  run [yt-dlp options]  Instagram or YouTube URL: yt-dlp with that provider's jar
   transcribe [path...]  Local files: speech transcript beside a downloaded video
   instagram-check-cookies
                         Instagram cookies: check the jar without printing secrets
@@ -361,8 +487,8 @@ saved, account, collections, and check-cookies still work. Each prints its new n
 The published image is ghcr.io/rbe/reelbox. From this directory:
   make build
   # Export the Instagram jar from a browser tab on instagram.com, then:
-  mkdir -p "$REELBOX_DATA"
-  chmod 600 "$REELBOX_DATA/cookies.txt"
+  mkdir -p "$REELBOX_DATA/instagram" "$REELBOX_DATA/youtube"
+  chmod 600 "$REELBOX_DATA/instagram/cookies.txt" "$REELBOX_DATA/youtube/cookies.txt"
   ./reelbox doctor
   ./reelbox instagram-saved YOUR_USERNAME --playlist-end 2
 
@@ -371,7 +497,7 @@ Config: $REELBOX_CONFIG
   yt-dlp.conf is copied there from the shipped defaults. Settings are the env file in that directory.
 Data: $REELBOX_DATA
   \$XDG_DATA_HOME/reelbox when that variable is set, otherwise ~/.local/share/reelbox.
-  cookies.txt is the jar. A YouTube jar is youtube-cookies.txt in the same directory, selected with COOKIES.
+  Instagram cookies are instagram/cookies.txt. YouTube cookies are youtube/cookies.txt.
 Cache: $REELBOX_CACHE
   \$XDG_CACHE_HOME/reelbox when that variable is set, otherwise ~/.cache/reelbox.
   Whisper weights stay in the Hugging Face hub cache, not in this directory.
@@ -395,8 +521,11 @@ Files go to downloads/youtube/<playlist>/videos/. Watch Later stays downloads/yo
 An image file is moved to images/ when YouTube returns one.
 A single video URL stays on ./reelbox download URL.
 A carousel saves every slide of that post. --playlist-end limits posts, not slides.
-Cookies are read from $COOKIES and mounted read-only.
-A jar still in secrets/ is used until you move it to $REELBOX_DATA/cookies.txt.
+Instagram commands read $REELBOX_DATA/instagram/cookies.txt.
+YouTube commands read $REELBOX_DATA/youtube/cookies.txt.
+download and run pick the jar from the URL, or from a bare instagram or youtube name, and stop when the provider is unknown.
+A single cookies.txt in $REELBOX_DATA or in secrets/ is used for both until you split it.
+COOKIES, when set, replaces the jar for this run. The host file is mounted read-only.
 
 ./reelbox transcribe is local files: what is said in a downloaded video, as a .txt file
 beside it (and a .vtt file with timings). It does not read cookies.
@@ -446,6 +575,7 @@ cookie_mode() {
 # Prints a status report and never prints cookie values.
 # Returns 0 when the jar is usable.
 check_cookies() {
+  use_cookies instagram
   if [[ ! -f "$COOKIES" ]]; then
     echo "Missing $COOKIES" >&2
     echo "Export a Netscape cookies.txt from a browser tab open on https://www.instagram.com." >&2
@@ -896,7 +1026,8 @@ instagram_saved_resolve() {
 }
 
 cmd_doctor() {
-  local status=0
+  local status=0 youtube_jar
+  use_cookies instagram
   echo "Image: $IMAGE"
   echo "Downloads: $DOWNLOADS"
   echo "Config: $REELBOX_CONFIG"
@@ -904,7 +1035,17 @@ cmd_doctor() {
   echo "Cache: $REELBOX_CACHE"
   echo "Command: $REELBOX_BIN/reelbox"
   echo "Whisper cache: $WHISPER_CACHE"
-  echo "Cookies: $COOKIES"
+  echo "Instagram cookies: $COOKIES"
+  if [[ "$COOKIES_FROM_ENV" == 1 ]]; then
+    youtube_jar="$COOKIES"
+  else
+    resolve_provider_cookies youtube
+    youtube_jar="$RESOLVED_COOKIES"
+    if [[ -n "$RESOLVED_COOKIES_NOTE" && "$youtube_jar" != "$COOKIES" ]]; then
+      printf '%s\n' "$RESOLVED_COOKIES_NOTE" >&2
+    fi
+  fi
+  echo "YouTube cookies: $youtube_jar"
   echo "Include: $INCLUDE"
   check_cookies || status=$?
   if [[ "$(uname -s)" == "Darwin" ]]; then
@@ -950,26 +1091,37 @@ print("faster-whisper")' \
 cmd_download() {
   if [[ $# -eq 0 ]]; then
     echo "Usage: ./reelbox download [yt-dlp options] URL" >&2
-    echo "Any yt-dlp URL: YouTube and other sites, by URL." >&2
+    echo "Instagram or YouTube by URL. The jar follows the URL." >&2
+    echo "Name the provider with instagram or youtube when the URL does not." >&2
     echo "Instagram account posts use ./reelbox instagram-account USERNAME." >&2
     echo "YouTube Watch Later is ./reelbox youtube-saved. A channel is ./reelbox youtube-account CHANNEL." >&2
     exit 2
+  fi
+  classify_cookie_provider "$@" || return $?
+  if [[ ${#CLASSIFIED_ARGS[@]} -gt 0 ]]; then
+    set -- "${CLASSIFIED_ARGS[@]}"
+  else
+    set --
+  fi
+  if [[ $# -eq 0 ]]; then
+    echo "Usage: ./reelbox download [yt-dlp options] URL" >&2
+    echo "Instagram or YouTube by URL. The jar follows the URL." >&2
+    exit 2
+  fi
+  if [[ -z "$COOKIE_PROVIDER" ]]; then
+    echo "Unknown provider. download uses the Instagram jar for an instagram.com URL and the YouTube jar for a youtube.com or youtu.be URL." >&2
+    return 2
   fi
   mkdir -p "$DOWNLOADS"
   MOUNT_COOKIES=0
   local cmd
   cmd=()
-  if [[ -f "$COOKIES" ]]; then
-    # A YouTube-only jar is the login youtube-saved and youtube-account use.
-    # Anything else, including an Instagram jar, keeps the Instagram check.
-    if cookies_look_like_youtube; then
-      check_youtube_cookies || return $?
-    else
-      check_cookies || return $?
-    fi
-    MOUNT_COOKIES=1
-    cmd=(--cookies /cookies/cookies.txt)
-  fi
+  case "$COOKIE_PROVIDER" in
+    instagram) check_cookies || return $? ;;
+    youtube) check_youtube_cookies || return $? ;;
+  esac
+  MOUNT_COOKIES=1
+  cmd=(--cookies /cookies/cookies.txt)
   if instagram_download_archive "$@"; then
     cmd+=(--download-archive /downloads/instagram/.archive.txt)
   fi
@@ -1145,21 +1297,31 @@ cmd_collections() {
 }
 
 cmd_run() {
+  classify_cookie_provider "$@" || return $?
+  if [[ ${#CLASSIFIED_ARGS[@]} -gt 0 ]]; then
+    set -- "${CLASSIFIED_ARGS[@]}"
+  else
+    set --
+  fi
   mkdir -p "$DOWNLOADS"
   MOUNT_COOKIES=0
-  if [[ -f "$COOKIES" ]]; then
-    if cookies_look_like_youtube; then
-      check_youtube_cookies || return $?
-    else
-      check_cookies || return $?
-    fi
+  if [[ -n "$COOKIE_PROVIDER" ]]; then
+    case "$COOKIE_PROVIDER" in
+      instagram) check_cookies || return $? ;;
+      youtube) check_youtube_cookies || return $? ;;
+    esac
     MOUNT_COOKIES=1
   fi
   if [[ $# -eq 0 ]]; then
-    echo "Any yt-dlp URL: yt-dlp with no extra flags." >&2
-    echo "YouTube and other sites pass a URL. Instagram account posts use ./reelbox instagram-account." >&2
+    echo "Instagram or YouTube URL: yt-dlp with that provider's jar." >&2
+    echo "Name the provider with instagram or youtube when the URL does not." >&2
+    echo "Instagram account posts use ./reelbox instagram-account." >&2
     echo "YouTube Watch Later is ./reelbox youtube-saved. A channel is ./reelbox youtube-account CHANNEL." >&2
     run_yt --help
+    return
+  fi
+  if [[ "$MOUNT_COOKIES" == 1 ]] && ! args_have_cookies "$@"; then
+    run_yt --cookies /cookies/cookies.txt "$@"
     return
   fi
   run_yt "$@"
@@ -1630,37 +1792,16 @@ EOF
   youtube_set_target "$kind" "$body" "$tab"
 }
 
-# 0 when this jar is a YouTube login and not an Instagram session.
-# Prints nothing. Does not print cookie values.
-cookies_look_like_youtube() {
-  [[ -r "$COOKIES" ]] || return 1
-  local flag
-  flag=$(awk -F '\t' '
-    BEGIN { login = 0; session = 0 }
-    /^#HttpOnly_/ { sub(/^#HttpOnly_/, "", $1) }
-    /^#/ || NF < 7 { next }
-    {
-      name = $6
-      sub(/\r$/, "", name)
-      host = $1
-      sub(/^\./, "", host)
-      if ((host == "youtube.com" || host ~ /\.youtube\.com$/) && name == "LOGIN_INFO") login = 1
-      if ((host == "instagram.com" || host ~ /\.instagram\.com$/) && name == "sessionid") session = 1
-    }
-    END { print (login && !session) ? 1 : 0 }
-  ' "$COOKIES") || return 1
-  [[ "$flag" == 1 ]]
-}
-
 # Same file checks as the Instagram jar: mode 600, no values printed.
 # YouTube login is LOGIN_INFO plus SAPISID or a __Secure-*PAPISID cookie
 # on youtube.com, which is what yt-dlp treats as an authenticated session.
 # google.com may sit in the same export. Any other site is refused.
 check_youtube_cookies() {
+  use_cookies youtube
   if [[ ! -f "$COOKIES" ]]; then
     echo "Missing $COOKIES" >&2
     echo "Export a Netscape cookies.txt from a browser tab open on https://www.youtube.com." >&2
-    echo "Save it as $REELBOX_DATA/youtube-cookies.txt and set COOKIES to that file." >&2
+    echo "Save it as $COOKIES with mode 600." >&2
     echo "See the yt-dlp wiki on exporting YouTube cookies. Do not use the old \"Get cookies.txt\" extension; yt-dlp's FAQ flags it as malware." >&2
     return 2
   fi
