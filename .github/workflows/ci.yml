@@ -14,6 +14,9 @@
 # version that still has latest or any tag other than
 # MAJOR.MINOR.PATCH-<run>. A skipped or failed publish deletes nothing.
 # report is last and still runs when an earlier job fails or is skipped.
+# The Make contract is the project-setup skill. The shared makefile is
+# .claude/skills/github-pipeline/sdlc.mk. The test job runs the six
+# gates: editorconfig, format, lint, test, integration, and coverage.
 # Every step is checkout, artifact transfer, or make. Registry login is make login.
 
 name: CI
@@ -38,7 +41,6 @@ permissions:
 
 env:
   IMAGE: ghcr.io/rbe/reelbox
-  PYTHON_VERSION: "3.13"
   SDLC_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
 
 jobs:
@@ -101,11 +103,18 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
           name: pydeps
           path: pydeps
+      - run: make editorconfig
+      - run: make format
+      - run: make lint
       - run: make test
+      - run: make integration
+      - run: make coverage
       - uses: actions/upload-artifact@v7
         if: always()
         with:

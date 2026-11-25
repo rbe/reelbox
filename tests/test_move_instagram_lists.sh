@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# id: ADR-0003
 # Moves local Instagram collection files. No network and no cookies.
 set -euo pipefail
 

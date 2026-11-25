@@ -27,7 +27,7 @@ make install
 podman pull ghcr.io/rbe/reelbox
 ```
 
-`make setup` installs the yt-dlp version pinned in the `Containerfile`, and coverage, into `pydeps/` for the tests. On macOS, when Podman is installed and `podman info` fails, that target creates the machine if it is missing and then starts it. `make build` builds the image with Podman, tags `reelbox:local`, and saves `build/image/reelbox-image.tar`. Podman is the only engine.
+`make setup` runs `make doctor`, then installs the yt-dlp version pinned in the `Containerfile`, and coverage, into `pydeps/` for the tests. pip runs in a Podman Python image. On macOS, when the Podman machine is stopped, `make doctor` fails and names `make podman-start`. `make build` builds the image with Podman, tags `reelbox:local`, runs it once with `--help`, and saves `build/image/reelbox-image.tar`. Podman is the only engine.
 
 `make install` copies `server/reelbox` to `~/.local/bin/reelbox` (`$PREFIX/bin/reelbox` when `PREFIX` is set). The copy does not read this checkout for plugins, config, or the script. Config, cookies, and the yt-dlp cache stay in the XDG `reelbox` directories. Downloads follow `DOWNLOADS`. When that is unset, the installed command uses `~/downloads`. Pull `ghcr.io/rbe/reelbox` once; the command uses `--pull=never`, so the image has to already be in the local Podman store.
 
@@ -253,7 +253,7 @@ WHISPER_MODEL=medium ./reelbox transcribe
 
 ## What the wrapper runs
 
-`make build` builds from the `Containerfile` with Podman. The tag is `reelbox:local`, and the target writes `build/image/reelbox-image.tar` plus `build/image/image-ref`. That archive name is not published. `make publish-container` loads the archive and pushes `MAJOR.MINOR.PATCH-<run>`. It also pushes `latest` on the default branch.
+`make build` builds from the `Containerfile` with Podman. The tag is `reelbox:local`, and the target writes `build/image/reelbox-image.tar`. That archive name is not published. `make publish-container` loads the archive and pushes `MAJOR.MINOR.PATCH-<run>`. It also pushes `latest` on the default branch.
 
 `$DOWNLOADS` is the host downloads directory. Unset, it is the `downloads` folder next to `reelbox`.
 
@@ -349,7 +349,9 @@ make                                 list the targets
 make setup                           install the test dependencies into pydeps
 make build                           build reelbox:local and save build/image/reelbox-image.tar
 make install                         copy reelbox to ~/.local/bin (PREFIX overrides). The copy does not need this checkout
-make test                            unit tests and coverage, no model download
+make test                            unit tests and coverage in Podman, then the shell tests, no model download
+make lint                            ruff check
+make format                          ruff format --check. make format-fix rewrites the files
 make report                          write build/report/index.md from the run logs
 make login                           log Podman in to ghcr.io
 make publish-container               load the image archive and push the version, and latest on the default branch
@@ -378,10 +380,10 @@ make cleanup-actions-artifacts       delete artifacts at least one hour old, exc
 ## Layout
 
 ```text
-.cursor/skills/               plan, develop, review, release
+.claude/skills/                skills that APM installs from rbe/ralfskills (apm.yml, apm.lock.yaml)
+CLAUDE.md                      the entry file for an agent
 Containerfile                  Python 3.13, ffmpeg, yt-dlp, deno, faster-whisper
-Makefile                       setup, build, test, report, publish-container, install
-sdlc.mk                        shared version, cleanup, report, and help
+Makefile                       includes .claude/skills/github-pipeline/sdlc.mk; adds install
 reelbox                        checkout command; runs server/reelbox
 server/reelbox                 host-side Podman wrapper; make install copies this file
 server/image/transcribe.py     speech-to-text, CPU only
