@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# The image pipeline is ci.yml. The client package has its own workflow.
-# sdlc.mk is the shared makefile, byte for byte.
+# id: ADR-0007
+# The contract test of the pipeline: ci.yml, the Makefile include, and
+# the image ignore files. The client package has its own workflow.
+# .claude/skills/github-pipeline/sdlc.mk comes from ralfskills and has
+# its own tests there.
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -15,7 +18,8 @@ workflow=.github/workflows/ci.yml
 client_workflow=.github/workflows/publish-client.yml
 test -f "$workflow" || fail "missing $workflow"
 test -f "$client_workflow" || fail "missing the client publish workflow"
-test -f sdlc.mk || fail "missing sdlc.mk"
+test -f .claude/skills/github-pipeline/sdlc.mk || fail "missing the installed sdlc.mk"
+test ! -e sdlc.mk || fail "a root copy of sdlc.mk is back"
 test -f Makefile || fail "missing Makefile"
 
 count=$(find .github/workflows -type f \( -name '*.yml' -o -name '*.yaml' \) | wc -l)
@@ -36,108 +40,53 @@ if grep -q 'publish-client.yml' "$workflow"; then
   fail "image workflow runs the client publish"
 fi
 
-expected_hash=45c6cf23664d030c61f0fedd2d0639cd9dc2dc7bb03c14167dce61fed9d495d6
-actual_hash=$(sha256sum sdlc.mk | awk '{print $1}')
-if [[ "$actual_hash" != "$expected_hash" ]]; then
-  fail "sdlc.mk hash is ${actual_hash}"
-fi
-
-# include sdlc.mk before any recipe, so help stays the default goal.
-include_line=$(grep -n '^include sdlc.mk$' Makefile | head -1 | cut -d: -f1)
+# include the installed sdlc.mk before any recipe, so help stays the default goal.
+include_line=$(grep -n '^include .claude/skills/github-pipeline/sdlc.mk$' Makefile | head -1 | cut -d: -f1)
 if [[ -z "$include_line" ]]; then
-  fail "Makefile does not include sdlc.mk"
+  fail "Makefile does not include .claude/skills/github-pipeline/sdlc.mk"
 fi
-first_recipe=$(awk 'BEGIN {n=0} {n++} /^\t/ {print n; exit}' Makefile)
+# A recipe line starts with a tab and does not continue a variable line.
+first_recipe=$(awk '/^\t/ && !cont {print NR; exit} {cont = /\\$/}' Makefile)
 if [[ -n "$first_recipe" && "$first_recipe" -lt "$include_line" ]]; then
-  fail "a recipe appears before include sdlc.mk"
+  fail "a recipe appears before the include of sdlc.mk"
 fi
-if ! grep -q '^SDLC_CI ?= setup build test report$' Makefile; then
-  fail "ci still runs a docs target"
+if grep -q 'project-setup/project.mk' Makefile; then
+  fail "Makefile includes project.mk beside sdlc.mk"
 fi
+grep -q '^SDLC_CI = setup build editorconfig format lint test integration coverage report$' Makefile \
+  || fail "make ci does not run the six gates, or runs a docs target"
 if grep -q 'docs' <<<"$(grep '^SDLC_JOBS' Makefile)"; then
   fail "the report lists a docs job"
 fi
-if grep -q 'docker' Makefile; then
-  fail "Makefile still mentions Docker"
+grep -q '^PUBLISH_IMAGE = 1$' Makefile || fail "make login does not exist"
+grep -q '^IMAGE ?= ghcr.io/rbe/reelbox$' Makefile || fail "the Makefile image is not ghcr.io/rbe/reelbox"
+if grep -E -q '(^|[[:space:];&|])docker[[:space:]]' Makefile; then
+  fail "Makefile runs Docker"
 fi
-if grep -q 'scripts/publish_version.py\|scripts/cleanup_package_versions.py\|scripts/cleanup_actions_artifacts.py\|scripts/collect-report.sh' Makefile; then
-  fail "Makefile still calls a pipeline script"
-fi
-for gone in scripts/publish_version.py scripts/cleanup_package_versions.py scripts/cleanup_actions_artifacts.py scripts/collect-report.sh; do
-  if [[ -e "$gone" ]]; then
-    fail "${gone} is still in the tree"
-  fi
-done
 
 dry=$(mktemp)
 trap 'rm -f "$dry"' EXIT
 make -n >"$dry"
 if grep -q 'pip install' "$dry"; then
-  fail "a bare make still installs packages"
+  fail "a bare make installs packages"
 fi
 grep -q 'does not publish' "$dry" || fail "help does not say ci skips publish"
 grep -q 'Podman is the only container engine' "$dry" || fail "help does not keep Podman as the only engine"
-
-make -n _build >"$dry"
-grep -q 'podman build -f Containerfile' "$dry" || fail "build recipe lost podman build"
-grep -q 'podman save -o "build/image/reelbox-image.tar"' "$dry" || fail "build does not save the image archive"
-if grep -q 'CI' "$dry"; then
-  fail "saving the image archive still depends on CI"
-fi
-if grep -q 'docker' "$dry"; then
-  fail "build recipe still uses Docker"
-fi
-make -n _build CHANNEL=nightly >"$dry"
-grep -q 'YT_DLP_CHANNEL=nightly' "$dry" || fail "build does not pass the nightly channel"
-
-make -n _publish-container >"$dry"
-if grep -q 'podman build' "$dry"; then
-  fail "publish-container builds the image again"
-fi
-grep -q 'podman load -i' "$dry" || fail "publish-container does not load the image archive"
-grep -q 'podman push' "$dry" || fail "publish-container does not push"
-grep -q 'publish-tags' "$dry" || fail "publish-container does not push the publish-tags list"
-grep -F -q 'podman push "ghcr.io/rbe/reelbox:$tag"' "$dry" || fail "publish-container does not push each tag"
-grep -F -q 'build/publish-version.txt' "$dry" || fail "publish-container does not record the version before cleanup"
-if grep -E -q 'publish-tag([^s]|$)' "$dry"; then
-  fail "publish-container still resolves a commit SHA"
-fi
-if grep -F -q 'ghcr.io/rbe/reelbox:latest' "$dry"; then
-  fail "publish-container hardcodes latest"
-fi
-if grep -F -q '[0-9a-f]{40}' "$dry"; then
-  fail "publish-container still accepts a commit SHA"
-fi
-if grep -q 'docker' "$dry"; then
-  fail "publish recipe still uses Docker"
-fi
-if grep -q 'cleanup-container-versions\|cleanup-package-versions' "$dry"; then
-  fail "publish-container cleans up before the push succeeds"
-fi
-ver_line=$(grep -n 'version' "$dry" | head -1 | cut -d: -f1)
-push_line=$(grep -n 'podman push' "$dry" | head -1 | cut -d: -f1)
-record_line=$(grep -n 'build/publish-version.txt' "$dry" | head -1 | cut -d: -f1)
-if [[ -z "$ver_line" || -z "$push_line" || -z "$record_line" ]]; then
-  fail "could not see version, the version file, and the push"
-fi
-if [[ "$ver_line" -ge "$record_line" || "$record_line" -ge "$push_line" ]]; then
-  fail "the version is not resolved and recorded before the push"
-fi
-make -n cleanup-container-versions >"$dry"
-if grep -q 'scripts/cleanup' "$dry"; then
-  fail "cleanup-container-versions still runs a script"
-fi
-grep -q 'gh api' "$dry" || fail "cleanup-container-versions does not use gh"
+for target in setup build test editorconfig format lint integration coverage; do
+  # The test image has no Podman, so make doctor is left out of the dry run.
+  make -n -o doctor "$target" >"$dry" 2>&1 || fail "make -n $target failed"
+  test -s "$dry" || fail "make $target runs no recipe"
+done
+make -n image CHANNEL=nightly >"$dry"
+grep -q 'podman build' "$dry" || fail "make image does not run podman build"
+grep -q 'YT_DLP_CHANNEL=nightly' "$dry" || fail "make image does not pass the channel"
+make -n image-ci >"$dry"
+grep -q 'build/image/reelbox-image.tar' "$dry" || fail "make build does not save the image archive"
 REGISTRY_TOKEN=super-secret-token REGISTRY_USER=someone make -n login >"$dry"
-grep -q 'podman login ghcr.io' "$dry" || fail "make login does not log in to ghcr.io"
+grep -F -q 'podman login "ghcr.io"' "$dry" || fail "make login does not log in to ghcr.io"
 grep -q 'password-stdin' "$dry" || fail "make login puts the token on the command line"
 if grep -q 'super-secret-token' "$dry"; then
   fail "make login prints the registry token"
-fi
-make -n cleanup-actions-artifacts >"$dry"
-grep -q 'gh api' "$dry" || fail "cleanup-actions-artifacts does not use gh"
-if grep -q 'scripts/cleanup' "$dry"; then
-  fail "cleanup-actions-artifacts still runs a script"
 fi
 
 for job in setup build test report publish-container; do
@@ -161,7 +110,9 @@ fi
 grep -q 'workflow_dispatch:' "$workflow" || fail "missing workflow_dispatch"
 grep -q 'IMAGE: ghcr.io/rbe/reelbox' "$workflow" || fail "image name is not a workflow variable"
 grep -F -q 'SDLC_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}' "$workflow" || fail "cleanup cannot see the default branch"
-grep -q 'PYTHON_VERSION: "3.13"' "$workflow" || fail "host Python 3.13 is not recorded"
+if grep -q 'PYTHON_VERSION' "$workflow"; then
+  fail "the workflow still sets a host Python"
+fi
 if grep -q 'pull_request:' "$workflow"; then
   fail "a pull request starts a run"
 fi
@@ -203,7 +154,7 @@ fi
 while IFS= read -r run_line; do
   value=${run_line#*run: }
   case "$value" in
-    "make cleanup-actions-artifacts"|"make setup"|"make build"|"make test"|"make login"|"make publish-container"|"make cleanup-container-versions"|"make report") ;;
+    "make cleanup-actions-artifacts"|"make setup"|"make build"|"make editorconfig"|"make format"|"make lint"|"make test"|"make integration"|"make coverage"|"make login"|"make publish-container"|"make cleanup-container-versions"|"make report") ;;
     *) fail "run step is not make: ${value}" ;;
   esac
 done < <(grep -n 'run:' "$workflow")
@@ -298,6 +249,12 @@ if printf '%s\n' "$build_body" | grep -q 'download-artifact'; then
   fail "build downloads an artifact it does not need"
 fi
 printf '%s\n' "$test_body" | grep -q 'name: pydeps' || fail "test does not download pydeps"
+printf '%s\n' "$test_body" | grep -q 'fetch-depth: 0' || fail "test cannot see the default branch for make coverage"
+gate_lines=$(printf '%s\n' "$test_body" | grep 'run: make' | sed 's/.*run: //')
+want_gates=$(printf '%s\n' 'make editorconfig' 'make format' 'make lint' 'make test' 'make integration' 'make coverage')
+if [[ "$gate_lines" != "$want_gates" ]]; then
+  fail "the test job does not run the six gates in order: ${gate_lines}"
+fi
 build_needs=$(job_needs build)
 test_needs=$(job_needs test)
 grep -q 'needs: setup' <<<"$build_needs" || fail "build does not need setup"
@@ -384,58 +341,30 @@ fi
 
 rules=docs/pipeline-rules.md
 test -f "$rules" || fail "missing pipeline rules"
-test -s docs/BUGS.md || fail "BUGS.md is missing"
-test -s docs/FEATURES.md || fail "FEATURES.md is missing"
-test -s docs/WAVES.md || fail "WAVES.md is missing"
-grep -q 'No open bugs.' docs/BUGS.md || fail "BUGS.md does not say whether work is open"
-grep -q 'No open features.' docs/FEATURES.md || fail "FEATURES.md does not say whether work is open"
-grep -q 'No open waves.' docs/WAVES.md || fail "WAVES.md does not say whether work is open"
 for needle in \
   'no `docs` job' \
-  'Host Python 3.13' \
-  'cleanup-container-versions' \
-  'exactly one former' \
-  'If only one version exists, delete nothing.' \
+  '.claude/skills/github-pipeline/sdlc.mk' \
+  'There is no root copy of `sdlc.mk`.' \
   'A skipped or failed publish deletes nothing.' \
-  'not another package version' \
-  'will not invent a version' \
-  'does not publish an edge tag' \
-  'make login' \
   'once they are an hour old' \
-  'kept for 1 day' \
-  'kept for 14' \
   'Podman is the only container engine.' \
-  'build/report/index.md'
- do
+  'build/report/index.md' \
+  'publish-client.yml' \
+  'pydeps/'; do
   grep -F -q "$needle" "$rules" || fail "pipeline rules dropped: ${needle}"
 done
 if grep -F -q 'commit SHA' "$rules"; then
-  fail "pipeline rules still publish a commit SHA"
+  fail "pipeline rules publish a commit SHA"
 fi
 grep -q 'does not render docs' "$rules" || fail "pipeline rules do not explain the missing docs job"
-
-release=.cursor/skills/release/SKILL.md
-test -f "$release" || fail "missing release skill"
-grep -q 'docs/pipeline-rules.md' "$release" || fail "release skill does not point at the pipeline rules"
-if grep -q 'cleanup-package-versions' "$release"; then
-  fail "release skill still names the old cleanup target"
-fi
-if grep -F -q 'at least one hour old' "$release"; then
-  fail "release skill restates the artifact rule"
-fi
 grep -q 'publishContainer --> report' README.md || fail "README diagram does not run report after publish"
 if grep -q 'report --> publishContainer' README.md; then
-  fail "README diagram still runs publish after report"
+  fail "README diagram runs publish after report"
 fi
-for other in .cursor/skills/plan/SKILL.md .cursor/skills/develop/SKILL.md .cursor/skills/review/SKILL.md; do
-  if grep -q 'cleanup-container-versions\|cleanup-package-versions\|cleanup-actions-artifacts' "$other"; then
-    fail "$other repeats publish cleanup"
-  fi
-done
 
 cmp -s .dockerignore .containerignore || fail ".dockerignore and .containerignore differ"
 for file in .dockerignore .containerignore; do
-  for needle in '.claude' '.cursor' 'AGENTS.md' 'docs' 'secrets' 'tests' '**/*.md' 'build'; do
+  for needle in '.claude' 'apm_modules' 'CLAUDE.md' 'docs' 'secrets' 'tests' '**/*.md' 'build'; do
     grep -q -F -- "$needle" "$file" || fail "$file does not exclude $needle"
   done
   for kept in 'plugins' 'config' 'image'; do
@@ -445,45 +374,5 @@ for file in .dockerignore .containerignore; do
   done
 done
 grep -q '^build/$' .gitignore || fail ".gitignore does not ignore build/"
-
-for skill in plan develop review release; do
-  test -f ".cursor/skills/${skill}/SKILL.md" || fail "missing skill ${skill}"
-done
-
-for needle in \
-  test_one_version_deletes_nothing \
-  test_keeps_current_and_one_former \
-  test_commit_sha_refuses_to_delete \
-  test_latest_is_not_a_third_version \
-  test_former_is_the_next_lower_run \
-  test_leaves_a_version_that_wears_latest_or_a_non_rolling_tag \
-  test_missing_package_is_an_empty_list \
-  test_non_default_ref_deletes_nothing \
-  test_bad_tag_deletes_nothing
- do
-  grep -q "$needle" tests/test_cleanup_package_versions.py || fail "cleanup contract lost ${needle}"
-done
-for needle in \
-  test_no_tag_fails \
-  test_strips_v_and_appends_run_number \
-  test_ignores_edge_and_sha_tags \
-  test_nearer_prerelease_fails \
-  test_no_version_tag_does_not_print_a_sha \
-  test_shallow_clone_without_a_tag_fails \
-  test_publish_tags_prints_latest_on_the_default_branch \
-  test_publish_tags_skips_latest_off_the_default_branch \
-  test_publish_tags_prints_latest_when_the_ref_is_unset
- do
-  grep -q "$needle" tests/test_publish_version.py || fail "version contract lost ${needle}"
-done
-for needle in \
-  test_deletes_old_image_and_pydeps \
-  test_keeps_the_current_run \
-  test_keeps_a_young_archive_from_another_run \
-  test_keeps_report_and_docs
- do
-  grep -q "$needle" tests/test_cleanup_actions_artifacts.py || fail "artifact cleanup contract lost ${needle}"
-done
-python3 -m unittest tests/test_publish_version.py tests/test_cleanup_package_versions.py tests/test_cleanup_actions_artifacts.py || fail "version and cleanup tests failed"
 
 echo "pipeline workflow and image ignore files"
