@@ -1,49 +1,67 @@
 # Reelbox image. The Makefile is the interface.
-# sdlc.mk is the shared pipeline. help is the default goal.
+# .claude/skills/github-pipeline/sdlc.mk is the shared pipeline. It
+# includes the Make contract of project-setup. help is the default goal.
 # A laptop and CI run the same targets. Downloads stay on ./reelbox.
+# Every tool runs in Podman. The host needs make, git, and Podman.
 
-IMAGE_NAME ?= ghcr.io/rbe/reelbox
-IMAGE ?= $(IMAGE_NAME)
+HELP_LEAD = Reelbox downloads video, audio, and images. The shippable output is the container image.
+
+IMAGE ?= ghcr.io/rbe/reelbox
 PACKAGE ?= rbe/reelbox
 KEEP_VERSIONS ?= 2
-SDLC_JOBS ?= setup build test publish-container
-SDLC_CI ?= setup build test report
-HELP_LEAD ?= Reelbox downloads video, audio, and images. The shippable output is the container image.
+PUBLISH_IMAGE = 1
+SDLC_JOBS = setup build test publish-container
+SDLC_CI = setup build editorconfig format lint test integration coverage report
 
-# Host Python for the tests. Prefer 3.13, including the GitHub toolcache on
-# ubuntu-26.04, where the default python3 is 3.14. A laptop without 3.13
-# uses python3.
-PYTHON ?= $(shell if command -v python3.13 >/dev/null 2>&1; then command -v python3.13; else tool=$$(find /opt/hostedtoolcache/Python -type f -path '*/3.13.*/bin/python3' 2>/dev/null | sort -V | tail -n 1); if [ -n "$$tool" ]; then printf '%s\n' "$$tool"; else command -v python3; fi; fi)
-
-PYDEPS := pydeps
-LOCAL_IMAGE ?= reelbox:local
-IMAGE_TAR := build/image/reelbox-image.tar
-# make install copies server/reelbox. Unset, the binary is ~/.local/bin/reelbox.
-PREFIX ?= $(HOME)/.local
+# ./reelbox runs reelbox:local, so make build tags that name.
+CI_IMAGE = reelbox:local
+# make build CHANNEL=nightly builds the newest yt-dlp.
+# make build ARGS="--build-arg YT_DLP_VERSION=..." builds another pin.
 CHANNEL ?= stable
+IMAGE_BUILD_ARGS = --build-arg YT_DLP_CHANNEL=$(CHANNEL) $(ARGS)
 YT_DLP_VERSION := $(shell sed -n 's/^ARG YT_DLP_VERSION=//p' Containerfile)
 
-include sdlc.mk
+# make install copies server/reelbox. Unset, the binary is ~/.local/bin/reelbox.
+PREFIX ?= $(HOME)/.local
 
-setup: ## Match CI: install the pinned yt-dlp and coverage for the tests
-	@$(call SDLC_LOG,setup,_setup)
+# The tests import yt-dlp. make setup installs the yt-dlp pin of the
+# Containerfile and coverage into pydeps/. The tests run in Podman with
+# pydeps/ on the path. The shell tests need bash, make, and git, so they
+# run in SHELL_TEST_IMAGE.
+PYDEPS = pydeps
+UNIT_TESTS = $(wildcard tests/test_*.py tests/*/test_*.py)
+SHELL_TESTS = tests/test_reelbox.sh tests/test_move_instagram_lists.sh
+SHELL_TEST_IMAGE ?= docker.io/library/python:3.13
+PYTHON_TEST = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) \
+	-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/work/$(PYDEPS):/work \
+	-v "$(CURDIR)":/work:Z -w /work \
+	$(PYTHON_IMAGE) python3
+SHELL_TEST = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) \
+	-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/work/$(PYDEPS) \
+	-v "$(CURDIR)":/work:Z -w /work \
+	$(SHELL_TEST_IMAGE) sh -c 'git config --global --add safe.directory /work && exec bash "$$0"'
 
-build: ## Match CI: build the image with Podman and save the image tar
-	@$(call SDLC_LOG,build,_build)
+SETUP_CMD = @$(call SDLC_LOG,setup,_setup)
+BUILD_CMD = true && $(MAKE) --no-print-directory image-ci
+TEST_CMD = @$(call SDLC_LOG,test,_test)
+INTEGRATION_CMD = true
+RUFF_EXCLUDES = --exclude .claude --exclude apm_modules --exclude build --exclude docs --exclude .git --exclude .venv --exclude $(PYDEPS) --exclude client
+FORMAT_CMD = podman run --rm -v "$(CURDIR)":/io:Z -w /io $(RUFF_IMAGE) format --check $(RUFF_EXCLUDES)
+FORMAT_FIX_CMD = podman run --rm -v "$(CURDIR)":/io:Z -w /io $(RUFF_IMAGE) format $(RUFF_EXCLUDES)
+LINT_CMD = podman run --rm -v "$(CURDIR)":/io:Z -w /io $(RUFF_IMAGE) check $(RUFF_EXCLUDES)
+TEST_CHANGED_CMD = $(PYTHON_TEST) .claude/skills/project-report/scripts/changed_tests.py
+COVERAGE_CMD = set -eu; \
+	base=$$(git merge-base HEAD origin/$(DEFAULT_BRANCH) 2>/dev/null || git merge-base HEAD $(DEFAULT_BRANCH) 2>/dev/null || git rev-parse -q --verify HEAD 2>/dev/null || git hash-object -t tree /dev/null); \
+	git add -N .; \
+	git diff "$$base" > build/coverage/change.diff; \
+	podman run --rm -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 $(PODMAN_NET_ARGS) -v "$(CURDIR)":/work:Z -w /work $(PYTHON_IMAGE) sh -c 'set -eu; pip install --disable-pip-version-check --root-user-action=ignore -q --target /tmp/py "coverage==$(COVERAGE_VERSION)"; PYTHONPATH=/tmp/py:/work/$(PYDEPS):/work python3 .claude/skills/project-report/scripts/cover_tests.py $(UNIT_TESTS)'; \
+	REPORT=build/coverage/coverage.xml $(DIFF_COVER)
 
-test: ## Match CI: unit tests, coverage, and the shell checks
-	@$(call SDLC_LOG,test,_test)
+include .claude/skills/github-pipeline/sdlc.mk
 
-login: ## Match CI: log in to ghcr.io with REGISTRY_USER and REGISTRY_TOKEN
-	@set -eu; \
-	test -n "$${REGISTRY_USER:-}" || { echo "login needs REGISTRY_USER" >&2; exit 1; }; \
-	test -n "$${REGISTRY_TOKEN:-}" || { echo "login needs REGISTRY_TOKEN" >&2; exit 1; }; \
-	printf '%s\n' "$$REGISTRY_TOKEN" | podman login ghcr.io --username "$$REGISTRY_USER" --password-stdin
+# Project targets.
 
-publish-container: ## Match CI: push the version, and latest on the default branch. Run make login first
-	@$(call SDLC_LOG,publish-container,_publish-container)
-
-.PHONY: login _setup _build _test _publish-container install
+.PHONY: _setup _test install
 
 install: ## Copy reelbox to PREFIX/bin (default ~/.local/bin). The copy does not need this checkout
 	@set -eu; \
@@ -70,102 +88,58 @@ install: ## Copy reelbox to PREFIX/bin (default ~/.local/bin). The copy does not
 	fi; \
 	printf '%s\n' "$$prefix/bin/reelbox"
 
+# The yt-dlp pin of the Containerfile and coverage, into pydeps/.
 _setup:
 	@set -eu; \
 	if [ -z "$(YT_DLP_VERSION)" ]; then \
 		echo "Containerfile is missing ARG YT_DLP_VERSION." >&2; \
 		exit 1; \
 	fi; \
-	if [ "$$(uname -s)" = Darwin ]; then \
-		if ! command -v podman >/dev/null 2>&1; then \
-			echo "Podman is not installed. ./reelbox runs the image with Podman." >&2; \
-			exit 1; \
-		fi; \
-		if ! podman info >/dev/null 2>&1; then \
-			podman machine inspect >/dev/null 2>&1 || podman machine init; \
-			podman machine start; \
-		fi; \
-	fi; \
-	"$(PYTHON)" -m pip install --disable-pip-version-check --target "$(PYDEPS)" --upgrade \
-		"yt-dlp==$(YT_DLP_VERSION)" coverage; \
+	mkdir -p "$(PYDEPS)" build/summaries; \
+	podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) -e HOME=/tmp $(PODMAN_NET_ARGS) \
+		-v "$(CURDIR)":/work:Z -w /work $(PYTHON_IMAGE) \
+		pip install --disable-pip-version-check --root-user-action=ignore --target "$(PYDEPS)" --upgrade \
+		"yt-dlp==$(YT_DLP_VERSION)" "coverage==$(COVERAGE_VERSION)"; \
 	printf '%s\n' "$(YT_DLP_VERSION)" > "$(PYDEPS)/installed.stamp"; \
-	pyver=$$("$(PYTHON)" --version 2>&1); \
-	printf '# setup\n\nPython %s. yt-dlp %s.\n' "$$pyver" "$(YT_DLP_VERSION)" > build/summaries/setup.md
+	printf '# setup\n\n%s. yt-dlp %s.\n' "$(PYTHON_IMAGE)" "$(YT_DLP_VERSION)" > build/summaries/setup.md
 
-_build:
-	@set -eu; \
-	if ! command -v podman >/dev/null 2>&1; then \
-		echo "Podman is not installed." >&2; \
-		echo "The published image is $(IMAGE). make build needs Podman." >&2; \
-		exit 1; \
-	fi; \
-	if [ "$$(uname -s)" = Darwin ] && ! podman info >/dev/null 2>&1; then \
-		echo "Podman is installed, but the machine is not running. Start it with: podman machine start" >&2; \
-		exit 1; \
-	fi; \
-	podman build -f Containerfile -t "$(LOCAL_IMAGE)" --build-arg "YT_DLP_CHANNEL=$(CHANNEL)" $(ARGS) .; \
-	mkdir -p build/image; \
-	printf '%s\n' "$(LOCAL_IMAGE)" > build/image/image-ref; \
-	podman save -o "$(IMAGE_TAR)" "$(LOCAL_IMAGE)"; \
-	bytes=$$(wc -c < "$(IMAGE_TAR)" | tr -d '[:space:]'); \
-	image_id=$$(podman image inspect --format '{{.Id}}' "$(LOCAL_IMAGE)" 2>/dev/null || true); \
-	printf '# build\n\nImage: %s\nArchive: %s (%s bytes)\nId: %s\nChannel: %s\nyt-dlp: %s\n' \
-		"$(LOCAL_IMAGE)" "$(IMAGE_TAR)" "$$bytes" "$$image_id" "$(CHANNEL)" "$(YT_DLP_VERSION)" \
-		> build/summaries/build.md
-
+# Unittest under coverage, then the shell tests. A failed command does
+# not stop the others, so every log exists. The target then fails.
 _test:
 	@if [ ! -f "$(PYDEPS)/installed.stamp" ] || ! grep -qxF "$(YT_DLP_VERSION)" "$(PYDEPS)/installed.stamp"; then \
-		$(THIS_MAKE) --no-print-directory setup; \
+		$(THIS_MAKE) --no-print-directory _setup; \
 	fi
-	@mkdir -p build/test-results build/coverage
+	@mkdir -p build/test-results build/coverage build/summaries
 	@status=0; \
-	bash -c 'set -o pipefail; PYTHONPATH="$(CURDIR)/$(PYDEPS)" "$(PYTHON)" -m coverage run --data-file="$(CURDIR)/build/coverage/coverage.data" --omit="*/$(PYDEPS)/*,*/tests/*" -m unittest discover -s tests -v 2>&1 | tee "$(CURDIR)/build/test-results/unittest.txt"' || status=$$?; \
-	bash -c 'set -o pipefail; PYTHONPATH="$(CURDIR)/$(PYDEPS)" "$(PYTHON)" -m coverage xml -o "$(CURDIR)/build/coverage/coverage.xml" --data-file="$(CURDIR)/build/coverage/coverage.data"' || status=$$?; \
-	bash -c 'set -o pipefail; PYTHONPATH="$(CURDIR)/$(PYDEPS)" "$(PYTHON)" -m coverage report --data-file="$(CURDIR)/build/coverage/coverage.data" | tee "$(CURDIR)/build/coverage/coverage.txt"' || status=$$?; \
+	$(PYTHON_TEST) -m coverage run --data-file=build/coverage/coverage.data --omit="*/$(PYDEPS)/*,*/tests/*" -m unittest -v $(UNIT_TESTS) > build/test-results/unittest.txt 2>&1 || status=$$?; \
+	cat build/test-results/unittest.txt; \
+	$(PYTHON_TEST) -m coverage report --data-file=build/coverage/coverage.data > build/coverage/coverage.txt 2>&1 || status=$$?; \
+	cat build/coverage/coverage.txt; \
 	rm -f build/coverage/coverage.data; \
-	bash -c 'set -o pipefail; bash tests/test_reelbox.sh 2>&1 | tee "$(CURDIR)/build/test-results/test-reelbox.txt"' || status=$$?; \
-	bash -c 'set -o pipefail; bash tests/test_move_instagram_lists.sh 2>&1 | tee "$(CURDIR)/build/test-results/test-move-instagram-lists.txt"' || status=$$?; \
-	bash -c 'set -o pipefail; bash tests/test_pipeline.sh 2>&1 | tee "$(CURDIR)/build/test-results/test-pipeline.txt"' || status=$$?; \
-	bash -c 'set -o pipefail; bash tests/test_report.sh 2>&1 | tee "$(CURDIR)/build/test-results/test-report.txt"' || status=$$?; \
+	for script in $(SHELL_TESTS); do \
+		name=$$(basename "$$script" .sh); \
+		$(SHELL_TEST) "$$script" > "build/test-results/$$name.txt" 2>&1 || status=$$?; \
+		cat "build/test-results/$$name.txt"; \
+	done; \
 	if [ "$$status" -eq 0 ]; then word=passed; else word=failed; fi; \
-	mkdir -p build/summaries; \
-	printf '# test\n\nStatus: %s\n\nUnittest, coverage, and the shell checks.\n' "$$word" > build/summaries/test.md; \
+	printf '# test\n\nStatus: %s\n\nUnittest, coverage, and the shell tests.\n' "$$word" > build/summaries/test.md; \
 	exit $$status
 
-_publish-container:
+# One target for the Python tooling, every step through Podman:
+# 1. .coveragerc from the python skill and .editorconfig from
+#    project-setup, each one when missing
+# 2. build/, __pycache__/, *.pyc, .ruff_cache/, and .venv/ in .gitignore,
+#    each line when missing
+# 3. make format-fix, so make format passes from the first commit
+# Ruff and diff-cover are container images, so nothing is installed.
+# A file already in the project stays as it is.
+.PHONY: python-tooling
+python-tooling: ## Set up .coveragerc, EditorConfig, and .gitignore, then format
 	@set -eu; \
-	mkdir -p build build/summaries; \
-	archive="$(IMAGE_TAR)"; \
-	ref_file=build/image/image-ref; \
-	wrote=0; \
-	finish() { \
-		if [ "$$wrote" -eq 0 ]; then \
-			printf '# publish-container\n\nStatus: failed\n\nThe push did not finish. Nothing was published.\n' > build/summaries/publish-container.md; \
-		fi; \
-	}; \
-	trap finish EXIT; \
-	if [ ! -f "$$archive" ] || [ ! -f "$$ref_file" ]; then \
-		echo "Missing $$archive or $$ref_file." >&2; \
-		echo "publish-container loads the image from the build job and does not build again." >&2; \
-		exit 1; \
-	fi; \
-	version=$$($(THIS_MAKE) -s --no-print-directory version); \
-	printf '%s\n' "$$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[1-9][0-9]*$$' || { \
-		echo "Refusing to publish '$$version'." >&2; \
-		exit 1; \
-	}; \
-	tags=$$($(THIS_MAKE) -s --no-print-directory publish-tags); \
-	if ! command -v podman >/dev/null 2>&1; then \
-		echo "Podman is not installed." >&2; \
-		exit 1; \
-	fi; \
-	loaded=$$(head -n 1 "$$ref_file"); \
-	printf '%s\n' "$$version" > build/publish-version.txt; \
-	podman load -i "$$archive"; \
-	for tag in $$tags; do \
-		podman tag "$$loaded" "$(IMAGE):$$tag"; \
-		podman push "$(IMAGE):$$tag"; \
+	if [ ! -f .coveragerc ]; then cp .claude/skills/python/templates/coveragerc .coveragerc; fi; \
+	if [ ! -f .editorconfig ]; then cp .claude/skills/project-setup/templates/editorconfig .editorconfig; fi; \
+	touch .gitignore; \
+	for line in build/ __pycache__/ '*.pyc' .ruff_cache/ .venv/; do \
+	  if ! grep -qx "$$line" .gitignore; then printf '%s\n' "$$line" >> .gitignore; fi; \
 	done; \
-	shown=$$(printf '%s\n' "$$tags" | sed 's/^/- /'); \
-	printf '# publish-container\n\nStatus: pushed\nImage: %s\nTags:\n%s\n' "$(IMAGE)" "$$shown" > build/summaries/publish-container.md; \
-	wrote=1
+	$(MAKE) --no-print-directory format-fix

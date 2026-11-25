@@ -275,7 +275,7 @@ if grep -q 'cookies.txt' /tmp/reelbox-out; then
 fi
 
 echo "make build runs podman build"
-( cd "$ROOT" && make -n _build && make -n _build CHANNEL=nightly && make -n _setup ) >/tmp/reelbox-out
+( cd "$ROOT" && make -n image && make -n image CHANNEL=nightly && make -n _setup ) >/tmp/reelbox-out
 grep -q 'podman build' /tmp/reelbox-out
 grep -q 'YT_DLP_CHANNEL=stable' /tmp/reelbox-out
 grep -q 'YT_DLP_CHANNEL=nightly' /tmp/reelbox-out
@@ -1388,8 +1388,9 @@ test ! -L "$TMP/tilde-home/from-tilde/bin/reelbox"
 
 echo "the installed command runs after the checkout is gone"
 tree="$TMP/install-tree"
-mkdir -p "$tree/server"
-cp "$ROOT/Makefile" "$ROOT/sdlc.mk" "$ROOT/Containerfile" "$tree/"
+mkdir -p "$tree/server" "$tree/.claude"
+cp "$ROOT/Makefile" "$ROOT/Containerfile" "$tree/"
+cp -R "$ROOT/.claude/skills" "$tree/.claude/skills"
 cp "$REELBOX_SRC" "$tree/server/reelbox"
 ( cd "$tree" && make install PREFIX="$TMP/from-tree" HOME="$TMP/tree-home" )
 rm -rf "$tree"

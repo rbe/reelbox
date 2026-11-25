@@ -33,10 +33,10 @@ RUN apt-get update \
         tzdata \
     && rm -rf /var/lib/apt/lists/* \
     && if [ "$YT_DLP_CHANNEL" = "nightly" ]; then \
-         pip install --no-cache-dir --pre "yt-dlp[default,curl-cffi,deno]"; \
-       else \
-         pip install --no-cache-dir "yt-dlp[default,curl-cffi,deno]==${YT_DLP_VERSION}"; \
-       fi \
+        pip install --no-cache-dir --pre "yt-dlp[default,curl-cffi,deno]"; \
+      else \
+        pip install --no-cache-dir "yt-dlp[default,curl-cffi,deno]==${YT_DLP_VERSION}"; \
+      fi \
     && pip install --no-cache-dir "faster-whisper==1.2.1" "av==16.1.0"
 
 COPY server/plugins/instagram-saved/yt_dlp_plugins /etc/yt-dlp/plugins/instagram-saved/yt_dlp_plugins

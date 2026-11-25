@@ -26,3 +26,7 @@ build
 **/node_modules
 client
 shared
+apm_modules/
+CLAUDE.md
+data/
+*.tar

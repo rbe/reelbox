@@ -27,3 +27,9 @@ client/src/openapi.json
 
 # APM dependencies
 apm_modules/
+.ruff_cache/
+*.tar
+data/
+.env.*
+docs/adr/index.toon
+docs/skill-index.toon
