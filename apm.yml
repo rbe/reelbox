@@ -14,7 +14,6 @@ dependencies:
         - project-report
         - project-setup
         - github-pipeline
-        - migrate-docs
         - python
         - node
         - shell

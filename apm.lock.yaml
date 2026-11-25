@@ -34,9 +34,6 @@ dependencies:
   - .claude/skills/github-pipeline/templates/contract-report.md
   - .claude/skills/github-pipeline/templates/gitignore
   - .claude/skills/github-pipeline/templates/pipeline-rules.md
-  - .claude/skills/migrate-docs
-  - .claude/skills/migrate-docs/SKILL.md
-  - .claude/skills/migrate-docs/migrate.mk
   - .claude/skills/node
   - .claude/skills/node/SKILL.md
   - .claude/skills/node/references/coverage.md
@@ -141,8 +138,6 @@ dependencies:
     .claude/skills/github-pipeline/templates/contract-report.md: sha256:ef042c93d2b9230b1c2a12159d91096065dce30cc1a6347a378f72252e5e7981
     .claude/skills/github-pipeline/templates/gitignore: sha256:6b9bb2afbdfa16be168f53c2aed3480019ed3154f6f2b462572143e474c9fbec
     .claude/skills/github-pipeline/templates/pipeline-rules.md: sha256:20e2ae78d75922b046b8c9f579c81062d5ea7e96087de43812dbc36db0d79f0a
-    .claude/skills/migrate-docs/SKILL.md: sha256:3c0cafd3ed163befa72b8ed79d6ce397fb9027b8d93a7212727570f91a4c09e4
-    .claude/skills/migrate-docs/migrate.mk: sha256:0b457e4888ad8b491e51831ed8b8f32a8750f65a3f076640a88861be34913c2b
     .claude/skills/node/SKILL.md: sha256:cb2c3ec85d37715b081119e1c9a665ce158cc60b74d2748e57605b3810064a5b
     .claude/skills/node/references/coverage.md: sha256:0ca7735862b43d274621de5fa9316853605ab2b71d2aacd7906e1d533de6bc3e
     .claude/skills/node/references/frameworks.md: sha256:b7f26a18838b8c927c091e55ba150006032c879c7049615372861e9bc62fa3a9
@@ -217,7 +212,6 @@ dependencies:
   - api-design
   - develop
   - github-pipeline
-  - migrate-docs
   - node
   - plan
   - privacy
@@ -464,33 +458,6 @@ deployments:
   - rbe/ralfskills
   active_owner: rbe/ralfskills
   content_hash: sha256:20e2ae78d75922b046b8c9f579c81062d5ea7e96087de43812dbc36db0d79f0a
-- kind: project-relative
-  target: claude
-  value: .claude/skills/migrate-docs
-  runtime: null
-  scope: project
-  owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
-  content_hash: null
-- kind: project-relative
-  target: claude
-  value: .claude/skills/migrate-docs/SKILL.md
-  runtime: null
-  scope: project
-  owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
-  content_hash: sha256:3c0cafd3ed163befa72b8ed79d6ce397fb9027b8d93a7212727570f91a4c09e4
-- kind: project-relative
-  target: claude
-  value: .claude/skills/migrate-docs/migrate.mk
-  runtime: null
-  scope: project
-  owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
-  content_hash: sha256:0b457e4888ad8b491e51831ed8b8f32a8750f65a3f076640a88861be34913c2b
 - kind: project-relative
   target: claude
   value: .claude/skills/node
