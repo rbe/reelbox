@@ -59,7 +59,9 @@ def stamp(moment):
 
 
 class SelectDeletionTests(unittest.TestCase):
-    def run_cleanup(self, artifacts, run_id="99", token="super-secret-token", require_token=False):
+    def run_cleanup(
+        self, artifacts, run_id="99", token="super-secret-token", require_token=False
+    ):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -72,7 +74,9 @@ class SelectDeletionTests(unittest.TestCase):
         fixture.write_text(json.dumps({"artifacts": artifacts}), encoding="utf-8")
         log = root / "gh.log"
         (root / "Makefile").write_text(
-            "IMAGE ?= ghcr.io/rbe/reelbox\nPACKAGE ?= rbe/reelbox\ninclude " + str(SDLC) + "\n",
+            "IMAGE ?= ghcr.io/rbe/reelbox\nPACKAGE ?= rbe/reelbox\ninclude "
+            + str(SDLC)
+            + "\n",
             encoding="utf-8",
         )
         env = os.environ.copy()
@@ -88,7 +92,13 @@ class SelectDeletionTests(unittest.TestCase):
         if require_token:
             env["GH_FAKE_REQUIRE_TOKEN"] = "1"
         proc = subprocess.run(
-            ["make", "-C", str(root), "--no-print-directory", "cleanup-actions-artifacts"],
+            [
+                "make",
+                "-C",
+                str(root),
+                "--no-print-directory",
+                "cleanup-actions-artifacts",
+            ],
             env=env,
             text=True,
             capture_output=True,

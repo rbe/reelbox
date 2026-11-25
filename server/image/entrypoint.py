@@ -20,9 +20,9 @@ import os
 import shutil
 import sys
 
-COOKIE_MOUNT = '/cookies/cookies.txt'
-COOKIE_COPY = '/tmp/cookies.txt'
-DEFAULT_CACHE = '/tmp/cache'
+COOKIE_MOUNT = "/cookies/cookies.txt"
+COOKIE_COPY = "/tmp/cookies.txt"
+DEFAULT_CACHE = "/tmp/cache"
 
 
 def cache_directory():
@@ -30,9 +30,9 @@ def cache_directory():
 
     The wrapper sets XDG_CACHE_HOME to the mount of the host reelbox cache.
     """
-    path = os.environ.get('XDG_CACHE_HOME') or DEFAULT_CACHE
+    path = os.environ.get("XDG_CACHE_HOME") or DEFAULT_CACHE
     if len(path) > 1:
-        path = path.rstrip('/')
+        path = path.rstrip("/")
     return path or DEFAULT_CACHE
 
 
@@ -45,12 +45,16 @@ def rewrite_cookie_args(argv):
     index = 0
     while index < len(argv):
         arg = argv[index]
-        if arg == '--cookies' and index + 1 < len(argv) and argv[index + 1] == COOKIE_MOUNT:
-            rewritten.extend(['--cookies', COOKIE_COPY])
+        if (
+            arg == "--cookies"
+            and index + 1 < len(argv)
+            and argv[index + 1] == COOKIE_MOUNT
+        ):
+            rewritten.extend(["--cookies", COOKIE_COPY])
             index += 2
             continue
-        if arg == f'--cookies={COOKIE_MOUNT}':
-            rewritten.append(f'--cookies={COOKIE_COPY}')
+        if arg == f"--cookies={COOKIE_MOUNT}":
+            rewritten.append(f"--cookies={COOKIE_COPY}")
             index += 1
             continue
         rewritten.append(arg)
@@ -63,9 +67,13 @@ def uses_cookie_mount(argv):
     index = 0
     while index < len(argv):
         arg = argv[index]
-        if arg == '--cookies' and index + 1 < len(argv) and argv[index + 1] == COOKIE_MOUNT:
+        if (
+            arg == "--cookies"
+            and index + 1 < len(argv)
+            and argv[index + 1] == COOKIE_MOUNT
+        ):
             return True
-        if arg == f'--cookies={COOKIE_MOUNT}':
+        if arg == f"--cookies={COOKIE_MOUNT}":
             return True
         index += 1
     return False
@@ -78,8 +86,8 @@ def main():
         shutil.copyfile(COOKIE_MOUNT, COOKIE_COPY)
         os.chmod(COOKIE_COPY, 0o600)
     argv = rewrite_cookie_args(argv)
-    os.execvp('yt-dlp', ['yt-dlp', *argv])
+    os.execvp("yt-dlp", ["yt-dlp", *argv])
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

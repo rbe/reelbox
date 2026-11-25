@@ -31,7 +31,9 @@ def init_repo(repo):
     git(repo, "init", "-b", "main")
     git(repo, "commit", "--allow-empty", "-m", "start")
     (repo / "Makefile").write_text(
-        "IMAGE ?= ghcr.io/rbe/reelbox\nPACKAGE ?= rbe/reelbox\ninclude " + str(SDLC) + "\n",
+        "IMAGE ?= ghcr.io/rbe/reelbox\nPACKAGE ?= rbe/reelbox\ninclude "
+        + str(SDLC)
+        + "\n",
         encoding="utf-8",
     )
 
@@ -127,7 +129,16 @@ class PublishVersionTests(unittest.TestCase):
             git(repo, "tag", "v1.0.0")
             git(repo, "tag", "v1.0.2")
             described = subprocess.run(
-                ["git", "-C", str(repo), "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"],
+                [
+                    "git",
+                    "-C",
+                    str(repo),
+                    "describe",
+                    "--tags",
+                    "--abbrev=0",
+                    "--match",
+                    "v[0-9]*",
+                ],
                 check=True,
                 text=True,
                 capture_output=True,
@@ -202,7 +213,15 @@ class PublishVersionTests(unittest.TestCase):
             clone = Path(tmp) / "clone"
             init_repo(origin)
             subprocess.run(
-                ["git", "clone", "--depth", "1", "--no-tags", f"file://{origin}", str(clone)],
+                [
+                    "git",
+                    "clone",
+                    "--depth",
+                    "1",
+                    "--no-tags",
+                    f"file://{origin}",
+                    str(clone),
+                ],
                 check=True,
                 text=True,
                 capture_output=True,
@@ -221,13 +240,23 @@ class PublishVersionTests(unittest.TestCase):
             init_repo(origin)
             git(origin, "tag", "v1.0.0")
             subprocess.run(
-                ["git", "clone", "--depth", "1", "--no-tags", f"file://{origin}", str(clone)],
+                [
+                    "git",
+                    "clone",
+                    "--depth",
+                    "1",
+                    "--no-tags",
+                    f"file://{origin}",
+                    str(clone),
+                ],
                 check=True,
                 text=True,
                 capture_output=True,
             )
             (clone / "Makefile").write_text(
-                "IMAGE ?= ghcr.io/rbe/reelbox\nPACKAGE ?= rbe/reelbox\ninclude " + str(SDLC) + "\n",
+                "IMAGE ?= ghcr.io/rbe/reelbox\nPACKAGE ?= rbe/reelbox\ninclude "
+                + str(SDLC)
+                + "\n",
                 encoding="utf-8",
             )
             proc = run_version(clone, "6")
@@ -239,7 +268,13 @@ class PublishVersionTests(unittest.TestCase):
             repo = Path(tmp)
             init_repo(repo)
             git(repo, "tag", "v1.0.0")
-            proc = run_make(repo, "15", "publish-tags", github_ref="refs/heads/main", default_branch="main")
+            proc = run_make(
+                repo,
+                "15",
+                "publish-tags",
+                github_ref="refs/heads/main",
+                default_branch="main",
+            )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stdout, "1.0.0-15\nlatest\n")
 
@@ -248,7 +283,13 @@ class PublishVersionTests(unittest.TestCase):
             repo = Path(tmp)
             init_repo(repo)
             git(repo, "tag", "v1.0.0")
-            proc = run_make(repo, "15", "publish-tags", github_ref="refs/heads/feature", default_branch="main")
+            proc = run_make(
+                repo,
+                "15",
+                "publish-tags",
+                github_ref="refs/heads/feature",
+                default_branch="main",
+            )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stdout, "1.0.0-15\n")
         self.assertNotIn("latest", proc.stdout)

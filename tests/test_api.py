@@ -12,97 +12,150 @@ from server.api import build_invocation  # noqa: E402
 
 class BuildInvocationTests(unittest.TestCase):
     def test_doctor_without_dry_run(self):
-        argv, env, command = build_invocation('/doctor', {})
-        self.assertEqual(argv, ['doctor'])
+        argv, env, command = build_invocation("/doctor", {})
+        self.assertEqual(argv, ["doctor"])
         self.assertEqual(env, {})
-        self.assertEqual(command, 'doctor')
+        self.assertEqual(command, "doctor")
 
     def test_download_keeps_the_url_last(self):
-        argv, env, command = build_invocation('/download', {
-            'url': 'https://example.com/video.mp4',
-            'extra': ['-x', '--audio-format', 'mp3'],
-            'dry_run': True,
-        })
-        self.assertEqual(argv, [
-            '--dry-run', 'download', '-x', '--audio-format', 'mp3',
-            'https://example.com/video.mp4',
-        ])
+        argv, env, command = build_invocation(
+            "/download",
+            {
+                "url": "https://example.com/video.mp4",
+                "extra": ["-x", "--audio-format", "mp3"],
+                "dry_run": True,
+            },
+        )
+        self.assertEqual(
+            argv,
+            [
+                "--dry-run",
+                "download",
+                "-x",
+                "--audio-format",
+                "mp3",
+                "https://example.com/video.mp4",
+            ],
+        )
         self.assertEqual(env, {})
-        self.assertEqual(command, 'download')
+        self.assertEqual(command, "download")
 
     def test_saved_passes_include_in_the_environment(self):
-        argv, env, command = build_invocation('/instagram/saved', {
-            'target': 'ada',
-            'collection': 'My Reels',
-            'include': 'all',
-            'extra': ['--playlist-end', '2'],
-            'dry_run': True,
-        })
-        self.assertEqual(argv, [
-            '--dry-run', 'instagram-saved', 'ada', 'My Reels', '--playlist-end', '2',
-        ])
-        self.assertEqual(env, {'INCLUDE': 'all'})
-        self.assertEqual(command, 'instagram-saved')
-        self.assertNotIn('--extractor-args', argv)
+        argv, env, command = build_invocation(
+            "/instagram/saved",
+            {
+                "target": "ada",
+                "collection": "My Reels",
+                "include": "all",
+                "extra": ["--playlist-end", "2"],
+                "dry_run": True,
+            },
+        )
+        self.assertEqual(
+            argv,
+            [
+                "--dry-run",
+                "instagram-saved",
+                "ada",
+                "My Reels",
+                "--playlist-end",
+                "2",
+            ],
+        )
+        self.assertEqual(env, {"INCLUDE": "all"})
+        self.assertEqual(command, "instagram-saved")
+        self.assertNotIn("--extractor-args", argv)
 
     def test_account_and_collections(self):
-        argv, env, command = build_invocation('/instagram/account', {
-            'username': 'nasa',
-            'include': 'videos',
-            'dry_run': False,
-        })
-        self.assertEqual(argv, ['instagram-account', 'nasa'])
-        self.assertEqual(env, {'INCLUDE': 'videos'})
-        self.assertEqual(command, 'instagram-account')
-        argv, env, command = build_invocation('/instagram/collections', {
-            'username': 'ada',
-            'dry_run': True,
-        })
-        self.assertEqual(argv, ['--dry-run', 'instagram-collections', 'ada'])
-        self.assertEqual(command, 'instagram-collections')
+        argv, env, command = build_invocation(
+            "/instagram/account",
+            {
+                "username": "nasa",
+                "include": "videos",
+                "dry_run": False,
+            },
+        )
+        self.assertEqual(argv, ["instagram-account", "nasa"])
+        self.assertEqual(env, {"INCLUDE": "videos"})
+        self.assertEqual(command, "instagram-account")
+        argv, env, command = build_invocation(
+            "/instagram/collections",
+            {
+                "username": "ada",
+                "dry_run": True,
+            },
+        )
+        self.assertEqual(argv, ["--dry-run", "instagram-collections", "ada"])
+        self.assertEqual(command, "instagram-collections")
 
     def test_youtube_commands(self):
-        argv, env, command = build_invocation('/youtube/saved', {
-            'extra': ['--playlist-end', '2'],
-            'dry_run': True,
-        })
-        self.assertEqual(argv, ['--dry-run', 'youtube-saved', '--playlist-end', '2'])
-        self.assertEqual(command, 'youtube-saved')
-        argv, env, command = build_invocation('/youtube/saved', {
-            'playlist': 'Road Trips',
-            'extra': ['--playlist-end', '2'],
-        })
-        self.assertEqual(argv, ['youtube-saved', 'Road Trips', '--playlist-end', '2'])
-        argv, env, command = build_invocation('/youtube/account', {
-            'channel': '@nasa',
-            'dry_run': True,
-        })
-        self.assertEqual(argv, ['--dry-run', 'youtube-account', '@nasa'])
-        self.assertEqual(command, 'youtube-account')
+        argv, env, command = build_invocation(
+            "/youtube/saved",
+            {
+                "extra": ["--playlist-end", "2"],
+                "dry_run": True,
+            },
+        )
+        self.assertEqual(argv, ["--dry-run", "youtube-saved", "--playlist-end", "2"])
+        self.assertEqual(command, "youtube-saved")
+        argv, env, command = build_invocation(
+            "/youtube/saved",
+            {
+                "playlist": "Road Trips",
+                "extra": ["--playlist-end", "2"],
+            },
+        )
+        self.assertEqual(argv, ["youtube-saved", "Road Trips", "--playlist-end", "2"])
+        argv, env, command = build_invocation(
+            "/youtube/account",
+            {
+                "channel": "@nasa",
+                "dry_run": True,
+            },
+        )
+        self.assertEqual(argv, ["--dry-run", "youtube-account", "@nasa"])
+        self.assertEqual(command, "youtube-account")
 
     def test_run_transcribe_and_cookies(self):
-        argv, env, command = build_invocation('/run', {'args': ['--help'], 'dry_run': True})
-        self.assertEqual(argv, ['--dry-run', 'run', '--help'])
-        self.assertEqual(command, 'run')
-        argv, env, command = build_invocation('/transcribe', {
-            'model': 'small',
-            'language': 'en',
-            'force': True,
-            'no_download': True,
-            'paths': ['downloads/a.mp4'],
-            'dry_run': True,
-        })
-        self.assertEqual(argv, [
-            '--dry-run', 'transcribe', '--model', 'small', '--language', 'en',
-            '--force', '--no-download', 'downloads/a.mp4',
-        ])
-        self.assertEqual(command, 'transcribe')
-        argv, env, command = build_invocation('/transcribe', {'force': False, 'no_download': False})
-        self.assertEqual(argv, ['transcribe'])
-        argv, env, command = build_invocation('/instagram/cookies', {})
-        self.assertEqual(argv, ['instagram-check-cookies'])
-        self.assertEqual(command, 'instagram-check-cookies')
+        argv, env, command = build_invocation(
+            "/run", {"args": ["--help"], "dry_run": True}
+        )
+        self.assertEqual(argv, ["--dry-run", "run", "--help"])
+        self.assertEqual(command, "run")
+        argv, env, command = build_invocation(
+            "/transcribe",
+            {
+                "model": "small",
+                "language": "en",
+                "force": True,
+                "no_download": True,
+                "paths": ["downloads/a.mp4"],
+                "dry_run": True,
+            },
+        )
+        self.assertEqual(
+            argv,
+            [
+                "--dry-run",
+                "transcribe",
+                "--model",
+                "small",
+                "--language",
+                "en",
+                "--force",
+                "--no-download",
+                "downloads/a.mp4",
+            ],
+        )
+        self.assertEqual(command, "transcribe")
+        argv, env, command = build_invocation(
+            "/transcribe", {"force": False, "no_download": False}
+        )
+        self.assertEqual(argv, ["transcribe"])
+        argv, env, command = build_invocation("/instagram/cookies", {})
+        self.assertEqual(argv, ["instagram-check-cookies"])
+        self.assertEqual(command, "instagram-check-cookies")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

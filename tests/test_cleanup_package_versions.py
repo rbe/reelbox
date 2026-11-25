@@ -72,7 +72,9 @@ class CleanupPlanTests(unittest.TestCase):
         gh.chmod(0o755)
         fixture = root / "fixture.json"
         fixture.write_text(
-            json.dumps({"user": {"type": user_type}, "versions": versions, "missing": missing}),
+            json.dumps(
+                {"user": {"type": user_type}, "versions": versions, "missing": missing}
+            ),
             encoding="utf-8",
         )
         log = root / "gh.log"
@@ -145,11 +147,16 @@ class CleanupPlanTests(unittest.TestCase):
         self.assertIn("status=deleted", proc.stdout)
         self.assertIn("kept=2", proc.stdout)
         self.assertIn("deleted=3", proc.stdout)
-        self.assertEqual(sorted(deletes), sorted([
-            "users/rbe/packages/container/reelbox/versions/1",
-            "users/rbe/packages/container/reelbox/versions/2",
-            "users/rbe/packages/container/reelbox/versions/3",
-        ]))
+        self.assertEqual(
+            sorted(deletes),
+            sorted(
+                [
+                    "users/rbe/packages/container/reelbox/versions/1",
+                    "users/rbe/packages/container/reelbox/versions/2",
+                    "users/rbe/packages/container/reelbox/versions/3",
+                ]
+            ),
+        )
 
     def test_commit_sha_refuses_to_delete(self):
         sha = "0123456789abcdef0123456789abcdef01234567"
@@ -200,10 +207,12 @@ class CleanupPlanTests(unittest.TestCase):
         self.assertIn("kept=2", proc.stdout)
         self.assertEqual(
             sorted(deletes),
-            sorted([
-                "users/rbe/packages/container/reelbox/versions/1",
-                "users/rbe/packages/container/reelbox/versions/3",
-            ]),
+            sorted(
+                [
+                    "users/rbe/packages/container/reelbox/versions/1",
+                    "users/rbe/packages/container/reelbox/versions/3",
+                ]
+            ),
         )
 
     def test_leaves_a_version_that_wears_latest_or_a_non_rolling_tag(self):

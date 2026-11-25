@@ -30,18 +30,18 @@ from yt_dlp_plugins.extractor.instagram_saved import (
 )
 
 _MAX_PAGES = 500
-_INCLUDE_MODES = ('reels', 'videos', 'all')
-_VIDEO_FOLDER = 'videos'
-_IMAGE_FOLDER = 'images'
+_INCLUDE_MODES = ("reels", "videos", "all")
+_VIDEO_FOLDER = "videos"
+_IMAGE_FOLDER = "images"
 
 
 def _media_key(media):
-    raw = media.get('pk')
-    if raw is None or raw == '':
-        raw = media.get('id')
-    if raw is None or raw == '':
-        return ''
-    return str(raw).split('_', 1)[0]
+    raw = media.get("pk")
+    if raw is None or raw == "":
+        raw = media.get("id")
+    if raw is None or raw == "":
+        return ""
+    return str(raw).split("_", 1)[0]
 
 
 def _mark_clip(media):
@@ -50,16 +50,16 @@ def _mark_clip(media):
         return media
     video = (
         _is_video(media)
-        or bool(media.get('video_versions'))
-        or bool(media.get('video_url'))
+        or bool(media.get("video_versions"))
+        or bool(media.get("video_url"))
     )
-    carousel = media.get('media_type') == 8 or bool(media.get('carousel_media'))
+    carousel = media.get("media_type") == 8 or bool(media.get("carousel_media"))
     if not video and not carousel:
         return media
-    if str(media.get('product_type') or '').lower() == 'clips':
+    if str(media.get("product_type") or "").lower() == "clips":
         return media
     marked = dict(media)
-    marked['product_type'] = 'clips'
+    marked["product_type"] = "clips"
     return marked
 
 
@@ -75,9 +75,9 @@ def prepare_account_media(media, mode, *, from_clips=False):
 
 
 class InstagramAccountIE(InstagramBaseIE):
-    IE_NAME = 'instagram:account'
-    IE_DESC = 'Posts, reels, and photos of one Instagram account'
-    _VALID_URL = r'''(?x)
+    IE_NAME = "instagram:account"
+    IE_DESC = "Posts, reels, and photos of one Instagram account"
+    _VALID_URL = r"""(?x)
         https?://(?:www\.)?instagram\.com/
         (?P<id>
             (?!\.+(?:/|$))
@@ -88,45 +88,48 @@ class InstagramAccountIE(InstagramBaseIE):
         /?
         (?:[?#].*)?
         $
-    '''
-    _TESTS = [{
-        'url': 'https://www.instagram.com/nasa/reels/',
-        'only_matching': True,
-    }, {
-        'url': 'https://www.instagram.com/nasa/posts/',
-        'only_matching': True,
-    }]
+    """
+    _TESTS = [
+        {
+            "url": "https://www.instagram.com/nasa/reels/",
+            "only_matching": True,
+        },
+        {
+            "url": "https://www.instagram.com/nasa/posts/",
+            "only_matching": True,
+        },
+    ]
 
     @classmethod
     def ie_key(cls):
-        return 'InstagramAccount'
+        return "InstagramAccount"
 
     def _include_mode(self, tab):
-        mode = (self._configuration_arg('include', [None]) or [None])[0]
+        mode = (self._configuration_arg("include", [None]) or [None])[0]
         if not mode:
-            mode = 'reels' if tab == 'reels' else 'all'
+            mode = "reels" if tab == "reels" else "all"
         if mode not in _INCLUDE_MODES:
             raise ExtractorError(
-                f'include={mode} is not valid. Use include=reels, include=videos, or include=all '
+                f"include={mode} is not valid. Use include=reels, include=videos, or include=all "
                 '(--extractor-args "instagramaccount:include=videos").',
                 expected=True,
             )
         return mode
 
     def _api_headers_for(self, username):
-        csrf = self._get_cookies(self._BASE_URL).get('csrftoken')
+        csrf = self._get_cookies(self._BASE_URL).get("csrftoken")
         return {
             **self._api_headers,
-            'X-CSRFToken': csrf.value if csrf else '',
-            'X-Requested-With': 'XMLHttpRequest',
-            'Referer': f'{self._BASE_URL}{username}/',
+            "X-CSRFToken": csrf.value if csrf else "",
+            "X-Requested-With": "XMLHttpRequest",
+            "Referer": f"{self._BASE_URL}{username}/",
         }
 
     def _raise_api(self, note, exc):
         raise ExtractorError(
-            f'{note} failed: {exc}. Export a fresh cookies.txt from a browser that is logged in to '
-            'https://www.instagram.com, then wait before trying again. Instagram '
-            'rate-limits this API and may checkpoint the account.',
+            f"{note} failed: {exc}. Export a fresh cookies.txt from a browser that is logged in to "
+            "https://www.instagram.com, then wait before trying again. Instagram "
+            "rate-limits this API and may checkpoint the account.",
             expected=True,
         ) from exc
 
@@ -145,7 +148,7 @@ class InstagramAccountIE(InstagramBaseIE):
 
     def _post_api(self, url, username, note, form):
         headers = self._api_headers_for(username)
-        headers['Content-Type'] = 'application/x-www-form-urlencoded'
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
         try:
             return self._download_json(
                 url,
@@ -160,28 +163,34 @@ class InstagramAccountIE(InstagramBaseIE):
 
     def _check_page(self, page, note):
         if not isinstance(page, dict):
-            raise ExtractorError('Instagram returned an unexpected account response.', expected=True)
-        status = page.get('status')
-        if status and status != 'ok':
-            message = page.get('message') or status
+            raise ExtractorError(
+                "Instagram returned an unexpected account response.", expected=True
+            )
+        status = page.get("status")
+        if status and status != "ok":
+            message = page.get("message") or status
             if not isinstance(message, str):
                 message = str(message)
             raise ExtractorError(
-                f'Instagram rejected {note} ({message}). '
-                'Open instagram.com, finish any security check, and export cookies again.',
+                f"Instagram rejected {note} ({message}). "
+                "Open instagram.com, finish any security check, and export cookies again.",
                 expected=True,
             )
         return page
 
     def _next_cursor(self, page):
-        paging = page.get('paging_info') if isinstance(page.get('paging_info'), dict) else None
+        paging = (
+            page.get("paging_info")
+            if isinstance(page.get("paging_info"), dict)
+            else None
+        )
         if paging is not None:
-            if not paging.get('more_available'):
+            if not paging.get("more_available"):
                 return None
-            return paging.get('max_id') or page.get('next_max_id')
-        if not page.get('more_available'):
+            return paging.get("max_id") or page.get("next_max_id")
+        if not page.get("more_available"):
             return None
-        return page.get('next_max_id')
+        return page.get("next_max_id")
 
     def _paginate(self, username, note_prefix, fetch):
         max_id = None
@@ -191,7 +200,9 @@ class InstagramAccountIE(InstagramBaseIE):
             yield page
             if page_num >= _MAX_PAGES:
                 if self._next_cursor(page):
-                    self.report_warning(f'Stopped after {_MAX_PAGES} pages of {note_prefix}.')
+                    self.report_warning(
+                        f"Stopped after {_MAX_PAGES} pages of {note_prefix}."
+                    )
                 return
             cursor = self._next_cursor(page)
             if not cursor or str(cursor) in seen:
@@ -200,91 +211,96 @@ class InstagramAccountIE(InstagramBaseIE):
             max_id = cursor
 
     def _paginate_feed(self, user_id, username):
-        api_url = f'{self._API_BASE_URL}/feed/user/{user_id}/'
+        api_url = f"{self._API_BASE_URL}/feed/user/{user_id}/"
 
         def fetch(max_id):
-            query = {'count': 12}
+            query = {"count": 12}
             if max_id:
-                query['max_id'] = max_id
+                query["max_id"] = max_id
             return self._download_api(
                 api_url,
                 username,
-                note='Downloading posts',
+                note="Downloading posts",
                 query=query,
             )
 
-        return self._paginate(username, 'posts', fetch)
+        return self._paginate(username, "posts", fetch)
 
     def _paginate_clips(self, user_id, username):
-        api_url = f'{self._API_BASE_URL}/clips/user/'
+        api_url = f"{self._API_BASE_URL}/clips/user/"
 
         def fetch(max_id):
             form = {
-                'target_user_id': user_id,
-                'page_size': '12',
-                'include_feed_video': 'true',
+                "target_user_id": user_id,
+                "page_size": "12",
+                "include_feed_video": "true",
             }
             if max_id:
-                form['max_id'] = max_id
+                form["max_id"] = max_id
             return self._post_api(
                 api_url,
                 username,
-                note='Downloading reels',
+                note="Downloading reels",
                 form=form,
             )
 
-        return self._paginate(username, 'reels', fetch)
+        return self._paginate(username, "reels", fetch)
 
     def _lookup_user(self, username):
         info = self._download_api(
-            f'{self._API_BASE_URL}/users/web_profile_info/',
+            f"{self._API_BASE_URL}/users/web_profile_info/",
             username,
-            note=f'Looking up @{username}',
-            query={'username': username},
+            note=f"Looking up @{username}",
+            query={"username": username},
         )
         user = {}
         if isinstance(info, dict):
-            data = info.get('data')
-            if isinstance(data, dict) and isinstance(data.get('user'), dict):
-                user = data['user']
-            elif isinstance(info.get('user'), dict):
-                user = info['user']
-        user_id = str(user.get('id') or user.get('pk') or '')
-        actual = user.get('username') if isinstance(user.get('username'), str) else ''
+            data = info.get("data")
+            if isinstance(data, dict) and isinstance(data.get("user"), dict):
+                user = data["user"]
+            elif isinstance(info.get("user"), dict):
+                user = info["user"]
+        user_id = str(user.get("id") or user.get("pk") or "")
+        actual = user.get("username") if isinstance(user.get("username"), str) else ""
         if not user_id.isdigit() or not actual:
             raise ExtractorError(
-                f'Instagram did not return an account named @{username}.',
+                f"Instagram did not return an account named @{username}.",
                 expected=True,
             )
         if actual.lower() != username.lower():
             raise ExtractorError(
-                f'Instagram resolved @{username} to @{actual}. '
-                'Refusing to download a different account.',
+                f"Instagram resolved @{username} to @{actual}. "
+                "Refusing to download a different account.",
                 expected=True,
             )
-        if user.get('is_private') and not user.get('followed_by_viewer'):
+        if user.get("is_private") and not user.get("followed_by_viewer"):
             self.report_warning(
-                f'@{actual} is private. Only posts this login can already see will download.')
+                f"@{actual} is private. Only posts this login can already see will download."
+            )
         return user_id, actual
 
     def _entry(self, media, username, mode, *, from_clips=False):
         info = attach_images(
             self._extract_product(media, get_comments=False),
             media,
-            images=(mode == 'all'),
+            images=(mode == "all"),
             split_folders=True,
             playlist_id=username,
             video_folder=_VIDEO_FOLDER,
             image_folder=_IMAGE_FOLDER,
             extractor=(self.IE_NAME, self.ie_key()),
-            reel_only=(mode == 'reels'),
+            reel_only=(mode == "reels"),
             assume_reels=from_clips,
         )
-        if isinstance(info, dict) and info.get('_type') == 'playlist':
-            if not info.get('entries'):
+        if isinstance(info, dict) and info.get("_type") == "playlist":
+            if not info.get("entries"):
                 return None
             keep_every_slide(self._downloader)
-        if isinstance(info, dict) and info.get('_type') != 'playlist' and not info.get('formats'):
+        if (
+            isinstance(info, dict)
+            and info.get("_type") != "playlist"
+            and not info.get("formats")
+        ):
             return None
         return info
 
@@ -293,9 +309,9 @@ class InstagramAccountIE(InstagramBaseIE):
         scanned = 0
         matched = 0
         sources = []
-        if mode != 'reels':
-            sources.append((False, 'posts', self._paginate_feed(user_id, username)))
-        sources.append((True, 'reels', self._paginate_clips(user_id, username)))
+        if mode != "reels":
+            sources.append((False, "posts", self._paginate_feed(user_id, username)))
+        sources.append((True, "reels", self._paginate_clips(user_id, username)))
         for from_clips, label, pages in sources:
             for page in pages:
                 for media in iter_media(page):
@@ -313,32 +329,34 @@ class InstagramAccountIE(InstagramBaseIE):
                     matched += 1
                     yield info
                 self.to_screen(
-                    f'@{username} {label}: {matched} matched of {scanned} posts so far ({mode})')
+                    f"@{username} {label}: {matched} matched of {scanned} posts so far ({mode})"
+                )
         if scanned and not matched:
             raise ExtractorError(
-                f'Found {scanned} posts from @{username} and none matched include={mode}. '
-                'Retry with INCLUDE=videos or INCLUDE=all.',
+                f"Found {scanned} posts from @{username} and none matched include={mode}. "
+                "Retry with INCLUDE=videos or INCLUDE=all.",
                 expected=True,
             )
         if not scanned:
-            self.report_warning(f'No posts returned for @{username}.')
+            self.report_warning(f"No posts returned for @{username}.")
 
     def _real_extract(self, url):
         match = self._match_valid_url(url)
-        requested = match.group('id')
-        tab = match.group('tab')
+        requested = match.group("id")
+        tab = match.group("tab")
         mode = self._include_mode(tab)
         if not self._is_logged_in:
             raise ExtractorError(
-                'Instagram account posts need a Netscape cookies.txt exported while logged in '
-                'to instagram.com (sessionid, csrftoken, and ds_user_id). '
-                '--cookies-from-browser does not work inside this container: '
-                'there is no browser and no macOS keychain.',
+                "Instagram account posts need a Netscape cookies.txt exported while logged in "
+                "to instagram.com (sessionid, csrftoken, and ds_user_id). "
+                "--cookies-from-browser does not work inside this container: "
+                "there is no browser and no macOS keychain.",
                 expected=True,
             )
-        if not self._get_cookies(self._BASE_URL).get('csrftoken'):
+        if not self._get_cookies(self._BASE_URL).get("csrftoken"):
             self.report_warning(
-                'cookies.txt has sessionid but no csrftoken. Export cookies again from an instagram.com tab.')
+                "cookies.txt has sessionid but no csrftoken. Export cookies again from an instagram.com tab."
+            )
         user_id, username = self._lookup_user(requested)
         return self.playlist_result(
             self._account_entries(user_id, username, mode),

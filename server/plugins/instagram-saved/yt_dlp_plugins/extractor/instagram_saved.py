@@ -25,31 +25,39 @@ from yt_dlp.utils import (
 )
 
 _MAX_PAGES = 500
-_INCLUDE_MODES = ('reels', 'videos', 'all')
-_IMAGE_EXTS = ('jpeg', 'jpg', 'png', 'webp', 'heic')
-_SAVED_VIDEOS = 'saved videos'
-_SAVED_IMAGES = 'saved images'
+_INCLUDE_MODES = ("reels", "videos", "all")
+_IMAGE_EXTS = ("jpeg", "jpg", "png", "webp", "heic")
+_SAVED_VIDEOS = "saved videos"
+_SAVED_IMAGES = "saved images"
 
 
 def media_matches(media, mode):
     """Return whether one saved media object should be downloaded."""
     if not isinstance(media, dict):
         return False
-    if mode == 'all':
+    if mode == "all":
         return True
-    media_type = media.get('media_type')
-    product = str(media.get('product_type') or '').lower()
-    children = [child for child in (media.get('carousel_media') or []) if isinstance(child, dict)]
-    if mode == 'reels':
-        if product == 'clips':
+    media_type = media.get("media_type")
+    product = str(media.get("product_type") or "").lower()
+    children = [
+        child
+        for child in (media.get("carousel_media") or [])
+        if isinstance(child, dict)
+    ]
+    if mode == "reels":
+        if product == "clips":
             return True
-        return any(str(child.get('product_type') or '').lower() == 'clips' for child in children)
-    if mode != 'videos':
+        return any(
+            str(child.get("product_type") or "").lower() == "clips"
+            for child in children
+        )
+    if mode != "videos":
         raise ValueError(mode)
-    if product == 'clips' or media_type == 2:
+    if product == "clips" or media_type == 2:
         return True
     if media_type == 8 and any(
-        child.get('media_type') == 2 or str(child.get('product_type') or '').lower() == 'clips'
+        child.get("media_type") == 2
+        or str(child.get("product_type") or "").lower() == "clips"
         for child in children
     ):
         return True
@@ -59,9 +67,9 @@ def media_matches(media, mode):
 def _is_video(media):
     if not isinstance(media, dict):
         return False
-    if media.get('media_type') == 2:
+    if media.get("media_type") == 2:
         return True
-    return str(media.get('product_type') or '').lower() == 'clips'
+    return str(media.get("product_type") or "").lower() == "clips"
 
 
 def image_formats(media):
@@ -72,27 +80,29 @@ def image_formats(media):
     which skipped every saved photo.
     """
     formats = []
-    versions = media.get('image_versions2') if isinstance(media, dict) else None
-    candidates = versions.get('candidates') if isinstance(versions, dict) else None
+    versions = media.get("image_versions2") if isinstance(media, dict) else None
+    candidates = versions.get("candidates") if isinstance(versions, dict) else None
     if not isinstance(candidates, list):
         return formats
     for index, candidate in enumerate(candidates):
         if not isinstance(candidate, dict):
             continue
-        url = candidate.get('url')
+        url = candidate.get("url")
         if not isinstance(url, str) or not url:
             continue
-        width = candidate.get('width')
-        height = candidate.get('height')
-        formats.append({
-            'url': url,
-            'width': width if isinstance(width, int) else None,
-            'height': height if isinstance(height, int) else None,
-            'ext': _image_ext(url),
-            # Width is not unique: Instagram serves several crops at one width.
-            'format_id': f'image-{index}',
-            'http_headers': {'Referer': 'https://www.instagram.com/'},
-        })
+        width = candidate.get("width")
+        height = candidate.get("height")
+        formats.append(
+            {
+                "url": url,
+                "width": width if isinstance(width, int) else None,
+                "height": height if isinstance(height, int) else None,
+                "ext": _image_ext(url),
+                # Width is not unique: Instagram serves several crops at one width.
+                "format_id": f"image-{index}",
+                "http_headers": {"Referer": "https://www.instagram.com/"},
+            }
+        )
     return formats
 
 
@@ -100,34 +110,36 @@ def _direct_video_formats(media):
     """A slide sometimes has video_url and no video_versions list."""
     if not isinstance(media, dict):
         return []
-    url = media.get('video_url')
-    if not isinstance(url, str) or not url.startswith(('http://', 'https://')):
+    url = media.get("video_url")
+    if not isinstance(url, str) or not url.startswith(("http://", "https://")):
         return []
-    return [{
-        'url': url,
-        'ext': 'mp4',
-        'format_id': 'video-url',
-        'http_headers': {'Referer': 'https://www.instagram.com/'},
-    }]
+    return [
+        {
+            "url": url,
+            "ext": "mp4",
+            "format_id": "video-url",
+            "http_headers": {"Referer": "https://www.instagram.com/"},
+        }
+    ]
 
 
 def _entry_id(media, info):
     """Stable per-slide id. Stock extraction leaves id empty when pk is absent."""
-    if isinstance(info, dict) and info.get('id'):
-        return info['id']
+    if isinstance(info, dict) and info.get("id"):
+        return info["id"]
     if not isinstance(media, dict):
         return None
-    for key in ('pk', 'id', 'code'):
+    for key in ("pk", "id", "code"):
         raw = media.get(key)
-        if raw is None or raw == '':
+        if raw is None or raw == "":
             continue
-        text = str(raw).split('_', 1)[0]
+        text = str(raw).split("_", 1)[0]
         if text.isdigit():
             try:
                 return _pk_to_id(text)
             except (TypeError, ValueError):
                 continue
-        if key == 'code':
+        if key == "code":
             return str(raw)
     return None
 
@@ -139,12 +151,12 @@ def keep_every_slide(downloader):
     runs before that post's nested playlist is processed, and it must stay
     cleared: the feed generator is exhausted before those slides are read.
     """
-    params = getattr(downloader, 'params', None)
+    params = getattr(downloader, "params", None)
     if not isinstance(params, dict):
         return
-    params['playlistend'] = None
-    params['playliststart'] = 1
-    params['playlist_items'] = None
+    params["playlistend"] = None
+    params["playliststart"] = 1
+    params["playlist_items"] = None
 
 
 def _slide_is_reel(source, *, assume_reels=False):
@@ -156,8 +168,8 @@ def _slide_is_reel(source, *, assume_reels=False):
     """
     if not isinstance(source, dict) or not source:
         return bool(assume_reels)
-    product = str(source.get('product_type') or '').lower()
-    if product == 'clips':
+    product = str(source.get("product_type") or "").lower()
+    if product == "clips":
         return True
     if product:
         return False
@@ -166,19 +178,31 @@ def _slide_is_reel(source, *, assume_reels=False):
 
 def _stamp_channel(info, media):
     """Folder name uses the username (channel), not the display name (uploader)."""
-    if not isinstance(info, dict) or info.get('channel'):
+    if not isinstance(info, dict) or info.get("channel"):
         return
-    user = media.get('user') if isinstance(media, dict) else None
+    user = media.get("user") if isinstance(media, dict) else None
     if not isinstance(user, dict):
         return
-    username = user.get('username')
+    username = user.get("username")
     if isinstance(username, str) and username.strip():
-        info['channel'] = username.strip()
+        info["channel"] = username.strip()
 
 
-def attach_images(info, media, *, images=True, split_folders=False, folder_title=None,
-                  playlist_id=None, video_folder=_SAVED_VIDEOS, image_folder=_SAVED_IMAGES,
-                  list_name=None, extractor=None, reel_only=False, assume_reels=False):
+def attach_images(
+    info,
+    media,
+    *,
+    images=True,
+    split_folders=False,
+    folder_title=None,
+    playlist_id=None,
+    video_folder=_SAVED_VIDEOS,
+    image_folder=_SAVED_IMAGES,
+    list_name=None,
+    extractor=None,
+    reel_only=False,
+    assume_reels=False,
+):
     """Fill empty formats on photo posts and photo slides.
 
     split_folders sets playlist_title on each file. Saved posts and a named
@@ -194,11 +218,15 @@ def attach_images(info, media, *, images=True, split_folders=False, folder_title
     info = dict(info)
     _stamp_channel(info, media)
     if list_name:
-        info['list_name'] = list_name
+        info["list_name"] = list_name
     ie_name, ie_key = extractor or (InstagramSavedIE.IE_NAME, InstagramSavedIE.ie_key())
-    if info.get('_type') == 'playlist':
-        sources = [item for item in (media.get('carousel_media') or []) if isinstance(item, dict)]
-        entries = list(info.get('entries') or [])
+    if info.get("_type") == "playlist":
+        sources = [
+            item
+            for item in (media.get("carousel_media") or [])
+            if isinstance(item, dict)
+        ]
+        entries = list(info.get("entries") or [])
         if len(entries) == len(sources):
             pairs = list(zip(entries, sources))
         else:
@@ -219,71 +247,74 @@ def attach_images(info, media, *, images=True, split_folders=False, folder_title
                 reel_only=reel_only,
                 assume_reels=assume_reels,
             )
-            if reel_only and (not isinstance(attached, dict) or attached.get('_type') != 'playlist'):
+            if reel_only and (
+                not isinstance(attached, dict) or attached.get("_type") != "playlist"
+            ):
                 if not _slide_is_reel(source, assume_reels=assume_reels):
                     continue
             kept.append(attached)
-        info['entries'] = kept
+        info["entries"] = kept
         if not images:
             # A clip carousel can include a photo slide. Leave that slide
             # out unless this run asked for photos.
-            info['entries'] = [
-                entry for entry in info['entries']
-                if isinstance(entry, dict) and entry.get('formats')
+            info["entries"] = [
+                entry
+                for entry in info["entries"]
+                if isinstance(entry, dict) and entry.get("formats")
             ]
         # A nested carousel is its own playlist. yt-dlp reads extractor off
         # that object; without it the slide is skipped.
-        info.setdefault('extractor', ie_name)
-        info.setdefault('extractor_key', ie_key)
+        info.setdefault("extractor", ie_name)
+        info.setdefault("extractor_key", ie_key)
         return info
-    had_formats = bool(info.get('formats'))
+    had_formats = bool(info.get("formats"))
     is_video = _is_video(media) or had_formats
     if is_video and not had_formats:
         formats = _direct_video_formats(media)
         if formats:
-            info['formats'] = formats
+            info["formats"] = formats
     if images and not is_video:
         formats = image_formats(media)
         if formats:
-            info['formats'] = formats
+            info["formats"] = formats
     slide_id = _entry_id(media, info)
     if slide_id:
-        info['id'] = slide_id
+        info["id"] = slide_id
     if split_folders:
-        info['playlist_title'] = video_folder if is_video else image_folder
+        info["playlist_title"] = video_folder if is_video else image_folder
     elif folder_title:
-        info['playlist_title'] = folder_title
+        info["playlist_title"] = folder_title
     if playlist_id:
-        info['playlist_id'] = playlist_id
+        info["playlist_id"] = playlist_id
     return info
 
 
 def iter_media(page):
-    for item in page.get('items') or []:
+    for item in page.get("items") or []:
         if not isinstance(item, dict):
             continue
-        media = item.get('media') if isinstance(item.get('media'), dict) else None
-        if media is None and isinstance(item.get('media_or_ad'), dict):
-            media = item['media_or_ad']
-        if media is None and item.get('pk'):
+        media = item.get("media") if isinstance(item.get("media"), dict) else None
+        if media is None and isinstance(item.get("media_or_ad"), dict):
+            media = item["media_or_ad"]
+        if media is None and item.get("pk"):
             media = item
-        if isinstance(media, dict) and media.get('pk'):
+        if isinstance(media, dict) and media.get("pk"):
             yield media
 
 
 def safe_label(text):
     # % is an output-template marker. A collection folder must not contain one.
-    cleaned = re.sub(r'[\x00-\x1f<>:"/\\|?*%]+', '-', str(text or '')).strip(' .-')
-    return (cleaned or 'saved')[:80]
+    cleaned = re.sub(r'[\x00-\x1f<>:"/\\|?*%]+', "-", str(text or "")).strip(" .-")
+    return (cleaned or "saved")[:80]
 
 
 def _fold_label(text):
-    return safe_label(urllib.parse.unquote(str(text or ''))).casefold()
+    return safe_label(urllib.parse.unquote(str(text or ""))).casefold()
 
 
 def collection_names_match(query, name, collection_id):
     """True when a typed name, slug, or collection id is this collection."""
-    wanted = urllib.parse.unquote(str(query or '')).strip()
+    wanted = urllib.parse.unquote(str(query or "")).strip()
     if not wanted or not collection_id:
         return False
     if wanted.casefold() == str(name).casefold():
@@ -292,7 +323,7 @@ def collection_names_match(query, name, collection_id):
         return True
     if _fold_label(wanted) == _fold_label(name):
         return True
-    slug = safe_label(name).replace(' ', '-')
+    slug = safe_label(name).replace(" ", "-")
     if wanted.casefold() == slug.casefold() or _fold_label(wanted) == _fold_label(slug):
         return True
     return False
@@ -308,8 +339,8 @@ def match_collection(items, query):
     for item in items or []:
         if not isinstance(item, dict):
             continue
-        collection_id = str(item.get('collection_id') or '')
-        name = str(item.get('collection_name') or 'collection')
+        collection_id = str(item.get("collection_id") or "")
+        name = str(item.get("collection_name") or "collection")
         if not collection_id or collection_id in seen:
             continue
         if not collection_names_match(query, name, collection_id):
@@ -326,7 +357,10 @@ def match_collection(items, query):
 def collection_query_from_url(url):
     """The collection= query, or None when the URL does not name one."""
     parsed = urllib.parse.urlparse(url)
-    values = urllib.parse.parse_qs(parsed.query, keep_blank_values=False).get('collection') or []
+    values = (
+        urllib.parse.parse_qs(parsed.query, keep_blank_values=False).get("collection")
+        or []
+    )
     names = []
     for value in values:
         if not isinstance(value, str):
@@ -345,19 +379,19 @@ def _image_ext(url):
     parsed = urllib.parse.urlparse(url)
     # The CDN path often ends in .heic or .webp while stp=dst-jpg serves JPEG bytes.
     query = parsed.query.lower()
-    if 'dst-jpg' in query or 'dst-jpeg' in query:
-        return 'jpg'
+    if "dst-jpg" in query or "dst-jpeg" in query:
+        return "jpg"
     path = parsed.path.lower()
     for ext in _IMAGE_EXTS:
-        if path.endswith('.' + ext):
-            return 'jpg' if ext == 'jpeg' else ext
-    return 'jpg'
+        if path.endswith("." + ext):
+            return "jpg" if ext == "jpeg" else ext
+    return "jpg"
 
 
 class InstagramSavedIE(InstagramBaseIE):
-    IE_NAME = 'instagram:saved'
-    IE_DESC = 'Saved videos and photos of the logged-in Instagram account'
-    _VALID_URL = r'''(?x)
+    IE_NAME = "instagram:saved"
+    IE_DESC = "Saved videos and photos of the logged-in Instagram account"
+    _VALID_URL = r"""(?x)
         https?://(?:www\.)?instagram\.com/
         (?P<id>[^/?#]+)/saved
         (?:/
@@ -370,25 +404,25 @@ class InstagramSavedIE(InstagramBaseIE):
         /?
         (?:[?#].*)?
         $
-    '''
+    """
 
     def _include_mode(self):
-        mode = (self._configuration_arg('include', ['reels']) or ['reels'])[0]
+        mode = (self._configuration_arg("include", ["reels"]) or ["reels"])[0]
         if mode not in _INCLUDE_MODES:
             raise ExtractorError(
-                f'include={mode} is not valid. Use include=reels, include=videos, or include=all '
+                f"include={mode} is not valid. Use include=reels, include=videos, or include=all "
                 '(--extractor-args "instagramsaved:include=videos").',
                 expected=True,
             )
         return mode
 
     def _download_api(self, url, display_id, note, query=None, fatal=True):
-        csrf = self._get_cookies(self._BASE_URL).get('csrftoken')
+        csrf = self._get_cookies(self._BASE_URL).get("csrftoken")
         headers = {
             **self._api_headers,
-            'X-CSRFToken': csrf.value if csrf else '',
-            'X-Requested-With': 'XMLHttpRequest',
-            'Referer': f'{self._BASE_URL}{display_id}/saved/',
+            "X-CSRFToken": csrf.value if csrf else "",
+            "X-Requested-With": "XMLHttpRequest",
+            "Referer": f"{self._BASE_URL}{display_id}/saved/",
         }
         try:
             return self._download_json(
@@ -402,45 +436,48 @@ class InstagramSavedIE(InstagramBaseIE):
             )
         except ExtractorError as exc:
             if not fatal:
-                self.report_warning(f'{note} failed: {exc}')
+                self.report_warning(f"{note} failed: {exc}")
                 return None
             raise ExtractorError(
-                f'{exc}. Export a fresh cookies.txt from a browser that is logged in to '
-                'https://www.instagram.com, then wait before trying again. Instagram '
-                'rate-limits this API and may checkpoint the account.',
+                f"{exc}. Export a fresh cookies.txt from a browser that is logged in to "
+                "https://www.instagram.com, then wait before trying again. Instagram "
+                "rate-limits this API and may checkpoint the account.",
                 expected=True,
             ) from exc
 
     def _confirm_account(self, url_username):
         """The saved feed is the cookie's account, never the account named in the URL."""
-        ds_user = self._get_cookies(self._BASE_URL).get('ds_user_id')
-        user_id = ds_user.value if ds_user else ''
+        ds_user = self._get_cookies(self._BASE_URL).get("ds_user_id")
+        user_id = ds_user.value if ds_user else ""
         if not user_id.isdigit():
             self.report_warning(
-                'cookies.txt has no numeric ds_user_id cookie. The saved feed belongs to '
-                'whichever account owns sessionid, which may not be the username in the URL.')
+                "cookies.txt has no numeric ds_user_id cookie. The saved feed belongs to "
+                "whichever account owns sessionid, which may not be the username in the URL."
+            )
             return url_username
         info = self._download_api(
-            f'{self._API_BASE_URL}/users/{user_id}/info/',
+            f"{self._API_BASE_URL}/users/{user_id}/info/",
             url_username,
-            note='Checking which account these cookies belong to',
+            note="Checking which account these cookies belong to",
             fatal=False,
         )
         if not isinstance(info, dict):
             self.report_warning(
-                'Could not confirm the Instagram username for these cookies. '
-                'Continuing with the logged-in account.')
+                "Could not confirm the Instagram username for these cookies. "
+                "Continuing with the logged-in account."
+            )
             return url_username
-        actual = traverse_obj(info, ('user', 'username', {str}))
+        actual = traverse_obj(info, ("user", "username", {str}))
         if not actual:
             self.report_warning(
-                'Could not confirm the Instagram username for these cookies. '
-                'Continuing with the logged-in account.')
+                "Could not confirm the Instagram username for these cookies. "
+                "Continuing with the logged-in account."
+            )
             return url_username
         if actual.lower() != url_username.lower():
             raise ExtractorError(
-                f'These cookies belong to @{actual}, but the URL is for @{url_username}. '
-                f'Run it again with @{actual}. This feed cannot download someone else\'s saved posts.',
+                f"These cookies belong to @{actual}, but the URL is for @{url_username}. "
+                f"Run it again with @{actual}. This feed cannot download someone else's saved posts.",
                 expected=True,
             )
         return actual
@@ -452,29 +489,34 @@ class InstagramSavedIE(InstagramBaseIE):
             page = self._download_api(
                 api_url,
                 display_id,
-                note=f'Downloading {note_prefix} page {page_num}',
-                query={'max_id': max_id} if max_id else {},
+                note=f"Downloading {note_prefix} page {page_num}",
+                query={"max_id": max_id} if max_id else {},
             )
             if not isinstance(page, dict):
-                raise ExtractorError('Instagram returned an unexpected saved-feed response.', expected=True)
-            status = page.get('status')
-            if status and status != 'ok':
-                message = page.get('message') or status
+                raise ExtractorError(
+                    "Instagram returned an unexpected saved-feed response.",
+                    expected=True,
+                )
+            status = page.get("status")
+            if status and status != "ok":
+                message = page.get("message") or status
                 if not isinstance(message, str):
                     message = str(message)
                 raise ExtractorError(
-                    f'Instagram rejected the saved feed ({message}). '
-                    'Open instagram.com, finish any security check, and export cookies again.',
+                    f"Instagram rejected the saved feed ({message}). "
+                    "Open instagram.com, finish any security check, and export cookies again.",
                     expected=True,
                 )
             yield page
             if page_num >= _MAX_PAGES:
-                if page.get('more_available'):
-                    self.report_warning(f'Stopped after {_MAX_PAGES} pages of {note_prefix}.')
+                if page.get("more_available"):
+                    self.report_warning(
+                        f"Stopped after {_MAX_PAGES} pages of {note_prefix}."
+                    )
                 return
-            if not page.get('more_available'):
+            if not page.get("more_available"):
                 return
-            max_id = page.get('next_max_id')
+            max_id = page.get("next_max_id")
             if not max_id or max_id in seen:
                 return
             seen.add(str(max_id))
@@ -482,66 +524,77 @@ class InstagramSavedIE(InstagramBaseIE):
     def _collection_entries(self, username):
         count = 0
         for page in self._paginate(
-            f'{self._API_BASE_URL}/collections/list/',
+            f"{self._API_BASE_URL}/collections/list/",
             username,
-            'saved collections',
+            "saved collections",
         ):
-            for item in page.get('items') or []:
+            for item in page.get("items") or []:
                 if not isinstance(item, dict):
                     continue
-                collection_id = str(item.get('collection_id') or '')
-                name = str(item.get('collection_name') or 'collection')
+                collection_id = str(item.get("collection_id") or "")
+                name = str(item.get("collection_name") or "collection")
                 if not collection_id:
                     continue
                 count += 1
-                slug = safe_label(name).replace(' ', '-')
+                slug = safe_label(name).replace(" ", "-")
                 yield {
-                    '_type': 'url',
-                    'url': f'https://www.instagram.com/{username}/saved/{slug}/{collection_id}/',
-                    'ie_key': 'InstagramSaved',
-                    'id': collection_id,
-                    'title': name,
-                    'playlist_count': int_or_none(item.get('collection_media_count')),
+                    "_type": "url",
+                    "url": f"https://www.instagram.com/{username}/saved/{slug}/{collection_id}/",
+                    "ie_key": "InstagramSaved",
+                    "id": collection_id,
+                    "title": name,
+                    "playlist_count": int_or_none(item.get("collection_media_count")),
                 }
         if count == 0:
             self.report_warning(
-                'No named collections. All saved posts are still at '
-                f'https://www.instagram.com/{username}/saved/all-posts/')
+                "No named collections. All saved posts are still at "
+                f"https://www.instagram.com/{username}/saved/all-posts/"
+            )
 
     def _resolve_collection(self, username, query):
         items = []
         for page in self._paginate(
-            f'{self._API_BASE_URL}/collections/list/',
+            f"{self._API_BASE_URL}/collections/list/",
             username,
-            'saved collections',
+            "saved collections",
         ):
-            for item in page.get('items') or []:
+            for item in page.get("items") or []:
                 if isinstance(item, dict):
                     items.append(item)
         try:
             return match_collection(items, query)
         except LookupError:
             raise ExtractorError(
-                f'No saved collection named {query!r}. '
-                f'List them with: ./reelbox instagram-collections {username}',
+                f"No saved collection named {query!r}. "
+                f"List them with: ./reelbox instagram-collections {username}",
                 expected=True,
             ) from None
         except ValueError:
             raise ExtractorError(
-                f'More than one saved collection matches {query!r}. '
-                'Pass the collection URL from ./reelbox instagram-collections.',
+                f"More than one saved collection matches {query!r}. "
+                "Pass the collection URL from ./reelbox instagram-collections.",
                 expected=True,
             ) from None
 
-    def _saved_entries(self, username, collection_name, collection_id, mode, *,
-                       split_folders, folder_title, video_folder=_SAVED_VIDEOS,
-                       image_folder=_SAVED_IMAGES, list_name=None):
+    def _saved_entries(
+        self,
+        username,
+        collection_name,
+        collection_id,
+        mode,
+        *,
+        split_folders,
+        folder_title,
+        video_folder=_SAVED_VIDEOS,
+        image_folder=_SAVED_IMAGES,
+        list_name=None,
+    ):
         if collection_id:
-            api_url = f'{self._API_BASE_URL}/feed/collection/{collection_id}/posts/'
+            api_url = f"{self._API_BASE_URL}/feed/collection/{collection_id}/posts/"
             label = collection_name or collection_id
         else:
-            api_url = f'{self._API_BASE_URL}/feed/saved/posts/'
-            label = 'saved posts'
+            api_url = f"{self._API_BASE_URL}/feed/saved/posts/"
+            label = "saved posts"
         scanned = 0
         matched = 0
         for page in self._paginate(api_url, username, label):
@@ -553,64 +606,74 @@ class InstagramSavedIE(InstagramBaseIE):
                 info = attach_images(
                     self._extract_product(media, get_comments=False),
                     media,
-                    images=(mode == 'all'),
+                    images=(mode == "all"),
                     split_folders=split_folders,
                     folder_title=folder_title,
                     playlist_id=username,
                     video_folder=video_folder,
                     image_folder=image_folder,
                     list_name=list_name,
-                    reel_only=(mode == 'reels'),
+                    reel_only=(mode == "reels"),
                 )
-                if isinstance(info, dict) and info.get('_type') == 'playlist':
-                    if not info.get('entries'):
+                if isinstance(info, dict) and info.get("_type") == "playlist":
+                    if not info.get("entries"):
                         continue
                     keep_every_slide(self._downloader)
                 yield info
-            self.to_screen(f'{label}: {matched} matched of {scanned} saved posts so far ({mode})')
+            self.to_screen(
+                f"{label}: {matched} matched of {scanned} saved posts so far ({mode})"
+            )
         if scanned and not matched:
             raise ExtractorError(
-                f'Found {scanned} saved posts and none matched include={mode}. '
+                f"Found {scanned} saved posts and none matched include={mode}. "
                 'Retry with --extractor-args "instagramsaved:include=videos" or include=all.',
                 expected=True,
             )
         if not scanned:
-            self.report_warning(f'No saved posts returned for @{username}.')
+            self.report_warning(f"No saved posts returned for @{username}.")
 
     def _real_extract(self, url):
         match = self._match_valid_url(url)
-        username = match.group('id')
+        username = match.group("id")
         if not self._is_logged_in:
             raise ExtractorError(
-                'Instagram saved posts are private to your account. '
-                'Pass a Netscape cookies.txt exported while logged in to instagram.com '
-                '(sessionid, csrftoken, and ds_user_id). '
-                '--cookies-from-browser does not work inside this container: '
-                'there is no browser and no macOS keychain.',
-                expected=True)
-        if not self._get_cookies(self._BASE_URL).get('csrftoken'):
+                "Instagram saved posts are private to your account. "
+                "Pass a Netscape cookies.txt exported while logged in to instagram.com "
+                "(sessionid, csrftoken, and ds_user_id). "
+                "--cookies-from-browser does not work inside this container: "
+                "there is no browser and no macOS keychain.",
+                expected=True,
+            )
+        if not self._get_cookies(self._BASE_URL).get("csrftoken"):
             self.report_warning(
-                'cookies.txt has sessionid but no csrftoken. Export cookies again from an instagram.com tab.')
+                "cookies.txt has sessionid but no csrftoken. Export cookies again from an instagram.com tab."
+            )
         username = self._confirm_account(username)
-        if match.group('list') == 'collections':
+        if match.group("list") == "collections":
             return self.playlist_result(
                 self._collection_entries(username),
                 playlist_id=username,
-                playlist_title='collections',
+                playlist_title="collections",
             )
-        collection_name = match.group('collection_name')
-        collection_id = match.group('collection_id')
+        collection_name = match.group("collection_name")
+        collection_id = match.group("collection_id")
         if not collection_id:
             try:
                 query_name = collection_query_from_url(url)
             except ValueError:
-                raise ExtractorError('Pass one collection name.', expected=True) from None
+                raise ExtractorError(
+                    "Pass one collection name.", expected=True
+                ) from None
             if query_name:
-                collection_name, collection_id = self._resolve_collection(username, query_name)
+                collection_name, collection_id = self._resolve_collection(
+                    username, query_name
+                )
         mode = self._include_mode()
         if collection_id:
             # Posts by <account>/<collection>/saved videos (or saved images).
-            list_name = safe_label(urllib.parse.unquote(collection_name or collection_id))
+            list_name = safe_label(
+                urllib.parse.unquote(collection_name or collection_id)
+            )
         else:
             list_name = None
         return self.playlist_result(
@@ -630,7 +693,7 @@ class InstagramSavedIE(InstagramBaseIE):
         )
 
 
-_INSTAGRAM_ARCHIVE_KEYS = ('instagram', 'instagramsaved', 'instagramaccount')
+_INSTAGRAM_ARCHIVE_KEYS = ("instagram", "instagramsaved", "instagramaccount")
 
 
 def install_shared_instagram_archive():
@@ -641,23 +704,23 @@ def install_shared_instagram_archive():
     """
     from yt_dlp import YoutubeDL
 
-    if getattr(YoutubeDL, '_reelbox_shared_instagram_archive', False):
+    if getattr(YoutubeDL, "_reelbox_shared_instagram_archive", False):
         return
     original = YoutubeDL.in_download_archive
 
     def in_download_archive(self, info_dict):
         if original(self, info_dict):
             return True
-        if not getattr(self, 'archive', None) or not isinstance(info_dict, dict):
+        if not getattr(self, "archive", None) or not isinstance(info_dict, dict):
             return False
         archive_id = self._make_archive_id(info_dict)
-        if not archive_id or ' ' not in archive_id:
+        if not archive_id or " " not in archive_id:
             return False
-        key, _, video_id = archive_id.partition(' ')
+        key, _, video_id = archive_id.partition(" ")
         if key not in _INSTAGRAM_ARCHIVE_KEYS or not video_id:
             return False
         return any(
-            f'{prefix} {video_id}' in self.archive for prefix in _INSTAGRAM_ARCHIVE_KEYS
+            f"{prefix} {video_id}" in self.archive for prefix in _INSTAGRAM_ARCHIVE_KEYS
         )
 
     YoutubeDL.in_download_archive = in_download_archive
