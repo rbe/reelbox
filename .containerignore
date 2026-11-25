@@ -1,8 +1,6 @@
 .git
 .github
 .claude
-.cursor
-AGENTS.md
 docs
 README.md
 **/*.md

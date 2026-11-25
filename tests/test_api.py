@@ -12,12 +12,14 @@ from server.api import build_invocation  # noqa: E402
 
 class BuildInvocationTests(unittest.TestCase):
     def test_doctor_without_dry_run(self):
+        """id: ADR-0004"""
         argv, env, command = build_invocation("/doctor", {})
         self.assertEqual(argv, ["doctor"])
         self.assertEqual(env, {})
         self.assertEqual(command, "doctor")
 
     def test_download_keeps_the_url_last(self):
+        """id: ADR-0004"""
         argv, env, command = build_invocation(
             "/download",
             {
@@ -41,6 +43,7 @@ class BuildInvocationTests(unittest.TestCase):
         self.assertEqual(command, "download")
 
     def test_saved_passes_include_in_the_environment(self):
+        """id: ADR-0004"""
         argv, env, command = build_invocation(
             "/instagram/saved",
             {
@@ -67,6 +70,7 @@ class BuildInvocationTests(unittest.TestCase):
         self.assertNotIn("--extractor-args", argv)
 
     def test_account_and_collections(self):
+        """id: ADR-0004"""
         argv, env, command = build_invocation(
             "/instagram/account",
             {
@@ -89,6 +93,7 @@ class BuildInvocationTests(unittest.TestCase):
         self.assertEqual(command, "instagram-collections")
 
     def test_youtube_commands(self):
+        """id: ADR-0004"""
         argv, env, command = build_invocation(
             "/youtube/saved",
             {
@@ -117,6 +122,7 @@ class BuildInvocationTests(unittest.TestCase):
         self.assertEqual(command, "youtube-account")
 
     def test_run_transcribe_and_cookies(self):
+        """id: ADR-0004"""
         argv, env, command = build_invocation(
             "/run", {"args": ["--help"], "dry_run": True}
         )

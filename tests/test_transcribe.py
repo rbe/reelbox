@@ -19,12 +19,14 @@ class FormatTests(unittest.TestCase):
         self.mod = load_transcribe()
 
     def test_timestamp(self):
+        """id: ADR-0005"""
         self.assertEqual(self.mod.format_timestamp(0), "00:00:00.000")
         self.assertEqual(self.mod.format_timestamp(1.5), "00:00:01.500")
         self.assertEqual(self.mod.format_timestamp(3661.25), "01:01:01.250")
         self.assertEqual(self.mod.format_timestamp(-2), "00:00:00.000")
 
     def test_txt_is_the_spoken_words(self):
+        """id: ADR-0005"""
         text = self.mod.format_txt(
             [
                 {"start": 0, "end": 1.2, "text": "  Hello  there "},
@@ -35,6 +37,7 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(text, "Hello there\nfrom the reel\n")
 
     def test_vtt_has_timings_and_escapes_text(self):
+        """id: ADR-0005"""
         vtt = self.mod.format_vtt(
             [
                 {"start": 0, "end": 1.25, "text": "Tom & Jerry <3>"},
@@ -46,16 +49,19 @@ class FormatTests(unittest.TestCase):
         self.assertNotIn("<3>", vtt)
 
     def test_empty_speech_still_has_a_vtt_header(self):
+        """id: ADR-0005"""
         self.assertEqual(self.mod.format_txt([]), "")
         self.assertEqual(
             self.mod.format_vtt([{"start": 0, "end": 1, "text": "  "}]), "WEBVTT\n"
         )
 
     def test_zero_length_cue_is_at_least_one_millisecond(self):
+        """id: ADR-0005"""
         vtt = self.mod.format_vtt([{"start": 1, "end": 1, "text": "hi"}])
         self.assertIn("00:00:01.000 --> 00:00:01.001", vtt)
 
     def test_transcript_sits_beside_the_media_file(self):
+        """id: ADR-0005"""
         txt, vtt = self.mod.transcript_paths(Path("/downloads/saved reels/clip.MP4"))
         self.assertEqual(txt, Path("/downloads/saved reels/clip.txt"))
         self.assertEqual(vtt, Path("/downloads/saved reels/clip.vtt"))
@@ -70,6 +76,7 @@ class CollectTests(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(self.root))
 
     def test_directory_keeps_video_and_audio_and_skips_photos(self):
+        """id: ADR-0005"""
         folder = self.root / "saved reels"
         folder.mkdir()
         (folder / "clip.mp4").write_bytes(b"video")
@@ -86,6 +93,7 @@ class CollectTests(unittest.TestCase):
         )
 
     def test_explicit_photo_is_rejected(self):
+        """id: ADR-0005"""
         photo = self.root / "still.png"
         photo.write_bytes(b"photo")
         with self.assertRaises(self.mod.UserError) as caught:
@@ -93,6 +101,7 @@ class CollectTests(unittest.TestCase):
         self.assertIn("audio track", str(caught.exception))
 
     def test_missing_file_is_rejected(self):
+        """id: ADR-0005"""
         with self.assertRaises(self.mod.UserError):
             self.mod.collect_media([self.root / "missing.mp4"])
 
@@ -106,6 +115,7 @@ class ModelGuardTests(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(self.root))
 
     def test_import_does_not_load_faster_whisper(self):
+        """id: ADR-0005"""
         self.assertNotIn("faster_whisper", sys.modules)
 
     def _quiet_worker(self, *args, **kwargs):
@@ -117,6 +127,8 @@ class ModelGuardTests(unittest.TestCase):
         return status, stdout.getvalue()
 
     def test_missing_weights_do_not_call_the_loader(self):
+        """id: ADR-0005"""
+
         def factory(*_args, **_kwargs):
             raise AssertionError("weights should not be downloaded")
 
@@ -132,6 +144,7 @@ class ModelGuardTests(unittest.TestCase):
         self.assertTrue(out.startswith("FAIL\t"))
 
     def test_cached_weights_load_on_cpu_without_download(self):
+        """id: ADR-0005"""
         cache = (
             self.root / "models--Systran--faster-whisper-base" / "snapshots" / "abc123"
         )
@@ -165,6 +178,7 @@ class ModelGuardTests(unittest.TestCase):
         self.assertNotIn("TEMP\t", out)
 
     def test_local_model_directory_is_used_as_is(self):
+        """id: ADR-0005"""
         local = self.root / "converted"
         local.mkdir()
         (local / "model.bin").write_bytes(b"x")
@@ -190,6 +204,7 @@ class ModelGuardTests(unittest.TestCase):
         self.assertNotIn("TEMP\t", out)
 
     def test_cached_weights_stay_local_even_if_download_is_allowed(self):
+        """id: ADR-0005"""
         cache = (
             self.root / "models--Systran--faster-whisper-small" / "snapshots" / "abc123"
         )
@@ -219,12 +234,14 @@ class ModelGuardTests(unittest.TestCase):
         self.assertEqual(calls[0][1]["device"], "cpu")
 
     def test_medium_download_names_the_multilingual_repo(self):
+        """id: ADR-0005"""
         spec = self.mod.download_spec("medium", self.root)
         self.assertEqual(spec["repo_id"], "Systran/faster-whisper-medium")
         self.assertNotIn("medium.en", spec["repo_id"])
         self.assertIn("model.bin", spec["allow_patterns"])
 
     def test_download_prints_the_cache_without_touching_the_network(self):
+        """id: ADR-0005"""
         import contextlib
         import os
 
@@ -267,6 +284,7 @@ class ModelGuardTests(unittest.TestCase):
         self.assertTrue(self.mod.weights_present("medium", self.root))
 
     def test_download_runs_before_the_model_is_constructed(self):
+        """id: ADR-0005"""
         import contextlib
 
         order = []
@@ -309,6 +327,7 @@ class ModelGuardTests(unittest.TestCase):
         self.assertEqual(order, ["download", "factory"])
 
     def test_download_is_allowed_only_when_requested(self):
+        """id: ADR-0005"""
         import contextlib
 
         calls = []
@@ -346,6 +365,8 @@ class ModelGuardTests(unittest.TestCase):
             )
 
     def test_unknown_model_name_is_rejected_before_download(self):
+        """id: ADR-0005"""
+
         def fake_snapshot(**_kwargs):
             raise AssertionError("unknown model should not be downloaded")
 
@@ -358,6 +379,7 @@ class ModelGuardTests(unittest.TestCase):
             )
 
     def test_allow_download_env(self):
+        """id: ADR-0005"""
         import os
 
         key = "REELBOX_WHISPER_ALLOW_DOWNLOAD"
@@ -417,6 +439,7 @@ class RunTests(unittest.TestCase):
         return factory
 
     def test_writes_txt_and_vtt_beside_the_video(self):
+        """id: ADR-0005"""
         factory = self._factory()
         out = io.StringIO()
         status = self.mod.run(
@@ -439,6 +462,7 @@ class RunTests(unittest.TestCase):
         self.assertFalse(txt.with_name(txt.name + ".partial").exists())
 
     def test_existing_transcript_skips_the_model(self):
+        """id: ADR-0005"""
         txt = self.media.with_suffix(".txt")
         txt.write_text("already there\n", encoding="utf-8")
 
@@ -462,6 +486,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual(txt.read_text(encoding="utf-8"), "already there\n")
 
     def test_force_rewrites_an_existing_transcript(self):
+        """id: ADR-0005"""
         txt = self.media.with_suffix(".txt")
         txt.write_text("old\n", encoding="utf-8")
         out = io.StringIO()
@@ -503,6 +528,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual(txt.read_text(encoding="utf-8"), "hello there\n")
 
     def test_a_failure_is_reported_and_the_command_continues(self):
+        """id: ADR-0005"""
         other = self.media.with_name("other.mp4")
         other.write_bytes(b"video")
         calls = {"n": 0}
@@ -535,6 +561,7 @@ class RunTests(unittest.TestCase):
         self.assertFalse(self.media.with_suffix(".txt").exists())
 
     def test_no_media_does_not_load_a_model(self):
+        """id: ADR-0005"""
         empty = self.root / "empty"
         empty.mkdir()
 
@@ -556,6 +583,7 @@ class RunTests(unittest.TestCase):
         self.assertIn("No video or audio", out.getvalue())
 
     def test_skip_and_plan_list_print_downloads_relative_paths(self):
+        """id: ADR-0005"""
         import os
 
         folder = self.root / "instagram" / "ada" / "saved videos"
@@ -618,6 +646,7 @@ class CliTests(unittest.TestCase):
         self.mod = load_transcribe()
 
     def test_default_model_is_multilingual_medium(self):
+        """id: ADR-0005"""
         import os
 
         key = "REELBOX_WHISPER_MODEL"
@@ -644,6 +673,7 @@ class CliTests(unittest.TestCase):
                 os.environ[key] = previous
 
     def test_auto_language_sends_no_vocabulary(self):
+        """id: ADR-0005"""
         seen = {}
 
         class FakeModel:
@@ -659,6 +689,7 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("hotwords", seen["kwargs"])
 
     def test_parse_options(self):
+        """id: ADR-0005"""
         args = self.mod.parse_args(
             [
                 "--model",
@@ -677,10 +708,12 @@ class CliTests(unittest.TestCase):
         self.assertEqual(args.paths, ["/downloads/clip.mp4"])
 
     def test_language_must_be_letters(self):
+        """id: ADR-0005"""
         with self.assertRaises(self.mod.UserError):
             self.mod.validate_language("en-US")
 
     def test_shown_path_is_relative_to_downloads(self):
+        """id: ADR-0005"""
         import os
         import tempfile
 
@@ -724,6 +757,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(self.root))
 
     def test_medium_is_skipped_when_it_would_be_killed(self):
+        """id: ADR-0005"""
         chain, note = self.mod.fallback_chain("medium", 1500 * 1024**2)
         self.assertEqual(chain[0], "base")
         self.assertIn("base", chain)
@@ -731,12 +765,14 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertNotEqual(chain[0], "medium")
 
     def test_medium_stays_when_memory_is_enough(self):
+        """id: ADR-0005"""
         chain, note = self.mod.fallback_chain("medium", 16 * 1024**3)
         self.assertEqual(chain[0], "medium")
         self.assertIsNone(note)
         self.assertIn("tiny", chain)
 
     def test_distil_models_use_their_own_size(self):
+        """id: ADR-0005"""
         large = self.mod.ram_needed("large-v3")
         medium = self.mod.ram_needed("medium")
         small = self.mod.ram_needed("small")
@@ -759,6 +795,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertNotEqual(downgraded[0], "medium")
 
     def test_english_model_falls_back_to_english_models(self):
+        """id: ADR-0005"""
         chain, note = self.mod.fallback_chain("medium.en", 1500 * 1024**2)
         self.assertEqual(chain[0], "base.en")
         self.assertIn("tiny.en", chain)
@@ -772,6 +809,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertTrue(all(name.endswith(".en") for name in tight))
 
     def test_custom_repo_without_a_known_size_is_unchanged(self):
+        """id: ADR-0005"""
         self.assertEqual(self.mod.ram_needed("org/my-whisper"), 4 * 1024**3)
         self.assertEqual(
             self.mod.ram_needed("Systran/faster-whisper-tiny"),
@@ -801,6 +839,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         return snapshot
 
     def test_existing_snapshot_is_reused_without_download(self):
+        """id: ADR-0005"""
         snapshot = self._huggingface_snapshot()
 
         def fake_snapshot(**_kwargs):
@@ -820,6 +859,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertFalse((self.root / "ct2").exists())
 
     def test_regular_snapshot_is_the_cache_directory(self):
+        """id: ADR-0005"""
         snapshot = (
             self.root / "models--Systran--faster-whisper-base" / "snapshots" / "rev"
         )
@@ -839,6 +879,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertFalse((path / "model.bin").is_symlink())
 
     def test_symlink_snapshot_is_not_rewritten(self):
+        """id: ADR-0005"""
         snapshot = self._huggingface_snapshot("small")
         path = self.mod.readable_model_dir(snapshot)
         self.assertNotEqual(path, snapshot)
@@ -849,6 +890,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertTrue((snapshot / "model.bin").is_symlink())
 
     def test_download_uses_the_hub_cache_and_not_a_second_directory(self):
+        """id: ADR-0005"""
         import contextlib
 
         def fake_snapshot(*_args, **kwargs):
@@ -875,6 +917,8 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertFalse((self.root / "ct2").exists())
 
     def test_missing_model_does_not_download_when_disabled(self):
+        """id: ADR-0005"""
+
         def fake_snapshot(**_kwargs):
             raise AssertionError("download is disabled")
 
@@ -887,6 +931,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
             )
 
     def test_killed_model_load_still_transcribes_with_the_next_model(self):
+        """id: ADR-0005"""
         media = self.root / "clip.mp4"
         media.write_bytes(b"video")
 
@@ -939,6 +984,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertIn("using Whisper base", err.getvalue())
 
     def test_a_crash_on_one_file_continues_with_the_next(self):
+        """id: ADR-0005"""
         first = self.root / "a.mp4"
         second = self.root / "b.mp4"
         first.write_bytes(b"a")
@@ -965,6 +1011,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertIn(str(second.with_suffix(".txt")), out.getvalue())
 
     def test_host_absolute_symlink_is_reused(self):
+        """id: ADR-0005"""
         import os
 
         repo = self.root / "models--Systran--faster-whisper-tiny"
@@ -1001,6 +1048,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertEqual(os.readlink(snapshot / "model.bin"), str(host))
 
     def test_failed_copy_does_not_keep_a_temp_dir(self):
+        """id: ADR-0005"""
         import tempfile
 
         snapshot = self.root / "snap"
@@ -1013,6 +1061,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertEqual(before, after)
 
     def test_worker_transcribes_and_deletes_the_temp_copy(self):
+        """id: ADR-0005"""
         import contextlib
 
         snapshot = self._huggingface_snapshot("base")
@@ -1060,6 +1109,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertTrue((snapshot / "model.bin").is_symlink())
 
     def test_worker_deletes_the_temp_copy_when_load_fails(self):
+        """id: ADR-0005"""
         import contextlib
 
         self._huggingface_snapshot("small")
@@ -1086,6 +1136,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertFalse(seen["path"].exists())
 
     def test_parent_deletes_temp_copy_when_the_worker_finishes(self):
+        """id: ADR-0005"""
         import tempfile
 
         temp = Path(tempfile.mkdtemp(prefix="reelbox-whisper-"))
@@ -1117,6 +1168,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertFalse(temp.exists())
 
     def test_fallback_deletes_temp_copy_before_the_next_model(self):
+        """id: ADR-0005"""
         import tempfile
 
         temp = Path(tempfile.mkdtemp(prefix="reelbox-whisper-"))
@@ -1146,6 +1198,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertIn("using Whisper base", err.getvalue())
 
     def test_temp_cleanup_leaves_other_paths_alone(self):
+        """id: ADR-0005"""
         kept = self.root / "reelbox-whisper-not-tmp"
         kept.mkdir()
         (kept / "model.bin").write_bytes(b"keep")
@@ -1166,6 +1219,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertTrue((kept / "model.bin").is_file())
 
     def test_production_worker_is_a_child_process(self):
+        """id: ADR-0005"""
         import subprocess
 
         seen = {}

@@ -68,6 +68,7 @@ class ContractTests(unittest.TestCase):
         cls.thread.join(timeout=5)
 
     def test_every_path_has_a_valid_request_and_response(self):
+        """id: ADR-0004"""
         request_paths = {
             case["path"] for case in self.cases["requests"] if case["valid"]
         }
@@ -81,6 +82,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(set(PATH_COMMAND), set(self.spec["paths"]))
 
     def test_request_cases(self):
+        """id: ADR-0004"""
         for case in self.cases["requests"]:
             errors = validate_request(
                 self.spec, case["path"], case["method"], case["body"]
@@ -91,6 +93,7 @@ class ContractTests(unittest.TestCase):
                 self.assertNotEqual(errors, [], case["name"])
 
     def test_response_cases(self):
+        """id: ADR-0004"""
         for case in self.cases["responses"]:
             errors = validate_response(
                 self.spec,
@@ -105,11 +108,13 @@ class ContractTests(unittest.TestCase):
                 self.assertNotEqual(errors, [], case["name"])
 
     def test_generated_types_are_committed(self):
+        """id: ADR-0004"""
         text = (ROOT / "shared" / "types.ts").read_text(encoding="utf-8")
         self.assertIn("DoctorRequest", text)
         self.assertIn("instagram-check-cookies", text)
 
     def test_live_cases(self):
+        """id: ADR-0004"""
         previous = os.environ.get("COOKIES")
         os.environ["COOKIES"] = os.path.join(os.environ["HOME"], "missing-cookies.txt")
         try:
@@ -143,6 +148,7 @@ class ContractTests(unittest.TestCase):
                 os.environ["COOKIES"] = previous
 
     def test_unknown_path_and_method(self):
+        """id: ADR-0004"""
         status, payload = self.post("/nope", {})
         self.assertEqual(status, 404)
         self.assertEqual(
@@ -156,6 +162,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(payload["error"], "method_not_allowed")
 
     def test_rejects_a_body_that_is_not_json(self):
+        """id: ADR-0004"""
         status, payload = self.post(
             "/download",
             None,
@@ -174,6 +181,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(payload["error"], "bad_request")
 
     def test_cookie_values_stay_out_of_the_response(self):
+        """id: ADR-0001"""
         previous = os.environ.get("COOKIES")
         with tempfile.TemporaryDirectory() as directory:
             jar = Path(directory) / "cookies.txt"

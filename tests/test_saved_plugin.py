@@ -182,6 +182,7 @@ class UrlTests(unittest.TestCase):
         self.assertFalse(InstagramSavedIE.suitable(url), url)
 
     def test_saved_urls(self):
+        """id: ADR-0003"""
         for url in (
             "https://www.instagram.com/ada/saved/",
             "https://www.instagram.com/ada/saved",
@@ -198,6 +199,7 @@ class UrlTests(unittest.TestCase):
             self.assert_saved(url)
 
     def test_other_instagram_urls_are_left_alone(self):
+        """id: ADR-0003"""
         for url in (
             "https://www.instagram.com/ada/",
             "https://www.instagram.com/reel/Cabc123/",
@@ -210,6 +212,7 @@ class UrlTests(unittest.TestCase):
             self.assert_not_saved(url)
 
     def test_groups(self):
+        """id: ADR-0003"""
         match = InstagramSavedIE._match_valid_url(
             "https://www.instagram.com/ada/saved/My-Reels/1819/?hl=en"
         )
@@ -227,6 +230,7 @@ class UrlTests(unittest.TestCase):
 
 class FilterTests(unittest.TestCase):
     def test_reels_are_clips_only(self):
+        """id: ADR-0003"""
         reel = {"media_type": 2, "product_type": "clips", "pk": 1}
         feed_video = {"media_type": 2, "product_type": "feed", "pk": 2}
         photo = {"media_type": 1, "product_type": "feed", "pk": 3}
@@ -238,6 +242,7 @@ class FilterTests(unittest.TestCase):
         self.assertTrue(media_matches(photo, "all"))
 
     def test_carousel_with_a_reel_counts_as_reels(self):
+        """id: ADR-0003"""
         carousel = {
             "media_type": 8,
             "product_type": "carousel_container",
@@ -249,6 +254,7 @@ class FilterTests(unittest.TestCase):
         self.assertTrue(media_matches(carousel, "reels"))
 
     def test_photo_carousel_is_not_a_video(self):
+        """id: ADR-0003"""
         carousel = {
             "media_type": 8,
             "carousel_media": [
@@ -260,6 +266,7 @@ class FilterTests(unittest.TestCase):
         self.assertTrue(media_matches(carousel, "all"))
 
     def test_iter_media_unwraps_the_saved_feed_shape(self):
+        """id: ADR-0003"""
         page = {
             "items": [
                 {"media": {"pk": 10, "code": "AAA"}},
@@ -274,6 +281,7 @@ class FilterTests(unittest.TestCase):
 
 class ImageTests(unittest.TestCase):
     def test_photo_becomes_a_format(self):
+        """id: ADR-0003"""
         media = {
             "image_versions2": {
                 "candidates": [
@@ -300,6 +308,7 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(len(attached["formats"]), 2)
 
     def test_cdn_jpg_conversion_wins_over_the_path_suffix(self):
+        """id: ADR-0003"""
         media = {
             "image_versions2": {
                 "candidates": [
@@ -325,6 +334,7 @@ class ImageTests(unittest.TestCase):
         self.assertEqual([item["ext"] for item in formats], ["jpg", "jpg", "heic"])
 
     def test_same_width_candidates_keep_distinct_format_ids(self):
+        """id: ADR-0003"""
         media = {
             "image_versions2": {
                 "candidates": [
@@ -344,6 +354,7 @@ class ImageTests(unittest.TestCase):
         )
 
     def test_existing_video_formats_are_kept(self):
+        """id: ADR-0003"""
         info = {"formats": [{"url": "https://cdn.example/video.mp4"}]}
         media = {
             "image_versions2": {
@@ -353,10 +364,12 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(attach_images(info, media)["formats"], info["formats"])
 
     def test_missing_candidates_do_not_raise(self):
+        """id: ADR-0003"""
         self.assertEqual(image_formats({"image_versions2": None}), [])
         self.assertEqual(image_formats({}), [])
 
     def test_default_selector_keeps_the_largest_photo(self):
+        """id: ADR-0003"""
         from yt_dlp import YoutubeDL
 
         # Largest candidate is first. A selector that only reverses the list
@@ -389,6 +402,7 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(selected["ext"], "webp")
 
     def test_video_only_carousel_drops_photo_slides(self):
+        """id: ADR-0003"""
         carousel = attach_images(
             {
                 "_type": "playlist",
@@ -425,6 +439,7 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(carousel["entries"][0]["playlist_title"], "saved videos")
 
     def test_video_only_include_does_not_attach_a_photo(self):
+        """id: ADR-0003"""
         media = {
             "media_type": 1,
             "image_versions2": {
@@ -444,6 +459,7 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(info["playlist_title"], "saved images")
 
     def test_one_saved_run_splits_videos_and_images(self):
+        """id: ADR-0003"""
         video = attach_images(
             _video_entry("VID", "https://cdn.example/v.mp4"),
             {"media_type": 2, "product_type": "clips"},
@@ -485,6 +501,7 @@ class ImageTests(unittest.TestCase):
         )
 
     def test_collection_splits_videos_and_images(self):
+        """id: ADR-0003"""
         photo = attach_images(
             {"id": "PIC", "uploader": "someone", "channel": "someone", "formats": []},
             {
@@ -532,6 +549,7 @@ class ImageTests(unittest.TestCase):
         )
 
     def test_archived_video_stays_put_and_a_new_photo_downloads(self):
+        """id: ADR-0003"""
         import tempfile
 
         from yt_dlp import YoutubeDL
@@ -611,6 +629,7 @@ class ImageTests(unittest.TestCase):
             self.assertIn("instagramsaved PIC", recorded)
 
     def test_extract_product_saves_every_carousel_slide(self):
+        """id: ADR-0003"""
         from yt_dlp import YoutubeDL
 
         ydl = YoutubeDL({"quiet": True, "no_warnings": True, "playlistend": 2})
@@ -661,6 +680,7 @@ class ImageTests(unittest.TestCase):
         self.assertIsNone(ydl.params.get("playlistend"))
 
     def test_video_mode_saves_every_video_slide(self):
+        """id: ADR-0003"""
         from yt_dlp import YoutubeDL
 
         ydl = YoutubeDL({"quiet": True, "no_warnings": True})
@@ -710,6 +730,7 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(len({item["id"] for item in saved}), 3)
 
     def test_archived_carousel_slide_is_not_downloaded_again(self):
+        """id: ADR-0003"""
         import tempfile
 
         from yt_dlp import YoutubeDL
@@ -803,11 +824,13 @@ class ImageTests(unittest.TestCase):
             )
 
     def test_safe_label_strips_path_separators(self):
+        """id: ADR-0003"""
         self.assertEqual(safe_label("a/b:c"), "a-b-c")
         self.assertEqual(safe_label("   "), "saved")
         self.assertNotIn("%", safe_label("100%"))
 
     def test_collection_name_matching(self):
+        """id: ADR-0003"""
         self.assertTrue(collection_names_match("trips", "Trips", "1819"))
         self.assertTrue(collection_names_match("My-Reels", "My Reels", "2000"))
         self.assertTrue(collection_names_match("1819", "Trips", "1819"))
@@ -847,6 +870,7 @@ class ImageTests(unittest.TestCase):
         return ydl, ie
 
     def test_named_collection_uses_list_folders(self):
+        """id: ADR-0003"""
         ydl, ie = self._logged_in()
         calls = []
 
@@ -897,6 +921,7 @@ class ImageTests(unittest.TestCase):
         self.assertFalse(any(url.endswith("/feed/saved/posts/") for url in calls))
 
     def test_collection_url_does_not_list_every_collection(self):
+        """id: ADR-0003"""
         ydl, ie = self._logged_in()
         calls = []
 
@@ -929,6 +954,7 @@ class ImageTests(unittest.TestCase):
         )
 
     def test_saved_feed_stays_out_of_a_list_folder(self):
+        """id: ADR-0003"""
         ydl, ie = self._logged_in()
         calls = []
 
@@ -961,6 +987,7 @@ class ImageTests(unittest.TestCase):
 
 class LayoutAndArchiveTests(unittest.TestCase):
     def test_reels_carousel_drops_feed_video_slides(self):
+        """id: ADR-0003"""
         from yt_dlp import YoutubeDL
 
         ydl = YoutubeDL({"quiet": True, "no_warnings": True})
@@ -1008,6 +1035,7 @@ class LayoutAndArchiveTests(unittest.TestCase):
         self.assertEqual(saved[0]["uploader"], "NASA")
 
     def test_single_post_and_carousel_share_the_username_folder(self):
+        """id: ADR-0003"""
         from yt_dlp import YoutubeDL
 
         ydl = YoutubeDL({"quiet": True, "no_warnings": True})
@@ -1073,6 +1101,7 @@ class LayoutAndArchiveTests(unittest.TestCase):
         )
 
     def test_shared_archive_skips_an_id_recorded_by_another_instagram_command(self):
+        """id: ADR-0003"""
         import tempfile
 
         from yt_dlp import YoutubeDL
@@ -1131,6 +1160,7 @@ class LayoutAndArchiveTests(unittest.TestCase):
             )
 
     def test_config_skips_playlist_metafiles_and_post_by_folders(self):
+        """id: ADR-0003"""
         import tempfile
 
         from yt_dlp import YoutubeDL
@@ -1218,12 +1248,14 @@ class LayoutAndArchiveTests(unittest.TestCase):
 
 class RegistrationTests(unittest.TestCase):
     def test_stock_instagram_extractor_does_not_claim_saved(self):
+        """id: ADR-0006"""
         from yt_dlp.extractor.instagram import InstagramIE
 
         self.assertFalse(InstagramIE.suitable("https://www.instagram.com/ada/saved/"))
         self.assertTrue(InstagramIE.suitable("https://www.instagram.com/reel/Cabc123/"))
 
     def test_plugin_is_discovered_and_does_not_steal_reels(self):
+        """id: ADR-0006"""
         from yt_dlp import YoutubeDL
 
         def matches(ie, url):

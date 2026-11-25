@@ -15,6 +15,7 @@ def load_entrypoint():
 
 class EntrypointTests(unittest.TestCase):
     def test_docstring_names_both_jars(self):
+        """id: ADR-0001"""
         text = load_entrypoint().__doc__ or ""
         self.assertIn("instagram/cookies.txt", text)
         self.assertIn("youtube/cookies.txt", text)
@@ -22,6 +23,7 @@ class EntrypointTests(unittest.TestCase):
         self.assertIn("~/.local/share/reelbox/youtube/cookies.txt", text)
 
     def test_rewrites_the_read_only_cookie_path(self):
+        """id: ADR-0001"""
         entry = load_entrypoint()
         argv = entry.rewrite_cookie_args(
             [
@@ -42,6 +44,7 @@ class EntrypointTests(unittest.TestCase):
         )
 
     def test_leaves_other_cookie_paths_alone(self):
+        """id: ADR-0001"""
         entry = load_entrypoint()
         argv = entry.rewrite_cookie_args(
             ["--cookies", "/elsewhere/cookies.txt", "https://example.com/a"]
@@ -51,11 +54,13 @@ class EntrypointTests(unittest.TestCase):
         )
 
     def test_rewrites_the_equals_form(self):
+        """id: ADR-0001"""
         entry = load_entrypoint()
         argv = entry.rewrite_cookie_args(["--cookies=/cookies/cookies.txt"])
         self.assertEqual(argv, ["--cookies=/tmp/cookies.txt"])
 
     def test_stages_the_jar_only_when_the_command_reads_it(self):
+        """id: ADR-0001"""
         entry = load_entrypoint()
         self.assertTrue(
             entry.uses_cookie_mount(
@@ -71,6 +76,7 @@ class EntrypointTests(unittest.TestCase):
         )
 
     def test_cache_directory_follows_xdg_cache_home(self):
+        """id: ADR-0002"""
         entry = load_entrypoint()
         previous = os.environ.get("XDG_CACHE_HOME")
         os.environ["XDG_CACHE_HOME"] = "/var/xdg/reelbox/"
@@ -84,6 +90,7 @@ class EntrypointTests(unittest.TestCase):
         self.assertEqual(entry.cache_directory(), "/tmp/cache")
 
     def test_ensure_cache_directory_creates_the_xdg_cache(self):
+        """id: ADR-0002"""
         entry = load_entrypoint()
         previous = os.environ.get("XDG_CACHE_HOME")
         with tempfile.TemporaryDirectory() as directory:

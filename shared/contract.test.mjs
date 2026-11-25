@@ -1,3 +1,4 @@
+// id: ADR-0004
 // Client side of the shared contract. The cases live next to this file.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";

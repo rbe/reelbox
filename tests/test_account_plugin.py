@@ -66,6 +66,7 @@ def _ie(include=None):
 
 class RegistrationTests(unittest.TestCase):
     def test_plugin_is_discovered_for_the_reels_tab(self):
+        """id: ADR-0006"""
         from yt_dlp import YoutubeDL
 
         with YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
@@ -96,6 +97,7 @@ class RegistrationTests(unittest.TestCase):
 
 class UrlTests(unittest.TestCase):
     def test_posts_and_reels_tabs_match(self):
+        """id: ADR-0003"""
         for url in (
             "https://www.instagram.com/nasa/reels/",
             "https://www.instagram.com/nasa/reels",
@@ -107,6 +109,7 @@ class UrlTests(unittest.TestCase):
             self.assertFalse(InstagramUserIE.suitable(url), url)
 
     def test_other_instagram_urls_are_left_alone(self):
+        """id: ADR-0003"""
         for url in (
             "https://www.instagram.com/nasa/",
             "https://www.instagram.com/nasa/saved/",
@@ -123,11 +126,13 @@ class UrlTests(unittest.TestCase):
             self.assertFalse(InstagramAccountIE.suitable(url), url)
 
     def test_a_single_reel_stays_on_the_post_extractor(self):
+        """id: ADR-0003"""
         url = "https://www.instagram.com/reel/Cabc123/"
         self.assertTrue(InstagramIE.suitable(url))
         self.assertFalse(InstagramAccountIE.suitable(url))
 
     def test_groups(self):
+        """id: ADR-0003"""
         match = InstagramAccountIE._match_valid_url(
             "https://www.instagram.com/nasa/reels/?hl=en"
         )
@@ -137,6 +142,7 @@ class UrlTests(unittest.TestCase):
 
 class FilterTests(unittest.TestCase):
     def test_reels_keep_clips_only(self):
+        """id: ADR-0003"""
         reel = _api_video(1, "https://cdn.example/r.mp4", "clips")
         feed = _api_video(2, "https://cdn.example/f.mp4", "feed")
         photo = _api_photo(3, "https://cdn.example/p.jpg")
@@ -146,6 +152,7 @@ class FilterTests(unittest.TestCase):
         self.assertIsNone(prepare_account_media(photo, "reels", from_clips=True))
 
     def test_clips_tab_without_product_type_counts_as_a_reel(self):
+        """id: ADR-0003"""
         bare = _api_video(4, "https://cdn.example/b.mp4", product_type="")
         bare["product_type"] = ""
         self.assertIsNone(prepare_account_media(bare, "reels"))
@@ -154,10 +161,12 @@ class FilterTests(unittest.TestCase):
         self.assertIs(prepare_account_media(bare, "videos", from_clips=True)["pk"], 4)
 
     def test_mark_clip_does_not_turn_a_photo_into_a_reel(self):
+        """id: ADR-0003"""
         photo = _mark_clip(_api_photo(5, "https://cdn.example/p.jpg"))
         self.assertNotEqual(photo.get("product_type"), "clips")
 
     def test_videos_skip_photos_and_all_keeps_them(self):
+        """id: ADR-0003"""
         photo = _api_photo(6, "https://cdn.example/p.jpg")
         video = _api_video(7, "https://cdn.example/v.mp4")
         self.assertIsNone(prepare_account_media(photo, "videos"))
@@ -167,6 +176,7 @@ class FilterTests(unittest.TestCase):
 
 class ExtractTests(unittest.TestCase):
     def test_reels_reads_the_reels_tab_only(self):
+        """id: ADR-0003"""
         ie = _ie("reels")
         calls = []
 
@@ -202,6 +212,7 @@ class ExtractTests(unittest.TestCase):
         self.assertTrue(entries[0]["formats"][0]["url"].endswith(".mp4"))
 
     def test_videos_skip_photos_and_duplicate_reels(self):
+        """id: ADR-0003"""
         ie = _ie("videos")
         reel = _api_video(21, "https://cdn.example/r.mp4", "clips")
         ie._lookup_user = lambda username: ("42", "nasa")
@@ -226,6 +237,7 @@ class ExtractTests(unittest.TestCase):
         )
 
     def test_all_splits_videos_and_images(self):
+        """id: ADR-0003"""
         ie = _ie("all")
         ie._lookup_user = lambda username: ("42", "NASA")
         ie._paginate_feed = lambda *_a, **_k: iter(
@@ -249,6 +261,7 @@ class ExtractTests(unittest.TestCase):
         self.assertTrue(all(item["playlist_id"] == "NASA" for item in entries))
 
     def test_none_matched_is_an_error(self):
+        """id: ADR-0003"""
         ie = _ie("reels")
         ie._lookup_user = lambda username: ("42", username)
         ie._paginate_clips = lambda *_a, **_k: iter(
@@ -265,6 +278,7 @@ class ExtractTests(unittest.TestCase):
         self.assertIn("include=reels", str(caught.exception))
 
     def test_carousel_slides_go_to_videos_and_images(self):
+        """id: ADR-0003"""
         ydl = _ydl("all")
         ie = LoggedIn(ydl)
         carousel = {
@@ -291,6 +305,7 @@ class ExtractTests(unittest.TestCase):
         self.assertEqual(info["extractor_key"], "InstagramAccount")
 
     def test_reels_mode_drops_feed_video_slides(self):
+        """id: ADR-0003"""
         ie = _ie("reels")
         bare = {
             "pk": 9300003,
@@ -325,6 +340,7 @@ class ExtractTests(unittest.TestCase):
         self.assertEqual(strict_urls, ["https://cdn.example/reel.mp4"])
 
     def test_video_mode_drops_photo_slides(self):
+        """id: ADR-0003"""
         ie = _ie("videos")
         carousel = {
             "pk": 9200000,
@@ -343,6 +359,7 @@ class ExtractTests(unittest.TestCase):
         self.assertTrue(info["entries"][0]["formats"][0]["url"].endswith(".mp4"))
 
     def test_saved_folder_names_stay_the_default(self):
+        """id: ADR-0003"""
         info = attach_images(
             {
                 "id": "VID",
@@ -354,6 +371,7 @@ class ExtractTests(unittest.TestCase):
         self.assertEqual(info["playlist_title"], "saved videos")
 
     def test_lookup_refuses_a_different_account(self):
+        """id: ADR-0003"""
         ie = _ie()
 
         def fake(_url, _video_id, **_kwargs):
@@ -365,12 +383,14 @@ class ExtractTests(unittest.TestCase):
         self.assertIn("@other", str(caught.exception))
 
     def test_lookup_requires_a_numeric_id(self):
+        """id: ADR-0003"""
         ie = _ie()
         ie._download_json = lambda *_a, **_k: {"data": {"user": {"username": "nasa"}}}
         with self.assertRaises(ExtractorError):
             ie._lookup_user("nasa")
 
     def test_reels_request_posts_to_the_clips_endpoint(self):
+        """id: ADR-0003"""
         ie = _ie()
         seen = {}
 
@@ -391,6 +411,7 @@ class ExtractTests(unittest.TestCase):
         self.assertNotIn(b"max_id=", seen["data"])
 
     def test_clips_pagination_sends_the_next_cursor(self):
+        """id: ADR-0003"""
         ie = _ie()
         bodies = []
 
@@ -408,6 +429,7 @@ class ExtractTests(unittest.TestCase):
         self.assertIn(b"max_id=cursor-2", bodies[1])
 
     def test_posts_request_reads_that_users_feed(self):
+        """id: ADR-0003"""
         ie = _ie()
         seen = {}
 
@@ -422,11 +444,13 @@ class ExtractTests(unittest.TestCase):
         self.assertEqual(seen["query"].get("count"), 12)
 
     def test_bad_include_is_rejected(self):
+        """id: ADR-0003"""
         ie = _ie("memes")
         with self.assertRaises(ExtractorError):
             ie._include_mode("posts")
 
     def test_paths_and_archive_ids(self):
+        """id: ADR-0003"""
         from yt_dlp import YoutubeDL
         from yt_dlp.utils import make_archive_id
 
@@ -483,6 +507,7 @@ class ExtractTests(unittest.TestCase):
         self.assertNotIn("saved images", "\n".join(paths))
 
     def test_archive_skips_a_repeated_id(self):
+        """id: ADR-0003"""
         import tempfile
 
         from yt_dlp import YoutubeDL
@@ -531,6 +556,7 @@ class ExtractTests(unittest.TestCase):
             )
 
     def test_video_match_filter_drops_a_photo(self):
+        """id: ADR-0003"""
         import tempfile
 
         from yt_dlp import YoutubeDL

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# id: ADR-0001
+# id: ADR-0002
 # Host-side checks for the wrapper. No Podman and no network.
 set -euo pipefail
 
