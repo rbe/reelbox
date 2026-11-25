@@ -1,0 +1,23 @@
+name: reelbox
+version: 0.1.0
+targets:
+  - claude
+dependencies:
+  apm:
+    - git: rbe/ralfskills
+      skills:
+        - plan
+        - develop
+        - review
+        - release
+        - record
+        - project-report
+        - project-setup
+        - github-pipeline
+        - migrate-docs
+        - python
+        - node
+        - shell
+        - security
+        - privacy
+        - api-design

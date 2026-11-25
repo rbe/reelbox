@@ -8,7 +8,6 @@ pydeps/
 reports/
 dist/
 build/
-.claude/
 __pycache__/
 *.pyc
 *.pyo
@@ -24,3 +23,7 @@ client/dist/
 client/src/generated.ts
 client/src/openapi.json
 *.tgz
+
+
+# APM dependencies
+apm_modules/
