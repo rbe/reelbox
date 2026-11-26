@@ -110,14 +110,6 @@ Each line is `name | id | url`. Download one collection by name:
 
 A collection URL works in that same place, or as the only argument. That list uses `Posts by <username>/<collection>/saved videos` and `saved images`.
 
-If files are still in the previous folders, move them once into the paths above:
-
-```bash
-scripts/move-instagram-lists-once.sh
-```
-
-That script is one-time. It is not a `reelbox` command. Run it, check the folders, then delete `scripts/move-instagram-lists-once.sh`. Pass another directory if your downloads are not `./downloads`. A leading `~` is expanded, and `DOWNLOADS` is used when you omit the directory. It reads each local `.info.json`. `Post by` is folded into `Posts by`. When the info json names no list, the file stays directly under `Posts by <account>`. When it names no account, the file stays. The `.info.json` and any transcript with the same stem move with the video or image. It does not change `downloads/instagram/.archive.txt`. YouTube has no old list layout, so those files are left alone. The folder comes from `channel`, the username. `uploader` is only a fallback when the info json has no username, and that value may be a display name. New downloads use the username.
-
 ### Videos and images
 
 `INCLUDE` filters the saved feed. Videos and photos use different folders under `Posts by <username>`:
@@ -393,8 +385,6 @@ server/plugins/instagram-saved/
 server/api.py                  HTTP API. python3 -m server
 shared/openapi.json            HTTP contract
 client/                        @rbe/reelbox-client
-scripts/move-instagram-lists-once.sh
-                               one-time collection move, then delete this file
 secrets/cookies.txt.example    shape of a jar, not a session
 ~/.config/reelbox/             config. $XDG_CONFIG_HOME/reelbox when that is set
 ~/.local/share/reelbox/instagram/cookies.txt

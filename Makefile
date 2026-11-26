@@ -30,7 +30,7 @@ PREFIX ?= $(HOME)/.local
 # run in SHELL_TEST_IMAGE.
 PYDEPS = pydeps
 UNIT_TESTS = $(wildcard tests/test_*.py tests/*/test_*.py)
-SHELL_TESTS = tests/test_reelbox.sh tests/test_move_instagram_lists.sh tests/test_pipeline.sh
+SHELL_TESTS = tests/test_reelbox.sh tests/test_pipeline.sh
 SHELL_TEST_IMAGE ?= docker.io/library/python:3.13
 PYTHON_TEST = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) \
 	-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/work/$(PYDEPS):/work \
