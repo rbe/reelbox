@@ -383,7 +383,7 @@ make cleanup-actions-artifacts       delete artifacts at least one hour old, exc
 .claude/skills/                skills that APM installs from rbe/ralfskills (apm.yml, apm.lock.yaml)
 CLAUDE.md                      the entry file for an agent
 Containerfile                  Python 3.13, ffmpeg, yt-dlp, deno, faster-whisper
-Makefile                       includes .claude/skills/github-pipeline/sdlc.mk; adds install
+Makefile                       includes .claude/skills/r-github-pipeline/sdlc.mk; adds install
 reelbox                        checkout command; runs server/reelbox
 server/reelbox                 host-side Podman wrapper; make install copies this file
 server/image/transcribe.py     speech-to-text, CPU only

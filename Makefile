@@ -1,5 +1,5 @@
 # Reelbox image. The Makefile is the interface.
-# .claude/skills/github-pipeline/sdlc.mk is the shared pipeline. It
+# .claude/skills/r-github-pipeline/sdlc.mk is the shared pipeline. It
 # includes the Make contract of project-setup. help is the default goal.
 # A laptop and CI run the same targets. Downloads stay on ./reelbox.
 # Every tool runs in Podman. The host needs make, git, and Podman.
@@ -49,15 +49,15 @@ RUFF_EXCLUDES = --exclude .claude --exclude apm_modules --exclude build --exclud
 FORMAT_CMD = podman run --rm -v "$(CURDIR)":/io:Z -w /io $(RUFF_IMAGE) format --check $(RUFF_EXCLUDES)
 FORMAT_FIX_CMD = podman run --rm -v "$(CURDIR)":/io:Z -w /io $(RUFF_IMAGE) format $(RUFF_EXCLUDES)
 LINT_CMD = podman run --rm -v "$(CURDIR)":/io:Z -w /io $(RUFF_IMAGE) check $(RUFF_EXCLUDES)
-TEST_CHANGED_CMD = $(PYTHON_TEST) .claude/skills/project-report/scripts/changed_tests.py
+TEST_CHANGED_CMD = $(PYTHON_TEST) .claude/skills/r-project-report/scripts/changed_tests.py
 COVERAGE_CMD = set -eu; \
 	base=$$(git merge-base HEAD origin/$(DEFAULT_BRANCH) 2>/dev/null || git merge-base HEAD $(DEFAULT_BRANCH) 2>/dev/null || git rev-parse -q --verify HEAD 2>/dev/null || git hash-object -t tree /dev/null); \
 	git add -N .; \
 	git diff "$$base" > build/coverage/change.diff; \
-	podman run --rm -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 $(PODMAN_NET_ARGS) -v "$(CURDIR)":/work:Z -w /work $(PYTHON_IMAGE) sh -c 'set -eu; pip install --disable-pip-version-check --root-user-action=ignore -q --target /tmp/py "coverage==$(COVERAGE_VERSION)"; PYTHONPATH=/tmp/py:/work/$(PYDEPS):/work python3 .claude/skills/project-report/scripts/cover_tests.py $(UNIT_TESTS)'; \
+	podman run --rm -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 $(PODMAN_NET_ARGS) -v "$(CURDIR)":/work:Z -w /work $(PYTHON_IMAGE) sh -c 'set -eu; pip install --disable-pip-version-check --root-user-action=ignore -q --target /tmp/py "coverage==$(COVERAGE_VERSION)"; PYTHONPATH=/tmp/py:/work/$(PYDEPS):/work python3 .claude/skills/r-project-report/scripts/cover_tests.py $(UNIT_TESTS)'; \
 	REPORT=build/coverage/coverage.xml $(DIFF_COVER)
 
-include .claude/skills/github-pipeline/sdlc.mk
+include .claude/skills/r-github-pipeline/sdlc.mk
 
 # Project targets.
 
@@ -126,7 +126,7 @@ _test:
 	exit $$status
 
 # One target for the Python tooling, every step through Podman:
-# 1. .coveragerc from the python skill and .editorconfig from
+# 1. .coveragerc from the r-python skill and .editorconfig from
 #    project-setup, each one when missing
 # 2. build/, __pycache__/, *.pyc, .ruff_cache/, and .venv/ in .gitignore,
 #    each line when missing
@@ -136,8 +136,8 @@ _test:
 .PHONY: python-tooling
 python-tooling: ## Set up .coveragerc, EditorConfig, and .gitignore, then format
 	@set -eu; \
-	if [ ! -f .coveragerc ]; then cp .claude/skills/python/templates/coveragerc .coveragerc; fi; \
-	if [ ! -f .editorconfig ]; then cp .claude/skills/project-setup/templates/editorconfig .editorconfig; fi; \
+	if [ ! -f .coveragerc ]; then cp .claude/skills/r-python/templates/coveragerc .coveragerc; fi; \
+	if [ ! -f .editorconfig ]; then cp .claude/skills/r-project-setup/templates/editorconfig .editorconfig; fi; \
 	touch .gitignore; \
 	for line in build/ __pycache__/ '*.pyc' .ruff_cache/ .venv/; do \
 	  if ! grep -qx "$$line" .gitignore; then printf '%s\n' "$$line" >> .gitignore; fi; \
