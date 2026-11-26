@@ -279,7 +279,8 @@ if grep -q 'always()' <<<"$publish_body"; then
   fi
 fi
 printf '%s\n' "$publish_body" | grep -q "github.event.repository.default_branch" || fail "publish is not limited to the default branch"
-printf '%s\n' "$publish_body" | grep -q "github.event_name == 'push'" || fail "a push to main does not publish"
+printf '%s\n' "$publish_body" | grep -q "github.event_name == 'push'" || fail "a push to main cannot publish when AUTO_PUBLISH is true"
+printf '%s\n' "$publish_body" | grep -q "vars.AUTO_PUBLISH == 'true'" || fail "a push to main publishes without AUTO_PUBLISH"
 printf '%s\n' "$publish_body" | grep -q "inputs.job == 'publish-container'" || fail "workflow_dispatch cannot publish"
 if printf '%s\n' "$publish_body" | grep -q "refs/heads/master"; then
   fail "a push to master publishes"

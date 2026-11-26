@@ -58,6 +58,8 @@ COVERAGE_CMD = set -eu; \
 	REPORT=build/coverage/coverage.xml $(DIFF_COVER)
 
 include .claude/skills/r-github-pipeline/sdlc.mk
+include .claude/skills/r-python/python.mk
+include .claude/skills/r-node/node.mk
 
 # Project targets.
 
@@ -124,22 +126,3 @@ _test:
 	if [ "$$status" -eq 0 ]; then word=passed; else word=failed; fi; \
 	printf '# test\n\nStatus: %s\n\nUnittest, coverage, and the shell tests.\n' "$$word" > build/summaries/test.md; \
 	exit $$status
-
-# One target for the Python tooling, every step through Podman:
-# 1. .coveragerc from the r-python skill and .editorconfig from
-#    project-setup, each one when missing
-# 2. build/, __pycache__/, *.pyc, .ruff_cache/, and .venv/ in .gitignore,
-#    each line when missing
-# 3. make format-fix, so make format passes from the first commit
-# Ruff and diff-cover are container images, so nothing is installed.
-# A file already in the project stays as it is.
-.PHONY: python-tooling
-python-tooling: ## Set up .coveragerc, EditorConfig, and .gitignore, then format
-	@set -eu; \
-	if [ ! -f .coveragerc ]; then cp .claude/skills/r-python/templates/coveragerc .coveragerc; fi; \
-	if [ ! -f .editorconfig ]; then cp .claude/skills/r-project-setup/templates/editorconfig .editorconfig; fi; \
-	touch .gitignore; \
-	for line in build/ __pycache__/ '*.pyc' .ruff_cache/ .venv/; do \
-	  if ! grep -qx "$$line" .gitignore; then printf '%s\n' "$$line" >> .gitignore; fi; \
-	done; \
-	$(MAKE) --no-print-directory format-fix
