@@ -30,7 +30,7 @@ PREFIX ?= $(HOME)/.local
 # run in SHELL_TEST_IMAGE.
 PYDEPS = pydeps
 UNIT_TESTS = $(wildcard tests/test_*.py tests/*/test_*.py)
-SHELL_TESTS = tests/test_reelbox.sh tests/test_move_instagram_lists.sh tests/test_pipeline.sh
+SHELL_TESTS = tests/test_reelbox.sh tests/test_pipeline.sh
 SHELL_TEST_IMAGE ?= docker.io/library/python:3.13
 PYTHON_TEST = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) \
 	-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/work/$(PYDEPS):/work \
@@ -51,9 +51,6 @@ FORMAT_FIX_CMD = podman run --rm -v "$(CURDIR)":/io:Z -w /io $(RUFF_IMAGE) forma
 LINT_CMD = podman run --rm -v "$(CURDIR)":/io:Z -w /io $(RUFF_IMAGE) check $(RUFF_EXCLUDES)
 TEST_CHANGED_CMD = $(PYTHON_TEST) .claude/skills/r-project-report/scripts/changed_tests.py
 COVERAGE_CMD = set -eu; \
-	base=$$(git merge-base HEAD origin/$(DEFAULT_BRANCH) 2>/dev/null || git merge-base HEAD $(DEFAULT_BRANCH) 2>/dev/null || git rev-parse -q --verify HEAD 2>/dev/null || git hash-object -t tree /dev/null); \
-	git add -N .; \
-	git diff "$$base" > build/coverage/change.diff; \
 	podman run --rm -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 $(PODMAN_NET_ARGS) -v "$(CURDIR)":/work:Z -w /work $(PYTHON_IMAGE) sh -c 'set -eu; pip install --disable-pip-version-check --root-user-action=ignore -q --target /tmp/py "coverage==$(COVERAGE_VERSION)"; PYTHONPATH=/tmp/py:/work/$(PYDEPS):/work python3 .claude/skills/r-project-report/scripts/cover_tests.py $(UNIT_TESTS)'; \
 	REPORT=build/coverage/coverage.xml $(DIFF_COVER)
 

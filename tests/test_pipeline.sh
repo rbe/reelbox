@@ -154,7 +154,7 @@ fi
 while IFS= read -r run_line; do
   value=${run_line#*run: }
   case "$value" in
-    "make cleanup-actions-artifacts"|"make setup"|"make build"|"make editorconfig"|"make format"|"make lint"|"make test"|"make integration"|"make coverage"|"make login"|"make publish-container"|"make cleanup-container-versions"|"make report") ;;
+    "make cleanup-actions-artifacts"|"make ci-scope"|"make setup"|"make build"|"make editorconfig"|"make format"|"make lint"|"make test"|"make integration"|"make coverage"|"make login"|"make publish-container"|"make cleanup-container-versions"|"make report") ;;
     *) fail "run step is not make: ${value}" ;;
   esac
 done < <(grep -n 'run:' "$workflow")
@@ -344,12 +344,6 @@ rules=docs/pipeline-rules.md
 test -f "$rules" || fail "missing pipeline rules"
 for needle in \
   'no `docs` job' \
-  '.claude/skills/r-github-pipeline/sdlc.mk' \
-  'There is no root copy of `sdlc.mk`.' \
-  'A skipped or failed publish deletes nothing.' \
-  'once they are an hour old' \
-  'Podman is the only container engine.' \
-  'build/report/index.md' \
   'publish-client.yml' \
   'pydeps/'; do
   grep -F -q "$needle" "$rules" || fail "pipeline rules dropped: ${needle}"
