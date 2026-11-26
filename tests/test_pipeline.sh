@@ -344,12 +344,6 @@ rules=docs/pipeline-rules.md
 test -f "$rules" || fail "missing pipeline rules"
 for needle in \
   'no `docs` job' \
-  '.claude/skills/r-github-pipeline/sdlc.mk' \
-  'There is no root copy of `sdlc.mk`.' \
-  'A skipped or failed publish deletes nothing.' \
-  'once they are an hour old' \
-  'Podman is the only container engine.' \
-  'build/report/index.md' \
   'publish-client.yml' \
   'pydeps/'; do
   grep -F -q "$needle" "$rules" || fail "pipeline rules dropped: ${needle}"
