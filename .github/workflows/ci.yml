@@ -14,8 +14,8 @@
 # version that still has latest or any tag other than
 # MAJOR.MINOR.PATCH-<run>. A skipped or failed publish deletes nothing.
 # report is last and still runs when an earlier job fails or is skipped.
-# The Make contract is the project-setup skill. The shared makefile is
-# .claude/skills/github-pipeline/sdlc.mk. The test job runs the six
+# The Make contract is the r-project-setup skill. The shared makefile is
+# .claude/skills/r-github-pipeline/sdlc.mk. The test job runs the six
 # gates: editorconfig, format, lint, test, integration, and coverage.
 # Every step is checkout, artifact transfer, or make. Registry login is make login.
 

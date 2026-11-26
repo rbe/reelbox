@@ -2,7 +2,7 @@
 # id: ADR-0007
 # The contract test of the pipeline: ci.yml, the Makefile include, and
 # the image ignore files. The client package has its own workflow.
-# .claude/skills/github-pipeline/sdlc.mk comes from ralfskills and has
+# .claude/skills/r-github-pipeline/sdlc.mk comes from ralfskills and has
 # its own tests there.
 set -euo pipefail
 
@@ -18,7 +18,7 @@ workflow=.github/workflows/ci.yml
 client_workflow=.github/workflows/publish-client.yml
 test -f "$workflow" || fail "missing $workflow"
 test -f "$client_workflow" || fail "missing the client publish workflow"
-test -f .claude/skills/github-pipeline/sdlc.mk || fail "missing the installed sdlc.mk"
+test -f .claude/skills/r-github-pipeline/sdlc.mk || fail "missing the installed sdlc.mk"
 test ! -e sdlc.mk || fail "a root copy of sdlc.mk is back"
 test -f Makefile || fail "missing Makefile"
 
@@ -41,9 +41,9 @@ if grep -q 'publish-client.yml' "$workflow"; then
 fi
 
 # include the installed sdlc.mk before any recipe, so help stays the default goal.
-include_line=$(grep -n '^include .claude/skills/github-pipeline/sdlc.mk$' Makefile | head -1 | cut -d: -f1)
+include_line=$(grep -n '^include .claude/skills/r-github-pipeline/sdlc.mk$' Makefile | head -1 | cut -d: -f1)
 if [[ -z "$include_line" ]]; then
-  fail "Makefile does not include .claude/skills/github-pipeline/sdlc.mk"
+  fail "Makefile does not include .claude/skills/r-github-pipeline/sdlc.mk"
 fi
 # A recipe line starts with a tab and does not continue a variable line.
 first_recipe=$(awk '/^\t/ && !cont {print NR; exit} {cont = /\\$/}' Makefile)
@@ -343,7 +343,7 @@ rules=docs/pipeline-rules.md
 test -f "$rules" || fail "missing pipeline rules"
 for needle in \
   'no `docs` job' \
-  '.claude/skills/github-pipeline/sdlc.mk' \
+  '.claude/skills/r-github-pipeline/sdlc.mk' \
   'There is no root copy of `sdlc.mk`.' \
   'A skipped or failed publish deletes nothing.' \
   'once they are an hour old' \
