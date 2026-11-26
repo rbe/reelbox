@@ -154,7 +154,7 @@ fi
 while IFS= read -r run_line; do
   value=${run_line#*run: }
   case "$value" in
-    "make cleanup-actions-artifacts"|"make setup"|"make build"|"make editorconfig"|"make format"|"make lint"|"make test"|"make integration"|"make coverage"|"make login"|"make publish-container"|"make cleanup-container-versions"|"make report") ;;
+    "make cleanup-actions-artifacts"|"make ci-scope"|"make setup"|"make build"|"make editorconfig"|"make format"|"make lint"|"make test"|"make integration"|"make coverage"|"make login"|"make publish-container"|"make cleanup-container-versions"|"make report") ;;
     *) fail "run step is not make: ${value}" ;;
   esac
 done < <(grep -n 'run:' "$workflow")
