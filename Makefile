@@ -40,18 +40,27 @@ SHELL_TEST = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID)
 	-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/work/$(PYDEPS) \
 	-v "$(CURDIR)":/work:Z -w /work \
 	$(SHELL_TEST_IMAGE) sh -c 'git config --global --add safe.directory /work && exec bash "$$0"'
+# Host mode (TOOLS=host of r-project-setup): the unit tests and the shell tests
+# run from PATH, for a machine without Podman, such as a cloud session.
+PYDEPS_PIP = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) -e HOME=/tmp $(PODMAN_NET_ARGS) \
+	-v "$(CURDIR)":/work:Z -w /work $(PYTHON_IMAGE)
+ifeq ($(TOOLS),host)
+PYDEPS_PIP = env
+PYTHON_TEST = env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(CURDIR)/$(PYDEPS):$(CURDIR)" python3
+SHELL_TEST = env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(CURDIR)/$(PYDEPS)" bash
+endif
 
 SETUP_CMD = @$(call SDLC_LOG,setup,_setup)
 BUILD_CMD = true && $(MAKE) --no-print-directory image-ci
 TEST_CMD = @$(call SDLC_LOG,test,_test)
 INTEGRATION_CMD = true
 RUFF_EXCLUDES = --exclude .claude --exclude apm_modules --exclude build --exclude docs --exclude .git --exclude .venv --exclude $(PYDEPS) --exclude client
-FORMAT_CMD = podman run --rm -v "$(CURDIR)":/io:Z -w /io $(RUFF_IMAGE) format --check $(RUFF_EXCLUDES)
-FORMAT_FIX_CMD = podman run --rm -v "$(CURDIR)":/io:Z -w /io $(RUFF_IMAGE) format $(RUFF_EXCLUDES)
-LINT_CMD = podman run --rm -v "$(CURDIR)":/io:Z -w /io $(RUFF_IMAGE) check $(RUFF_EXCLUDES)
+FORMAT_CMD = $(RUFF) format --check $(RUFF_EXCLUDES)
+FORMAT_FIX_CMD = $(RUFF) format $(RUFF_EXCLUDES)
+LINT_CMD = $(RUFF) check $(RUFF_EXCLUDES)
 TEST_CHANGED_CMD = $(PYTHON_TEST) .claude/skills/r-project-report/scripts/changed_tests.py
 COVERAGE_CMD = set -eu; \
-	podman run --rm -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 $(PODMAN_NET_ARGS) -v "$(CURDIR)":/work:Z -w /work $(PYTHON_IMAGE) sh -c 'set -eu; pip install --disable-pip-version-check --root-user-action=ignore -q --target /tmp/py "coverage==$(COVERAGE_VERSION)"; PYTHONPATH=/tmp/py:/work/$(PYDEPS):/work python3 .claude/skills/r-project-report/scripts/cover_tests.py $(UNIT_TESTS)'; \
+	$(COVERAGE_PYTHON) -c 'import runpy, sys; sys.path[:0] = ["$(PYDEPS)"]; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' .claude/skills/r-project-report/scripts/cover_tests.py $(UNIT_TESTS); \
 	REPORT=build/coverage/coverage.xml $(DIFF_COVER)
 
 include .claude/skills/r-github-pipeline/sdlc.mk
@@ -95,8 +104,7 @@ _setup:
 		exit 1; \
 	fi; \
 	mkdir -p "$(PYDEPS)" build/summaries; \
-	podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) -e HOME=/tmp $(PODMAN_NET_ARGS) \
-		-v "$(CURDIR)":/work:Z -w /work $(PYTHON_IMAGE) \
+	$(PYDEPS_PIP) \
 		pip install --disable-pip-version-check --root-user-action=ignore --target "$(PYDEPS)" --upgrade \
 		"yt-dlp==$(YT_DLP_VERSION)" "coverage==$(COVERAGE_VERSION)"; \
 	printf '%s\n' "$(YT_DLP_VERSION)" > "$(PYDEPS)/installed.stamp"; \
