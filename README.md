@@ -245,7 +245,7 @@ WHISPER_MODEL=medium ./reelbox transcribe
 
 ## What the wrapper runs
 
-`make build` builds from the `Containerfile` with Podman. The tag is `reelbox:local`, and the target writes `build/image/reelbox-image.tar`. That archive name is not published. `make publish-container` loads the archive and pushes `MAJOR.MINOR.PATCH-<run>`. It also pushes `latest` on the default branch.
+`make build` builds from the `Containerfile` with Podman. The tag is `reelbox:local`, and the target writes `build/image/reelbox-image.tar`. That archive name is not published, and it holds one architecture. `make publish-container` builds the image again for `linux/amd64` and `linux/arm64` and pushes the manifest list as `MAJOR.MINOR.PATCH-<run>`. It also pushes `latest` on the default branch.
 
 `$DOWNLOADS` is the host downloads directory. Unset, it is the `downloads` folder next to `reelbox`.
 
