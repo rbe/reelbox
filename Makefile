@@ -44,7 +44,7 @@ SHELL_TEST = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID)
 # run from PATH, for a machine without Podman, such as a cloud session.
 PYDEPS_PIP = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) -e HOME=/tmp $(PODMAN_NET_ARGS) \
 	-v "$(CURDIR)":/work:Z -w /work $(PYTHON_IMAGE)
-ifeq ($(TOOLS),host)
+ifeq ($(value TOOLS),host)
 PYDEPS_PIP = env
 PYTHON_TEST = env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(CURDIR)/$(PYDEPS):$(CURDIR)" python3
 SHELL_TEST = env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(CURDIR)/$(PYDEPS)" bash
