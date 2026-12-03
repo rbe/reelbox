@@ -31,5 +31,3 @@ apm_modules/
 *.tar
 data/
 .env.*
-docs/adr/index.toon
-docs/skill-index.toon

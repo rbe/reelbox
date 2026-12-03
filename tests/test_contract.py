@@ -1,4 +1,7 @@
-"""The image test run executes the shared HTTP contract."""
+"""The image test run executes the shared HTTP contract.
+
+id: ADR-0004
+"""
 
 import importlib.util
 from pathlib import Path
