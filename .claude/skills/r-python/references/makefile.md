@@ -14,6 +14,7 @@ pytest:
 
 Image:
 
+- To add `-e`, `-v`, or another `PYTHONPATH` to `$(PYTHON)`, set `PYTHON_RUN_ARGS`. Do not copy the `podman run` line, because host mode would not reach the copy.
 - Set `PYTHON_IMAGE` before the include. `r-project-setup` gives the default.
 
 Targets:
