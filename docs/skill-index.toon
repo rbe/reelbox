@@ -7,4 +7,4 @@ skill_index[9]{name,kind,order,files,names,stages}:
   r-performance,check,60,,,r-plan;r-review
   r-node,language,,js;jsx;ts;tsx;mjs;cjs,,r-develop
   r-python,language,,py,,r-develop
-  r-shell,language,,sh,Makefile,r-develop
+  r-shell,language,,sh;bash;bats,Makefile,r-develop
