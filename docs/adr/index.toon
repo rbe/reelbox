@@ -1,0 +1,7 @@
+adr_index[6]{id,status,title,adrs,skills,roadmap}:
+  ADR-0001,Accepted,"Cookie jars stay on the host, one jar for each provider",,r-security;r-privacy;r-python;r-shell;r-develop;r-review,
+  ADR-0002,Accepted,"Config, data, and cache follow XDG, and the installed command needs no checkout",ADR-0001,r-shell;r-python;r-develop;r-review,
+  ADR-0003,Accepted,"The Instagram plugins read only the account of the jar, into one folder layout",ADR-0001,r-python;r-privacy;r-develop;r-review,
+  ADR-0004,Accepted,The HTTP API follows shared/openapi.json,ADR-0001,r-api-design;r-python;r-node;r-develop;r-review,
+  ADR-0005,Accepted,Transcription runs on the CPU and downloads a model only when asked,ADR-0002,r-python;r-develop;r-review,
+  ADR-0006,Accepted,The image pins yt-dlp and carries the plugins and the config,,r-develop;r-review,

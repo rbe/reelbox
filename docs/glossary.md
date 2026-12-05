@@ -1,0 +1,33 @@
+# Glossary
+
+Each row is one term that the user and the agents use for one thing. `r-record` writes each row. The communication contract says when an agent reads this file.
+
+| Term | Meaning | Path |
+| --- | --- | --- |
+| account plugin | The yt-dlp plugin behind `./reelbox instagram-account`, which reads the posts or reels of one Instagram account. | `server/plugins/instagram-saved/yt_dlp_plugins/extractor` |
+| ADR | An architecture decision record: one file that states a rule for every change, with the reason. | `docs/adr/` |
+| board | The files that record open work and rules: the roadmap, the ADRs, the history files, the glossary, and `docs/ids.yaml`. | `docs/` |
+| CI | Continuous integration: the GitHub Actions workflow that calls the Make targets of the installed `sdlc.mk`. | `.github/workflows/ci.yml` |
+| client | The package `@rbe/reelbox-client`, which `publish-client.yml` builds from the contract and publishes. | `client/src/index.ts` |
+| config directory | The directory `$XDG_CONFIG_HOME/reelbox` or `~/.config/reelbox`, which holds the settings file `env` and `yt-dlp.conf`. | `server/reelbox` |
+| contract | The file `shared/openapi.json`, which describes each route, each body, and each status of the HTTP API. | `shared/openapi.json` |
+| cookie jar | A Netscape cookie file of mode `600` that holds the login of one site, one jar for each provider. | `secrets/cookies.txt.example` |
+| doctor | The command `./reelbox doctor`, which checks Podman, the cookie jars, ffmpeg, deno, and the plugins on this machine. | `server/reelbox` |
+| download archive | The file `.archive.txt` under `downloads/instagram/` or `downloads/youtube/` that lists downloaded ids so that a later run skips them. | `server/reelbox` |
+| DOWNLOADS | The environment variable that selects the download directory; unset, it is `downloads/` in the checkout or `~/downloads` for the installed command. | `server/reelbox` |
+| entrypoint | The script that runs inside the container, copies the cookie jar to `/tmp`, and starts yt-dlp or the transcription. | `server/image/entrypoint.py` |
+| gate | One of the six checks `make editorconfig`, `make format`, `make lint`, `make test`, `make integration`, and `make coverage`. | `Makefile` |
+| history file | The record of one closed task: what each stage did and what each gate returned. | `docs/history/` |
+| HTTP API | The server that `python3 -m server` starts; the contract file describes it and it has no authentication. | `server/api.py` |
+| image | The container image `ghcr.io/rbe/reelbox`, which holds yt-dlp, ffmpeg, ffprobe, deno, the plugins, and the default config. | `Containerfile` |
+| INCLUDE | The environment variable that selects Instagram media: `reels` (the default), `videos`, or `all`. | `server/reelbox` |
+| instagram-saved | The command that downloads the saved feed of the account that owns the Instagram cookie jar. | `server/plugins/instagram-saved/yt_dlp_plugins/extractor` |
+| installed command | The copy of `server/reelbox` that `make install` writes to `~/.local/bin/reelbox`, which runs the published image and needs no checkout. | `server/reelbox` |
+| Podman | The only container engine of this project; every Make target and every download runs in a Podman container. | `Containerfile` |
+| provider | A site with its own cookie jar, either `instagram` or `youtube`. | `server/reelbox` |
+| reelbox | The name of this project and of its command, which runs yt-dlp inside Podman. | `server/reelbox` |
+| roadmap row | One row of `docs/ROADMAP.md`: a feature, a defect, or a question that is not done. | `docs/ROADMAP.md` |
+| saved plugin | The yt-dlp plugin that adds the extractor `instagram:saved`, which stock yt-dlp does not have. | `server/plugins/instagram-saved/yt_dlp_plugins/extractor` |
+| transcribe | The command that writes a `.txt` file and a `.vtt` file beside each video or audio file, using faster-whisper on the CPU. | `server/image/transcribe.py` |
+| XDG directories | The three directories for config, data with the cookie jars, and the yt-dlp cache, each named `reelbox`. | `server/reelbox` |
+| yt-dlp | The download program that the image pins in `Containerfile` and that never updates itself in the image. | `Containerfile` |
