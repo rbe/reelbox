@@ -27,7 +27,7 @@ make install
 podman pull ghcr.io/rbe/reelbox
 ```
 
-`make setup` runs `make doctor`, then installs the yt-dlp version pinned in the `Containerfile`, and coverage, into `pydeps/` for the tests. pip runs in a Podman Python image. On macOS, when the Podman machine is stopped, `make doctor` fails and names `make podman-start`. `make build` builds the image with Podman, tags `reelbox:local`, runs it once with `--help`, and saves `build/image/reelbox-image.tar`. Podman is the only engine.
+`make setup` runs `make doctor`, then installs the yt-dlp version pinned in the `Containerfile`, and coverage, into `build/deps/` for the tests. pip runs in a Podman Python image. On macOS, when the Podman machine is stopped, `make doctor` fails and names `make podman-start`. `make build` builds the image with Podman, tags `reelbox:local`, runs it once with `--help`, and saves `build/image/reelbox-image.tar`. Podman is the only engine.
 
 `make install` copies `server/reelbox` to `~/.local/bin/reelbox` (`$PREFIX/bin/reelbox` when `PREFIX` is set). The copy does not read this checkout for plugins, config, or the script. Config, cookies, and the yt-dlp cache stay in the XDG `reelbox` directories. Downloads follow `DOWNLOADS`. When that is unset, the installed command uses `~/downloads`. Pull `ghcr.io/rbe/reelbox` once; the command uses `--pull=never`, so the image has to already be in the local Podman store.
 
@@ -338,7 +338,7 @@ flowchart LR
 
 ```text
 make                                 list the targets
-make setup                           install the test dependencies into pydeps
+make setup                           install the test dependencies into build/deps
 make build                           build reelbox:local and save build/image/reelbox-image.tar
 make install                         copy reelbox to ~/.local/bin (PREFIX overrides). The copy does not need this checkout
 make test                            unit tests and coverage in Podman, then the shell tests, no model download
