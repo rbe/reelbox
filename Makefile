@@ -25,20 +25,21 @@ YT_DLP_VERSION := $(shell sed -n 's/^ARG YT_DLP_VERSION=//p' Containerfile)
 PREFIX ?= $(HOME)/.local
 
 # The tests import yt-dlp. make setup installs the yt-dlp pin of the
-# Containerfile and coverage into pydeps/. The tests run in Podman with
-# pydeps/ on the path. The shell tests need bash, make, and git, so
+# Containerfile and coverage into build/deps/, the Deps hand-over of the CI
+# workflow. The tests run in Podman with build/deps/ on the path. The shell
+# tests need bash, make, and git, so
 # PYTHON_IMAGE is the full Python image, which has all three.
-PYDEPS = pydeps
+PYDEPS = build/deps
 UNIT_TESTS = $(wildcard tests/test_*.py tests/*/test_*.py)
 SHELL_TESTS = tests/test_reelbox.sh
 PYTHON_IMAGE = docker.io/library/python:3.13
 # PYTHON and PYTHON_RUN of r-project-setup run the tests and pip.
-# PYTHONPATH holds pydeps/ first.
+# PYTHONPATH holds build/deps/ first.
 PYTHON_RUN_ARGS = -e HOME=/tmp -e PYTHONPATH=/work/$(PYDEPS):/work
 PYTHON_TEST = $(PYTHON)
 SHELL_TEST = $(PYTHON_RUN) sh -c 'git config --global --add safe.directory /work && exec bash "$$0"'
 # Host mode (TOOLS=host of r-project-setup): the unit tests and the shell tests
-# run from PATH, with pydeps/ on PYTHONPATH.
+# run from PATH, with build/deps/ on PYTHONPATH.
 ifeq ($(value TOOLS),host)
 PYTHON_TEST = env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(CURDIR)/$(PYDEPS):$(CURDIR)" python3
 SHELL_TEST = env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(CURDIR)/$(PYDEPS)" bash
@@ -90,7 +91,7 @@ install: ## Copy reelbox to PREFIX/bin (default ~/.local/bin). The copy does not
 	fi; \
 	printf '%s\n' "$$prefix/bin/reelbox"
 
-# The yt-dlp pin of the Containerfile and coverage, into pydeps/.
+# The yt-dlp pin of the Containerfile and coverage, into build/deps/.
 _setup:
 	@set -eu; \
 	if [ -z "$(YT_DLP_VERSION)" ]; then \

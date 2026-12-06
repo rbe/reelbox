@@ -10,7 +10,8 @@ The rules of the pipeline stand once, in the skills `r-project-setup` (the Make 
 | Package | `rbe/reelbox` |
 | Default branch | `main` |
 | Toolchain | The tests run in `docker.io/library/python:3.13-slim` (`PYTHON_IMAGE`). The shell tests run in `docker.io/library/python:3.13`, which has bash, make, and git. The image is `python:3.13-slim-bookworm`. |
-| Jobs | `setup`, `build`, `test`, `publish-container`, `report` |
+| Jobs | `setup`, `build`, `test`, `publish-container`, `report`, and `skills-update` (nightly) |
+| Deps hand-over | `make setup` installs the yt-dlp pin and coverage into `build/deps/`. `setup` uploads it as the artifact `deps`, and `build` and `test` download it. If `build/deps/` is missing or has another pin, `make test` runs the setup step first. |
 
 Reelbox does not render docs, so there is no `docs` job. `build` and `test` both need `setup` and run together. `publish-container` needs `build` and `test`. It runs when `workflow_dispatch` selects `publish-container`. It runs on a push to `main` only when the repository variable `AUTO_PUBLISH` is `true`. A tag push does not publish. `report` is the last job. It runs after `publish-container` and still runs when that job is skipped or fails, and when an earlier job fails. It does not run when the workflow is cancelled.
 
@@ -27,5 +28,4 @@ Tag `v1.0.0` on `main` only after this workflow is the workflow on `main`. Then 
 Each entry names the shared rule, what differs, and why.
 
 - Rule: the job graph includes `docs` beside `build` and `test`. Here: `SDLC_CI` has no `docs`, and the workflow has no `docs` job. Why: nothing in this repo renders documentation.
-- Rule: pass only the tested artifact between jobs. Here: `setup` uploads `pydeps/`, the yt-dlp pin of the `Containerfile` and coverage, and `test` downloads it. Why: the unit tests import yt-dlp. The image installs its own yt-dlp from the `Containerfile` pin. If `pydeps/` is missing or has another pin, `make test` runs the setup step first.
 - Rule: there is one workflow, `.github/workflows/ci.yml`. Here: `.github/workflows/publish-client.yml` publishes `@rbe/reelbox-client` to GitHub Packages on `workflow_dispatch` and tags `client-v*`. A push to `main` does not run it, and it does not publish the container image. Why: a depending app calls the HTTP API. The image jobs stay `setup`, `build`, `test`, `publish-container`, and `report`.
