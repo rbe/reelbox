@@ -26,25 +26,20 @@ PREFIX ?= $(HOME)/.local
 
 # The tests import yt-dlp. make setup installs the yt-dlp pin of the
 # Containerfile and coverage into pydeps/. The tests run in Podman with
-# pydeps/ on the path. The shell tests need bash, make, and git, so they
-# run in SHELL_TEST_IMAGE.
+# pydeps/ on the path. The shell tests need bash, make, and git, so
+# PYTHON_IMAGE is the full Python image, which has all three.
 PYDEPS = pydeps
 UNIT_TESTS = $(wildcard tests/test_*.py tests/*/test_*.py)
 SHELL_TESTS = tests/test_reelbox.sh
-SHELL_TEST_IMAGE ?= docker.io/library/python:3.13
-# PYTHON of r-project-setup runs the tests. PYTHONPATH holds pydeps/ first.
+PYTHON_IMAGE = docker.io/library/python:3.13
+# PYTHON and PYTHON_RUN of r-project-setup run the tests and pip.
+# PYTHONPATH holds pydeps/ first.
 PYTHON_RUN_ARGS = -e HOME=/tmp -e PYTHONPATH=/work/$(PYDEPS):/work
 PYTHON_TEST = $(PYTHON)
-SHELL_TEST = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) \
-	-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/work/$(PYDEPS) \
-	-v "$(CURDIR)":/work:Z -w /work \
-	$(SHELL_TEST_IMAGE) sh -c 'git config --global --add safe.directory /work && exec bash "$$0"'
+SHELL_TEST = $(PYTHON_RUN) sh -c 'git config --global --add safe.directory /work && exec bash "$$0"'
 # Host mode (TOOLS=host of r-project-setup): the unit tests and the shell tests
-# run from PATH, for a machine without Podman, such as a cloud session.
-PYDEPS_PIP = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) -e HOME=/tmp $(PODMAN_NET_ARGS) \
-	-v "$(CURDIR)":/work:Z -w /work $(PYTHON_IMAGE)
+# run from PATH, with pydeps/ on PYTHONPATH.
 ifeq ($(value TOOLS),host)
-PYDEPS_PIP = env
 PYTHON_TEST = env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(CURDIR)/$(PYDEPS):$(CURDIR)" python3
 SHELL_TEST = env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(CURDIR)/$(PYDEPS)" bash
 endif
@@ -103,7 +98,7 @@ _setup:
 		exit 1; \
 	fi; \
 	mkdir -p "$(PYDEPS)" build/summaries; \
-	$(PYDEPS_PIP) \
+	$(PYTHON) -m \
 		pip install --disable-pip-version-check --root-user-action=ignore --target "$(PYDEPS)" --upgrade \
 		"yt-dlp==$(YT_DLP_VERSION)" "coverage==$(COVERAGE_VERSION)"; \
 	printf '%s\n' "$(YT_DLP_VERSION)" > "$(PYDEPS)/installed.stamp"; \
