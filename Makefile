@@ -11,7 +11,6 @@ PACKAGE ?= rbe/reelbox
 KEEP_VERSIONS ?= 2
 PUBLISH_IMAGE = 1
 SDLC_JOBS = setup build test publish-container
-SDLC_CI = setup build editorconfig format lint test integration coverage report
 
 # ./reelbox runs reelbox:local, so make build tags that name.
 CI_IMAGE = reelbox:local
