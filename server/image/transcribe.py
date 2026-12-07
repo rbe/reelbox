@@ -20,7 +20,9 @@ import os
 import shutil
 import sys
 import tempfile
+from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import Any, TextIO
 
 # Short names accepted by faster-whisper 1.2.1. The values are the Hugging Face
 # repo ids its downloader caches under models--<org>--<name>/.
@@ -76,16 +78,16 @@ class ModelNotAvailable(Exception):
     """The requested weights are not on disk and downloading is disabled."""
 
 
-def is_media(path):
+def is_media(path: Path) -> bool:
     return path.is_file() and path.suffix.lower() in MEDIA_SUFFIXES
 
 
-def transcript_paths(media):
+def transcript_paths(media: Path) -> tuple[Path, Path]:
     """Plain transcript and timed captions, beside the media file."""
     return media.with_suffix(".txt"), media.with_suffix(".vtt")
 
 
-def repo_id_for(model_name):
+def repo_id_for(model_name: str) -> str | None:
     if model_name in KNOWN_MODELS:
         return KNOWN_MODELS[model_name]
     if model_name.count("/") == 1:
@@ -93,7 +95,7 @@ def repo_id_for(model_name):
     return None
 
 
-def cache_dir_for(model_dir, repo_id):
+def cache_dir_for(model_dir: str | Path, repo_id: str) -> Path:
     return Path(model_dir) / ("models--" + repo_id.replace("/", "--"))
 
 
@@ -139,7 +141,7 @@ def _directory_with_bin(folder):
     return max(matches, key=lambda path: path.stat().st_mtime)
 
 
-def snapshot_directory(model_name, model_dir):
+def snapshot_directory(model_name: str, model_dir: str | Path) -> Path | None:
     """Existing checkpoint directory, or None when the cache does not have it.
 
     Recognizes a converted model directory, a folder named after the model,
@@ -172,12 +174,12 @@ def snapshot_directory(model_name, model_dir):
     return None
 
 
-def weights_present(model_name, model_dir):
+def weights_present(model_name: str, model_dir: str | Path) -> bool:
     """True when a local CTranslate2 model.bin is already available."""
     return snapshot_directory(model_name, model_dir) is not None
 
 
-def validate_model_name(model_name):
+def validate_model_name(model_name: str) -> str:
     if Path(model_name).is_absolute():
         return model_name
     if model_name in KNOWN_MODELS:
@@ -196,7 +198,7 @@ def _safe_name(part):
     return all(char.isalnum() or char in "._-" for char in part)
 
 
-def validate_language(language):
+def validate_language(language: str | None) -> str | None:
     if language is None:
         return None
     if language.isalpha() and 2 <= len(language) <= 12:
@@ -204,7 +206,7 @@ def validate_language(language):
     raise UserError(f"Unsupported language code '{language}'.")
 
 
-def normalize_segment(segment):
+def normalize_segment(segment: Any) -> dict[str, float | str]:
     if isinstance(segment, dict):
         start = segment.get("start", 0) or 0
         end = segment.get("end", start) or start
@@ -220,11 +222,11 @@ def normalize_segment(segment):
     }
 
 
-def normalize_segments(segments):
+def normalize_segments(segments: Iterable[Any]) -> list[dict[str, float | str]]:
     return [normalize_segment(segment) for segment in segments]
 
 
-def format_timestamp(seconds):
+def format_timestamp(seconds: float) -> str:
     millis = int(round(max(0.0, float(seconds)) * 1000))
     hours, millis = divmod(millis, 3_600_000)
     minutes, millis = divmod(millis, 60_000)
@@ -232,7 +234,7 @@ def format_timestamp(seconds):
     return f"{hours:02d}:{minutes:02d}:{secs:02d}.{millis:03d}"
 
 
-def cue_bounds(start, end):
+def cue_bounds(start: float, end: float) -> tuple[float, float]:
     start_ms = int(round(max(0.0, float(start)) * 1000))
     end_ms = int(round(max(0.0, float(end)) * 1000))
     if end_ms <= start_ms:
@@ -240,11 +242,11 @@ def cue_bounds(start, end):
     return start_ms / 1000.0, end_ms / 1000.0
 
 
-def escape_vtt(text):
+def escape_vtt(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def format_txt(segments):
+def format_txt(segments: Iterable[Any]) -> str:
     lines = [
         segment["text"] for segment in normalize_segments(segments) if segment["text"]
     ]
@@ -253,7 +255,7 @@ def format_txt(segments):
     return "\n".join(lines) + "\n"
 
 
-def format_vtt(segments):
+def format_vtt(segments: Iterable[Any]) -> str:
     lines = ["WEBVTT", ""]
     for segment in normalize_segments(segments):
         if not segment["text"]:
@@ -265,7 +267,7 @@ def format_vtt(segments):
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
-def collect_media(paths):
+def collect_media(paths: Iterable[str | Path]) -> list[Path]:
     """Video and audio files under paths. Photos and other files are skipped.
 
     A path that is itself a file must be video or audio. A directory that
@@ -304,7 +306,7 @@ def _relative_to_root(path, root):
         return None
 
 
-def shown_path(path):
+def shown_path(path: str | Path) -> str:
     """Console path under downloads/. Files are still opened at their real path.
 
     REELBOX_DOWNLOADS_DISPLAY is only a root to strip. It is never printed,
@@ -325,27 +327,27 @@ def shown_path(path):
     return str(path)
 
 
-def write_text(path, text):
+def write_text(path: Path, text: str) -> None:
     temporary = path.with_name(path.name + ".partial")
     temporary.write_text(text, encoding="utf-8")
     temporary.replace(path)
 
 
-def write_transcripts(media, segments):
+def write_transcripts(media: Path, segments: Iterable[Any]) -> tuple[Path, Path]:
     txt_path, vtt_path = transcript_paths(media)
     write_text(txt_path, format_txt(segments))
     write_text(vtt_path, format_vtt(segments))
     return txt_path, vtt_path
 
 
-def cache_display(model_dir):
+def cache_display(model_dir: str | Path) -> str:
     shown = os.environ.get("REELBOX_WHISPER_CACHE_DISPLAY")
     if shown:
         return shown
     return str(model_dir)
 
 
-def download_spec(model_name, model_dir):
+def download_spec(model_name: str, model_dir: str | Path) -> dict[str, Any]:
     """Arguments for a visible Hugging Face download of one checkpoint.
 
     `medium` is Systran/faster-whisper-medium, the multilingual weights.
@@ -395,7 +397,7 @@ _FALLBACK = ("large-v3", "medium", "small", "base", "tiny")
 _FALLBACK_EN = ("medium.en", "small.en", "base.en", "tiny.en")
 
 
-def ram_needed(model_name):
+def ram_needed(model_name: str) -> int:
     lowered = model_name.lower()
     for key, need in _RAM_NEED:
         if key in lowered:
@@ -403,7 +405,7 @@ def ram_needed(model_name):
     return 4 * 1024**3
 
 
-def mem_available_bytes():
+def mem_available_bytes() -> int | None:
     try:
         with open("/proc/meminfo", encoding="utf-8") as handle:
             for line in handle:
@@ -427,7 +429,9 @@ def _fallback_models(requested):
     return _FALLBACK
 
 
-def fallback_chain(requested, available):
+def fallback_chain(
+    requested: str, available: int | None
+) -> tuple[list[str], str | None]:
     """Models to try, smallest last.
 
     The requested checkpoint is first when it fits. A Podman machine that
@@ -575,7 +579,9 @@ def _materialize_snapshot(snapshot, announce_temp=None):
         raise
 
 
-def readable_model_dir(snapshot, announce_temp=None):
+def readable_model_dir(
+    snapshot: str | Path, announce_temp: Callable[[Path], None] | None = None
+) -> Path:
     """Directory CTranslate2 can open.
 
     Regular files are used in place. Hugging Face symlinks are not: a Podman
@@ -592,8 +598,12 @@ def readable_model_dir(snapshot, announce_temp=None):
 
 
 def prepare_model_dir(
-    model_name, model_dir, allow_download, snapshot_download=None, announce_temp=None
-):
+    model_name: str,
+    model_dir: str | Path,
+    allow_download: bool,
+    snapshot_download: Callable[..., Any] | None = None,
+    announce_temp: Callable[[Path], None] | None = None,
+) -> Path:
     """Return a directory of model files for one checkpoint.
 
     A model already in the cache is reused. Nothing is downloaded, and the
@@ -632,7 +642,9 @@ def prepare_model_dir(
     return readable_model_dir(found, announce_temp=announce_temp)
 
 
-def transcribe_file(media, model, language=None):
+def transcribe_file(
+    media: Path, model: Any, language: str | None = None
+) -> list[dict[str, float | str]]:
     """Transcribe speech. Language is detected when language is omitted.
 
     No initial prompt and no word list: those bias the decoder toward a
@@ -645,14 +657,14 @@ def transcribe_file(media, model, language=None):
     return normalize_segments(segments)
 
 
-def whisper_factory(model_name, **kwargs):
+def whisper_factory(model_name: str, **kwargs: Any) -> Any:
     from faster_whisper import WhisperModel
 
     kwargs.setdefault("cpu_threads", 4)
     return WhisperModel(model_name, **kwargs)
 
 
-def allow_download_from_env():
+def allow_download_from_env() -> bool:
     raw = os.environ.get("REELBOX_WHISPER_ALLOW_DOWNLOAD")
     if raw is None or raw.strip() == "":
         return True
@@ -660,16 +672,16 @@ def allow_download_from_env():
 
 
 def run(
-    paths,
-    model_name,
-    model_dir,
-    allow_download,
-    force,
-    language,
-    factory=None,
-    stdout=None,
-    stderr=None,
-):
+    paths: Iterable[str | Path],
+    model_name: str,
+    model_dir: str | Path,
+    allow_download: bool,
+    force: bool,
+    language: str | None,
+    factory: Callable[..., Any] | None = None,
+    stdout: TextIO | None = None,
+    stderr: TextIO | None = None,
+) -> int:
     stdout = stdout or sys.stdout
     stderr = stderr or sys.stderr
     media_files = collect_media(paths)
@@ -743,7 +755,7 @@ def run(
     return status
 
 
-def parse_args(argv):
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="reelbox transcribe",
         description="Transcribe speech from a downloaded video into a .txt file beside it.",
@@ -778,14 +790,14 @@ def parse_args(argv):
 
 
 def worker_main(
-    model_name,
-    model_dir,
-    allow_download,
-    language,
-    factory=None,
-    snapshot_download=None,
-    stdin=None,
-):
+    model_name: str,
+    model_dir: str | Path,
+    allow_download: bool,
+    language: str | None,
+    factory: Callable[..., Any] | None = None,
+    snapshot_download: Callable[..., Any] | None = None,
+    stdin: Iterable[str] | None = None,
+) -> int:
     """Load one model, then transcribe paths from stdin. One path per line.
 
     The parent restarts this process if it is killed, so one video cannot
@@ -856,7 +868,13 @@ def _start_production_worker(model_name, model_dir, allow_download, language):
     )
 
 
-def drive_transcription(pending, models, start_worker, stdout, stderr):
+def drive_transcription(
+    pending: list[Path],
+    models: list[str],
+    start_worker: Callable[[str], Any],
+    stdout: TextIO,
+    stderr: TextIO,
+) -> int:
     """Transcribe pending files, trying a smaller model if a load is killed."""
     if not models:
         print("No Whisper model can run in this container.", file=stderr)
@@ -869,7 +887,7 @@ def drive_transcription(pending, models, start_worker, stdout, stderr):
         "temps": [],
     }
 
-    def release_owned_temps(force=False):
+    def release_owned_temps(force: bool = False) -> None:
         proc = state["proc"]
         if not force and proc is not None and proc.poll() is None:
             return
@@ -877,7 +895,7 @@ def drive_transcription(pending, models, start_worker, stdout, stderr):
             _delete_temp_copy(raw)
         state["temps"] = []
 
-    def shutdown(proc):
+    def shutdown(proc: Any) -> None:
         import subprocess
 
         if proc is None or proc.poll() is not None:
@@ -895,7 +913,7 @@ def drive_transcription(pending, models, start_worker, stdout, stderr):
                 pass
             proc.wait(timeout=60)
 
-    def read_banner(proc):
+    def read_banner(proc: Any) -> tuple[list[str], str]:
         temps = []
         line = ""
         if proc.stdout is None:
@@ -907,7 +925,7 @@ def drive_transcription(pending, models, start_worker, stdout, stderr):
                 continue
             return temps, line
 
-    def ensure_worker(downgrade):
+    def ensure_worker(downgrade: bool) -> bool:
         proc = state["proc"]
         if proc is not None and proc.poll() is None:
             return True
@@ -1024,7 +1042,7 @@ def drive_transcription(pending, models, start_worker, stdout, stderr):
             release_owned_temps(force=True)
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
     args = parse_args(sys.argv[1:] if argv is None else argv)
     language = validate_language(args.language)

@@ -25,7 +25,7 @@ COOKIE_COPY = "/tmp/cookies.txt"
 DEFAULT_CACHE = "/tmp/cache"
 
 
-def cache_directory():
+def cache_directory() -> str:
     """Cache directory for this container.
 
     The wrapper sets XDG_CACHE_HOME to the mount of the host reelbox cache.
@@ -36,11 +36,11 @@ def cache_directory():
     return path or DEFAULT_CACHE
 
 
-def ensure_cache_directory():
+def ensure_cache_directory() -> None:
     os.makedirs(cache_directory(), exist_ok=True)
 
 
-def rewrite_cookie_args(argv):
+def rewrite_cookie_args(argv: list[str]) -> list[str]:
     rewritten = []
     index = 0
     while index < len(argv):
@@ -62,7 +62,7 @@ def rewrite_cookie_args(argv):
     return rewritten
 
 
-def uses_cookie_mount(argv):
+def uses_cookie_mount(argv: list[str]) -> bool:
     """True when this command asked to read the mounted cookie jar."""
     index = 0
     while index < len(argv):
@@ -79,7 +79,7 @@ def uses_cookie_mount(argv):
     return False
 
 
-def main():
+def main() -> None:
     argv = list(sys.argv[1:])
     ensure_cache_directory()
     if uses_cookie_mount(argv) and os.path.isfile(COOKIE_MOUNT):
