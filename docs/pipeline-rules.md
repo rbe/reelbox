@@ -27,5 +27,4 @@ Tag `v1.0.0` on `main` only after this workflow is the workflow on `main`. Then 
 
 Each entry names the shared rule, what differs, and why.
 
-- Rule: the job graph includes `docs` beside `build` and `test`. Here: `SDLC_CI` has no `docs`, and the workflow has no `docs` job. Why: nothing in this repo renders documentation.
 - Rule: there is one workflow, `.github/workflows/ci.yml`. Here: `.github/workflows/publish-client.yml` publishes `@rbe/reelbox-client` to GitHub Packages on `workflow_dispatch` and tags `client-v*`. A push to `main` does not run it, and it does not publish the container image. Why: a depending app calls the HTTP API. The image jobs stay `setup`, `build`, `test`, `publish-container`, and `report`.
