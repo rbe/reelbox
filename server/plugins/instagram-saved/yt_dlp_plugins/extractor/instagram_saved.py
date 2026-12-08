@@ -15,6 +15,8 @@ from __future__ import annotations
 import itertools
 import re
 import urllib.parse
+from collections.abc import Iterator
+from typing import Any
 
 from yt_dlp.extractor.instagram import InstagramBaseIE, _pk_to_id
 from yt_dlp.utils import (
@@ -31,7 +33,7 @@ _SAVED_VIDEOS = "saved videos"
 _SAVED_IMAGES = "saved images"
 
 
-def media_matches(media, mode):
+def media_matches(media: Any, mode: str) -> bool:
     """Return whether one saved media object should be downloaded."""
     if not isinstance(media, dict):
         return False
@@ -72,7 +74,7 @@ def _is_video(media):
     return str(media.get("product_type") or "").lower() == "clips"
 
 
-def image_formats(media):
+def image_formats(media: Any) -> list[dict[str, Any]]:
     """Use the uploaded image when a saved post has no video.
 
     Leave vcodec and acodec unset. The default yt-dlp selector
@@ -144,7 +146,7 @@ def _entry_id(media, info):
     return None
 
 
-def keep_every_slide(downloader):
+def keep_every_slide(downloader: Any) -> None:
     """--playlist-end limits saved posts. It must not limit slides of one post.
 
     The outer playlist has already copied its end index. Clearing it here
@@ -189,20 +191,20 @@ def _stamp_channel(info, media):
 
 
 def attach_images(
-    info,
-    media,
+    info: Any,
+    media: dict[str, Any],
     *,
-    images=True,
-    split_folders=False,
-    folder_title=None,
-    playlist_id=None,
-    video_folder=_SAVED_VIDEOS,
-    image_folder=_SAVED_IMAGES,
-    list_name=None,
-    extractor=None,
-    reel_only=False,
-    assume_reels=False,
-):
+    images: bool = True,
+    split_folders: bool = False,
+    folder_title: str | None = None,
+    playlist_id: str | None = None,
+    video_folder: str = _SAVED_VIDEOS,
+    image_folder: str = _SAVED_IMAGES,
+    list_name: str | None = None,
+    extractor: tuple[str, str] | None = None,
+    reel_only: bool = False,
+    assume_reels: bool = False,
+) -> Any:
     """Fill empty formats on photo posts and photo slides.
 
     split_folders sets playlist_title on each file. Saved posts and a named
@@ -289,7 +291,7 @@ def attach_images(
     return info
 
 
-def iter_media(page):
+def iter_media(page: dict[str, Any]) -> Iterator[dict[str, Any]]:
     for item in page.get("items") or []:
         if not isinstance(item, dict):
             continue
@@ -302,7 +304,7 @@ def iter_media(page):
             yield media
 
 
-def safe_label(text):
+def safe_label(text: Any) -> str:
     # % is an output-template marker. A collection folder must not contain one.
     cleaned = re.sub(r'[\x00-\x1f<>:"/\\|?*%]+', "-", str(text or "")).strip(" .-")
     return (cleaned or "saved")[:80]
@@ -312,7 +314,7 @@ def _fold_label(text):
     return safe_label(urllib.parse.unquote(str(text or ""))).casefold()
 
 
-def collection_names_match(query, name, collection_id):
+def collection_names_match(query: Any, name: Any, collection_id: Any) -> bool:
     """True when a typed name, slug, or collection id is this collection."""
     wanted = urllib.parse.unquote(str(query or "")).strip()
     if not wanted or not collection_id:
@@ -329,7 +331,7 @@ def collection_names_match(query, name, collection_id):
     return False
 
 
-def match_collection(items, query):
+def match_collection(items: list[dict[str, Any]] | None, query: Any) -> tuple[str, str]:
     """Return (name, collection_id) for one saved collection.
 
     Raises LookupError when nothing matches, ValueError when several do.
@@ -354,7 +356,7 @@ def match_collection(items, query):
     raise ValueError(query)
 
 
-def collection_query_from_url(url):
+def collection_query_from_url(url: str) -> str | None:
     """The collection= query, or None when the URL does not name one."""
     parsed = urllib.parse.urlparse(url)
     values = (
@@ -696,7 +698,7 @@ class InstagramSavedIE(InstagramBaseIE):
 _INSTAGRAM_ARCHIVE_KEYS = ("instagram", "instagramsaved", "instagramaccount")
 
 
-def install_shared_instagram_archive():
+def install_shared_instagram_archive() -> None:
     """Saved, account, and a single post share downloads/instagram/.archive.txt.
 
     yt-dlp records the extractor key and the id. Those three keys are one
@@ -708,7 +710,7 @@ def install_shared_instagram_archive():
         return
     original = YoutubeDL.in_download_archive
 
-    def in_download_archive(self, info_dict):
+    def in_download_archive(self: Any, info_dict: Any) -> bool:
         if original(self, info_dict):
             return True
         if not getattr(self, "archive", None) or not isinstance(info_dict, dict):

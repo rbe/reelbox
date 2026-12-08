@@ -13,6 +13,7 @@ import subprocess
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 from shared.validate_openapi import (
     load_spec,
@@ -41,14 +42,16 @@ PATH_COMMAND = {
 _SPEC = None
 
 
-def cached_spec():
+def cached_spec() -> dict[str, Any]:
     global _SPEC
     if _SPEC is None:
         _SPEC = load_spec()
     return _SPEC
 
 
-def build_invocation(path, body):
+def build_invocation(
+    path: str, body: dict[str, Any] | None
+) -> tuple[list[str], dict[str, str], str]:
     """Return argv for ./reelbox, environment overrides, and the command name."""
     body = body or {}
     if path not in PATH_COMMAND:
@@ -102,7 +105,7 @@ def build_invocation(path, body):
     return argv, env, command
 
 
-def run_command(argv, env_overrides):
+def run_command(argv: list[str], env_overrides: dict[str, str]) -> tuple[str, str, int]:
     run_env = os.environ.copy()
     run_env.update(env_overrides)
     proc = subprocess.run(
@@ -120,7 +123,7 @@ def run_command(argv, env_overrides):
     return proc.stdout or "", proc.stderr or "", code
 
 
-def is_json_content_type(value):
+def is_json_content_type(value: str | None) -> bool:
     if not value:
         return False
     media = value.split(";", 1)[0].strip().lower()
@@ -130,10 +133,10 @@ def is_json_content_type(value):
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
-    def log_message(self, fmt, *args):
+    def log_message(self, fmt: str, *args: Any) -> None:
         return
 
-    def do_GET(self):
+    def do_GET(self) -> None:
         self.fail(405, "method_not_allowed", "POST is the only method.")
 
     do_PUT = do_GET
@@ -141,7 +144,7 @@ class Handler(BaseHTTPRequestHandler):
     do_DELETE = do_GET
     do_HEAD = do_GET
 
-    def do_POST(self):
+    def do_POST(self) -> None:
         parsed = urllib.parse.urlsplit(self.path)
         if parsed.query:
             self.fail(400, "bad_request", "This API does not use query strings.")
@@ -190,7 +193,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_json(200, payload)
 
-    def read_body(self):
+    def read_body(self) -> tuple[Any, str | None]:
         raw_length = self.headers.get("Content-Length", "0")
         try:
             length = int(raw_length)
@@ -211,7 +214,7 @@ class Handler(BaseHTTPRequestHandler):
             return None, "Request body is not JSON."
         return parsed, None
 
-    def fail(self, status, code, message):
+    def fail(self, status: int, code: str, message: str) -> None:
         payload = {"error": code, "message": message}
         errors = validate_instance(
             cached_spec(), {"$ref": "#/components/schemas/Error"}, payload
@@ -223,7 +226,7 @@ class Handler(BaseHTTPRequestHandler):
             }
         self.send_json(status, payload)
 
-    def send_json(self, status, payload):
+    def send_json(self, status: int, payload: dict[str, Any]) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -232,11 +235,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
 
-def make_server(host, port):
+def make_server(host: str, port: int) -> ThreadingHTTPServer:
     return ThreadingHTTPServer((host, port), Handler)
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Serve the reelbox HTTP API.")
     parser.add_argument(
         "--host", default=os.environ.get("REELBOX_HTTP_HOST", "127.0.0.1")

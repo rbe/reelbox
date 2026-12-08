@@ -14,6 +14,7 @@ The saved-feed plugin is a different URL. This one does not read
 from __future__ import annotations
 
 import itertools
+from typing import Any
 
 from yt_dlp.extractor.instagram import InstagramBaseIE
 from yt_dlp.utils import (
@@ -63,7 +64,9 @@ def _mark_clip(media):
     return marked
 
 
-def prepare_account_media(media, mode, *, from_clips=False):
+def prepare_account_media(
+    media: Any, mode: str, *, from_clips: bool = False
+) -> dict[str, Any] | None:
     """Return the media to keep, or None when INCLUDE leaves it out."""
     if not isinstance(media, dict):
         return None
@@ -101,7 +104,7 @@ class InstagramAccountIE(InstagramBaseIE):
     ]
 
     @classmethod
-    def ie_key(cls):
+    def ie_key(cls) -> str:
         return "InstagramAccount"
 
     def _include_mode(self, tab):
@@ -213,7 +216,7 @@ class InstagramAccountIE(InstagramBaseIE):
     def _paginate_feed(self, user_id, username):
         api_url = f"{self._API_BASE_URL}/feed/user/{user_id}/"
 
-        def fetch(max_id):
+        def fetch(max_id: Any) -> Any:
             query = {"count": 12}
             if max_id:
                 query["max_id"] = max_id
@@ -229,7 +232,7 @@ class InstagramAccountIE(InstagramBaseIE):
     def _paginate_clips(self, user_id, username):
         api_url = f"{self._API_BASE_URL}/clips/user/"
 
-        def fetch(max_id):
+        def fetch(max_id: Any) -> Any:
             form = {
                 "target_user_id": user_id,
                 "page_size": "12",

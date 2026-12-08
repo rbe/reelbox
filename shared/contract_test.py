@@ -11,6 +11,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -27,7 +28,7 @@ from shared.validate_openapi import (  # noqa: E402
 
 class ContractTests(unittest.TestCase):
     @classmethod
-    def setUpClass(cls):
+    def setUpClass(cls) -> None:
         cls.spec = load_spec()
         cls.cases = load_cases()
         cls.httpd = make_server("127.0.0.1", 0)
@@ -56,7 +57,7 @@ class ContractTests(unittest.TestCase):
         os.environ["COOKIES"] = os.path.join(home, "missing-cookies.txt")
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls) -> None:
         for key, value in cls._saved_env.items():
             if value is None:
                 os.environ.pop(key, None)
@@ -67,7 +68,7 @@ class ContractTests(unittest.TestCase):
         cls.httpd.server_close()
         cls.thread.join(timeout=5)
 
-    def test_every_path_has_a_valid_request_and_response(self):
+    def test_every_path_has_a_valid_request_and_response(self) -> None:
         """id: ADR-0004"""
         request_paths = {
             case["path"] for case in self.cases["requests"] if case["valid"]
@@ -81,7 +82,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(response_paths, set(self.spec["paths"]))
         self.assertEqual(set(PATH_COMMAND), set(self.spec["paths"]))
 
-    def test_request_cases(self):
+    def test_request_cases(self) -> None:
         """id: ADR-0004"""
         for case in self.cases["requests"]:
             errors = validate_request(
@@ -92,7 +93,7 @@ class ContractTests(unittest.TestCase):
             else:
                 self.assertNotEqual(errors, [], case["name"])
 
-    def test_response_cases(self):
+    def test_response_cases(self) -> None:
         """id: ADR-0004"""
         for case in self.cases["responses"]:
             errors = validate_response(
@@ -107,13 +108,13 @@ class ContractTests(unittest.TestCase):
             else:
                 self.assertNotEqual(errors, [], case["name"])
 
-    def test_generated_types_are_committed(self):
+    def test_generated_types_are_committed(self) -> None:
         """id: ADR-0004"""
         text = (ROOT / "shared" / "types.ts").read_text(encoding="utf-8")
         self.assertIn("DoctorRequest", text)
         self.assertIn("instagram-check-cookies", text)
 
-    def test_live_cases(self):
+    def test_live_cases(self) -> None:
         """id: ADR-0004"""
         previous = os.environ.get("COOKIES")
         os.environ["COOKIES"] = os.path.join(os.environ["HOME"], "missing-cookies.txt")
@@ -147,7 +148,7 @@ class ContractTests(unittest.TestCase):
             else:
                 os.environ["COOKIES"] = previous
 
-    def test_unknown_path_and_method(self):
+    def test_unknown_path_and_method(self) -> None:
         """id: ADR-0004"""
         status, payload = self.post("/nope", {})
         self.assertEqual(status, 404)
@@ -161,7 +162,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(status, 405)
         self.assertEqual(payload["error"], "method_not_allowed")
 
-    def test_rejects_a_body_that_is_not_json(self):
+    def test_rejects_a_body_that_is_not_json(self) -> None:
         """id: ADR-0004"""
         status, payload = self.post(
             "/download",
@@ -180,7 +181,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(payload["error"], "bad_request")
 
-    def test_cookie_values_stay_out_of_the_response(self):
+    def test_cookie_values_stay_out_of_the_response(self) -> None:
         """id: ADR-0001"""
         previous = os.environ.get("COOKIES")
         with tempfile.TemporaryDirectory() as directory:
@@ -209,10 +210,23 @@ class ContractTests(unittest.TestCase):
         self.assertNotIn("super-secret-session", rendered)
         self.assertNotIn("super-secret-csrf", rendered)
 
-    def post(self, path, body, headers=None, raw=None):
+    def post(
+        self,
+        path: str,
+        body: dict[str, Any] | None,
+        headers: dict[str, str] | None = None,
+        raw: bytes | None = None,
+    ) -> tuple[int, dict[str, Any]]:
         return self.request("POST", path, body, headers, raw)
 
-    def request(self, method, path, body=None, headers=None, raw=None):
+    def request(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+        raw: bytes | None = None,
+    ) -> tuple[int, dict[str, Any]]:
         if raw is None:
             data = (
                 None

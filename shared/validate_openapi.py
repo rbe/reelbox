@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 SPEC_PATH = Path(__file__).resolve().parent / "openapi.json"
 CASES_PATH = Path(__file__).resolve().parent / "contract" / "cases.json"
@@ -32,17 +33,17 @@ SCHEMA_KEYS = {
 }
 
 
-def load_spec(path=None):
+def load_spec(path: str | Path | None = None) -> dict[str, Any]:
     spec_path = Path(path) if path else SPEC_PATH
     return json.loads(spec_path.read_text(encoding="utf-8"))
 
 
-def load_cases(path=None):
+def load_cases(path: str | Path | None = None) -> dict[str, Any]:
     cases_path = Path(path) if path else CASES_PATH
     return json.loads(cases_path.read_text(encoding="utf-8"))
 
 
-def pointer(spec, ref):
+def pointer(spec: dict[str, Any], ref: Any) -> Any:
     if not isinstance(ref, str) or not ref.startswith("#/"):
         raise ValueError(f"unsupported ref {ref}")
     node = spec
@@ -52,7 +53,7 @@ def pointer(spec, ref):
     return node
 
 
-def follow(spec, node):
+def follow(spec: dict[str, Any], node: Any) -> Any:
     seen = 0
     while isinstance(node, dict) and "$ref" in node:
         node = pointer(spec, node["$ref"])
@@ -62,7 +63,7 @@ def follow(spec, node):
     return node
 
 
-def check_keywords(schema):
+def check_keywords(schema: dict[str, Any]) -> None:
     for key in schema:
         if key not in SCHEMA_KEYS:
             raise ValueError(f"unsupported schema keyword {key}")
@@ -78,14 +79,14 @@ def check_keywords(schema):
         raise ValueError(f"unsupported type {schema['type']}")
 
 
-def enum_match(value, choices):
+def enum_match(value: Any, choices: list[Any]) -> bool:
     for item in choices:
         if type(value) is type(item) and value == item:
             return True
     return False
 
 
-def check_type(expected, value, path):
+def check_type(expected: str, value: Any, path: str) -> list[str]:
     if expected == "object":
         ok = isinstance(value, dict)
     elif expected == "array":
@@ -103,11 +104,13 @@ def check_type(expected, value, path):
     return [f"{path} must be {article(expected)} {expected}"]
 
 
-def article(word):
+def article(word: str) -> str:
     return "an" if word[:1] in "aeiou" else "a"
 
 
-def validate_instance(spec, schema, value, path="$"):
+def validate_instance(
+    spec: dict[str, Any], schema: Any, value: Any, path: str = "$"
+) -> list[str]:
     schema = follow(spec, schema)
     if not isinstance(schema, dict):
         raise ValueError("schema is not an object")
@@ -154,11 +157,13 @@ def validate_instance(spec, schema, value, path="$"):
     return errors
 
 
-def operation(spec, path, method):
+def operation(spec: dict[str, Any], path: str, method: str) -> dict[str, Any]:
     return spec["paths"][path][method.lower()]
 
 
-def validate_request(spec, path, method, body):
+def validate_request(
+    spec: dict[str, Any], path: str, method: str, body: Any
+) -> list[str]:
     try:
         op = operation(spec, path, method)
     except KeyError:
@@ -175,7 +180,9 @@ def validate_request(spec, path, method, body):
     return validate_instance(spec, schema, body, "$")
 
 
-def validate_response(spec, path, method, status, body):
+def validate_response(
+    spec: dict[str, Any], path: str, method: str, status: int | str, body: Any
+) -> list[str]:
     try:
         op = operation(spec, path, method)
     except KeyError:
