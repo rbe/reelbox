@@ -1482,12 +1482,12 @@ if [[ -e "$inst_home/.local/bin/reelbox" ]]; then
   fail "./reelbox should not install a launcher"
 fi
 grep -q "Command: $inst_home/.local/bin/reelbox" /tmp/reelbox-out
-grep -q 'reelbox:local' /tmp/reelbox-out
+grep -q 'localhost/reelbox:local' /tmp/reelbox-out
 grep -q 'make install' /tmp/reelbox-out
 file=$(write_cookies 600)
 DOWNLOADS="$TMP/downloads" COOKIES="$file" \
   "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out
-grep -q 'reelbox:local' /tmp/reelbox-out
+grep -q 'localhost/reelbox:local' /tmp/reelbox-out
 if grep -q 'ghcr.io/rbe/reelbox' /tmp/reelbox-out; then
   fail "a checkout dry-run should keep the local image"
 fi

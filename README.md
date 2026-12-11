@@ -8,7 +8,7 @@ yt-dlp already downloads a single reel (`instagram.com/reel/SHORTCODE/`) and a s
 
 The shippable output is the container image `ghcr.io/rbe/reelbox`. The image contains yt-dlp from PyPI plus the dependencies the yt-dlp README calls strongly recommended: `ffmpeg`, `ffprobe`, `yt-dlp-ejs`, and [Deno](https://github.com/yt-dlp/yt-dlp/wiki/EJS). `curl-cffi` is included so Instagram requests can impersonate a browser TLS fingerprint.
 
-`./reelbox` runs that image with Podman and `--pull=never`. The default name is `reelbox:local`. Point `IMAGE` at a published tag after that tag is already in the local Podman store, for example `IMAGE=ghcr.io/rbe/reelbox:1.0.0-<run>` or `IMAGE=ghcr.io/rbe/reelbox:latest`. The version tag is `MAJOR.MINOR.PATCH-<run>` from the nearest git tag `vMAJOR.MINOR.PATCH` and the GitHub run number. On the default branch, `latest` is that same image. A publish from another ref does not move `latest`. No strict tag fails the publish.
+`./reelbox` runs that image with Podman and `--pull=never`. The default name is `localhost/reelbox:local`. Point `IMAGE` at a published tag after that tag is already in the local Podman store, for example `IMAGE=ghcr.io/rbe/reelbox:1.0.0-<run>` or `IMAGE=ghcr.io/rbe/reelbox:latest`. The version tag is `MAJOR.MINOR.PATCH-<run>` from the nearest git tag `vMAJOR.MINOR.PATCH` and the GitHub run number. On the default branch, `latest` is that same image. A publish from another ref does not move `latest`. No strict tag fails the publish.
 
 `make install` copies `server/reelbox` to `~/.local/bin/reelbox`. That file is the command on `PATH`. It is not a symlink into this checkout. Deleting or moving the checkout leaves it working. It runs the published image `ghcr.io/rbe/reelbox` with Podman. `PREFIX` selects another prefix; the binary is then `$PREFIX/bin/reelbox`.
 
@@ -27,11 +27,11 @@ make install
 podman pull ghcr.io/rbe/reelbox
 ```
 
-`make setup` runs `make doctor`, then installs the yt-dlp version pinned in the `Containerfile`, and coverage, into `build/deps/` for the tests. pip runs in a Podman Python image. On macOS, when the Podman machine is stopped, `make doctor` fails and names `make podman-start`. `make build` builds the image with Podman, tags `reelbox:local`, runs it once with `--help`, and saves `build/image/reelbox-image.tar`. Podman is the only engine.
+`make setup` runs `make doctor`, then installs the yt-dlp version pinned in the `Containerfile`, and coverage, into `build/deps/` for the tests. pip runs in a Podman Python image. On macOS, when the Podman machine is stopped, `make doctor` fails and names `make podman-start`. `make build` builds the image with Podman, tags `localhost/reelbox:local` and `localhost/reelbox:VERSION`, runs it once with `--help`, and saves `build/image/reelbox-image.tar`. Podman is the only engine.
 
 `make install` copies `server/reelbox` to `~/.local/bin/reelbox` (`$PREFIX/bin/reelbox` when `PREFIX` is set). The copy does not read this checkout for plugins, config, or the script. Config, cookies, and the yt-dlp cache stay in the XDG `reelbox` directories. Downloads follow `DOWNLOADS`. When that is unset, the installed command uses `~/downloads`. Pull `ghcr.io/rbe/reelbox` once; the command uses `--pull=never`, so the image has to already be in the local Podman store.
 
-`./reelbox` in this checkout stays the development command. It runs `reelbox:local`. It passes `--userns=keep-id` so files written under the downloads directory belong to you. Do not run it with `sudo`. That directory is `DOWNLOADS`. Unset, it is `downloads/` in this checkout. `DOWNLOADS=~/Downloads/reelbox` works: a leading `~` is your home directory. The same `DOWNLOADS` rule applies to the installed command.
+`./reelbox` in this checkout stays the development command. It runs `localhost/reelbox:local`. It passes `--userns=keep-id` so files written under the downloads directory belong to you. Do not run it with `sudo`. That directory is `DOWNLOADS`. Unset, it is `downloads/` in this checkout. `DOWNLOADS=~/Downloads/reelbox` works: a leading `~` is your home directory. The same `DOWNLOADS` rule applies to the installed command.
 
 A Podman machine only shares the home directory, `/tmp`, `/private`, and `/var/folders` by default. Keep the repo, the cookies file, and the download folder on one of those paths. A folder outside that set never receives the files, and the download still looks successful.
 
@@ -245,7 +245,7 @@ WHISPER_MODEL=medium ./reelbox transcribe
 
 ## What the wrapper runs
 
-`make build` builds from the `Containerfile` with Podman. The tag is `reelbox:local`, and the target writes `build/image/reelbox-image.tar`. That archive name is not published, and it holds one architecture. `make publish-container` builds the image again for `linux/amd64` and `linux/arm64` and pushes the manifest list as `MAJOR.MINOR.PATCH-<run>`. It also pushes `latest` on the default branch.
+`make build` builds from the `Containerfile` with Podman. The tags are `localhost/reelbox:local` and `localhost/reelbox:VERSION`, never the registry name. The target writes `build/image/reelbox-image.tar`. That archive name is not published, and it holds one architecture. `make publish-container` builds the image again for `linux/amd64` and `linux/arm64` and pushes the manifest list as `MAJOR.MINOR.PATCH-<run>`. It also pushes `latest` on the default branch.
 
 `$DOWNLOADS` is the host downloads directory. Unset, it is the `downloads` folder next to `reelbox`.
 
@@ -259,7 +259,7 @@ podman run --rm --pull=never --userns=keep-id \
   -v "$HOME/.cache/reelbox:/tmp/cache" \
   -v "$HOME/.config/reelbox/yt-dlp.conf:/etc/yt-dlp/config:ro" \
   -v "$HOME/.local/share/reelbox/instagram/cookies.txt:/cookies/cookies.txt:ro" \
-  reelbox:local \
+  localhost/reelbox:local \
   --cookies /cookies/cookies.txt \
   --extractor-args 'instagramsaved:include=reels' \
   --download-archive /downloads/instagram/.archive.txt \
@@ -339,7 +339,7 @@ flowchart LR
 ```text
 make                                 list the targets
 make setup                           install the test dependencies into build/deps
-make build                           build reelbox:local and save build/image/reelbox-image.tar
+make build                           build localhost/reelbox:local and save build/image/reelbox-image.tar
 make install                         copy reelbox to ~/.local/bin (PREFIX overrides). The copy does not need this checkout
 make test                            unit tests and coverage in Podman, then the shell tests, no model download
 make lint                            ruff check

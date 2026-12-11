@@ -1,5 +1,5 @@
 # Runtime image for yt-dlp. The published name is ghcr.io/rbe/reelbox.
-# Build it with make build. That tags reelbox:local and saves
+# Build it with make build. That tags localhost/reelbox:local and saves
 # build/image/reelbox-image.tar. publish-container builds this file again for
 # linux/amd64 and linux/arm64.
 #
