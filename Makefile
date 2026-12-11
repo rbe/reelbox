@@ -12,8 +12,7 @@ KEEP_VERSIONS ?= 2
 PUBLISH_IMAGE = 1
 SDLC_JOBS = setup build test publish-container
 
-# ./reelbox runs reelbox:local, so make build tags that name.
-CI_IMAGE = reelbox:local
+# ./reelbox runs localhost/reelbox:local, the LOCAL_IMAGE default of container.mk.
 # make build CHANNEL=nightly builds the newest yt-dlp.
 # make build ARGS="--build-arg YT_DLP_VERSION=..." builds another pin.
 CHANNEL ?= stable

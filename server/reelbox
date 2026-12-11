@@ -495,7 +495,7 @@ DOWNLOADS=$(expand_user_path "$DOWNLOADS")
 # published image. IMAGE in the environment or the config env file wins.
 if [[ -z "${IMAGE:-}" ]]; then
   if [[ "$REELBOX_MODE" == checkout ]]; then
-    IMAGE="reelbox:local"
+    IMAGE="localhost/reelbox:local"
   else
     IMAGE="ghcr.io/rbe/reelbox"
   fi
@@ -745,7 +745,7 @@ need_podman() {
   if ! command -v podman >/dev/null 2>&1; then
     cat >&2 <<'EOF'
 Podman is not installed. ./reelbox runs the image with Podman.
-The published image is ghcr.io/rbe/reelbox. From a checkout, make build tags reelbox:local.
+The published image is ghcr.io/rbe/reelbox. From a checkout, make build tags localhost/reelbox:local.
 EOF
     exit 2
   fi
