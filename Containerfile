@@ -15,24 +15,30 @@
 #   make build CHANNEL=nightly
 #   make build ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
 
+# ffmpeg and ffprobe come as static binaries from mwader/static-ffmpeg, one
+# image for linux/amd64 and linux/arm64. The Debian package ffmpeg pulled
+# about 500 MB of shared libraries. Bump FFMPEG_VERSION by hand: no apt
+# security update reaches these binaries.
+ARG FFMPEG_VERSION=9.1
+FROM docker.io/mwader/static-ffmpeg:${FFMPEG_VERSION} AS ffmpeg
+
 FROM python:3.13-slim-bookworm
 
 ARG YT_DLP_CHANNEL=stable
 ARG YT_DLP_VERSION=2026.10.21
 
-# ffmpeg merges separate video and audio. ca-certificates is required for
-# HTTPS. deno runs yt-dlp-ejs, which YouTube needs. curl-cffi is the
-# impersonation library yt-dlp uses when a site fingerprints TLS (Instagram).
+# ffmpeg merges separate video and audio. The base image already holds
+# ca-certificates for HTTPS and tzdata. deno runs yt-dlp-ejs, which YouTube
+# needs. curl-cffi is the impersonation library yt-dlp uses when a site fingerprints TLS (Instagram).
 # faster-whisper transcribes speech on CPU. av is pinned because 1.2.1
 # decodes audio with the PyAV 16 API; PyAV 19 changed av.open. The Whisper
 # weights are not in the image. ./reelbox mounts the host Hugging Face hub
 # cache, and a model already in that cache is not downloaded again.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        ca-certificates \
-        ffmpeg \
-        tzdata \
-    && rm -rf /var/lib/apt/lists/* \
+# The static ffmpeg reads its CA bundle from /etc/ssl/cert.pem, the OpenSSL
+# default. Debian keeps the bundle in /etc/ssl/certs, so a link joins them.
+# Without it, ffmpeg refuses every HTTPS stream that yt-dlp hands to it.
+COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
+RUN ln -s certs/ca-certificates.crt /etc/ssl/cert.pem \
     && if [ "$YT_DLP_CHANNEL" = "nightly" ]; then \
         pip install --no-cache-dir --pre "yt-dlp[default,curl-cffi,deno]"; \
       else \
@@ -51,7 +57,9 @@ COPY server/image/transcribe.py /usr/local/bin/reelbox-transcribe
 # be used for this check. See yt-dlp README, DEPENDENCIES.
 RUN chmod 755 /usr/local/bin/reelbox-entrypoint /usr/local/bin/reelbox-transcribe \
     && yt-dlp --version \
-    && command -v ffmpeg \
+    && ffmpeg -hide_banner -version \
+    && ffmpeg -hide_banner -protocols | grep -qx '  https' \
+    && test -s /etc/ssl/cert.pem \
     && command -v ffprobe \
     && deno --version \
     && python -c 'from yt_dlp import YoutubeDL; ydl = YoutubeDL({"quiet": True, "no_warnings": True}); names = {ie.IE_NAME for ie in ydl._ies.values()}; missing = [name for name in ("instagram:saved", "instagram:account") if name not in names]; assert not missing, missing; print("instagram:saved"); print("instagram:account")' \
