@@ -19,7 +19,7 @@ GitHub Packages also needs this line in `.npmrc`:
 ```ts
 import { createReelboxClient } from "@rbe/reelbox-client";
 
-const reelbox = createReelboxClient({ baseUrl: "http://127.0.0.1:8787" });
+const reelbox = createReelboxClient({ baseUrl: "http://127.0.0.1:8450" });
 const result = await reelbox.download({
   url: "https://example.com/video.mp4",
   dry_run: true,

@@ -1421,6 +1421,15 @@ fi
   reelbox help ) >/tmp/reelbox-out
 grep -q "Command: $installed" /tmp/reelbox-out
 
+echo "the installed command runs the local image when Podman has it"
+fake_podman="$TMP/fake-podman"
+mkdir -p "$fake_podman"
+printf '%s\n' '#!/bin/sh' 'case "$1 $2 $3" in "image exists localhost/reelbox:local") exit 0 ;; esac' 'exit 1' >"$fake_podman/podman"
+chmod 755 "$fake_podman/podman"
+( cd "$TMP" && PATH="$fake_podman:${PATH:-}" HOME="$inst_home" env -u DOWNLOADS -u COOKIES -u IMAGE -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME \
+  "$installed" help ) >/tmp/reelbox-out
+grep -q 'localhost/reelbox:local' /tmp/reelbox-out
+
 echo "the installed command uses XDG paths and ignores a checkout"
 poison="$TMP/poison"
 mkdir -p "$poison/server/config" "$poison/secrets" "$poison/downloads"
