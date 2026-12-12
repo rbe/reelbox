@@ -306,7 +306,7 @@ make build ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
 
 ## HTTP API
 
-`python3 -m server` serves the same commands at `http://127.0.0.1:8787`. The contract is [`shared/openapi.json`](shared/openapi.json). Each path runs one existing `./reelbox` command. Reelbox had no HTTP API before this. There is no authentication, because the command line has none. Cookie files stay on the machine; JSON requests do not carry them.
+`python3 -m server` serves the same commands at `http://127.0.0.1:8450`. The contract is [`shared/openapi.json`](shared/openapi.json). Each path runs one existing `./reelbox` command. Reelbox had no HTTP API before this. There is no authentication, because the command line has none. Cookie files stay on the machine; JSON requests do not carry them.
 
 A depending app uses `@rbe/reelbox-client` after a `client-vMAJOR.MINOR.PATCH` release. The package version is that tag with `client-v` removed. For tag `client-v0.1.0` the dependency line is:
 

@@ -245,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
         "--host", default=os.environ.get("REELBOX_HTTP_HOST", "127.0.0.1")
     )
     parser.add_argument(
-        "--port", type=int, default=int(os.environ.get("REELBOX_HTTP_PORT", "8787"))
+        "--port", type=int, default=int(os.environ.get("REELBOX_HTTP_PORT", "8450"))
     )
     args = parser.parse_args(argv)
     httpd = make_server(args.host, args.port)

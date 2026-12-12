@@ -491,10 +491,13 @@ if [[ -z "${DOWNLOADS:-}" ]]; then
   fi
 fi
 DOWNLOADS=$(expand_user_path "$DOWNLOADS")
-# ./reelbox runs the image from make build. The installed command runs the
-# published image. IMAGE in the environment or the config env file wins.
+# ./reelbox runs the image from make build. The installed command runs that
+# image too when Podman has it, else the published image. IMAGE in the
+# environment or the config env file wins.
 if [[ -z "${IMAGE:-}" ]]; then
   if [[ "$REELBOX_MODE" == checkout ]]; then
+    IMAGE="localhost/reelbox:local"
+  elif command -v podman >/dev/null 2>&1 && podman image exists localhost/reelbox:local 2>/dev/null; then
     IMAGE="localhost/reelbox:local"
   else
     IMAGE="ghcr.io/rbe/reelbox"
