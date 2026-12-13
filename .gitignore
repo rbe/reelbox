@@ -31,3 +31,5 @@ apm_modules/
 *.tar
 data/
 .env.*
+docs/adr/index.toon
+docs/requirements-index.toon
