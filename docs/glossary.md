@@ -6,7 +6,7 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | --- | --- | --- |
 | account plugin | The yt-dlp plugin behind `./reelbox instagram-account`, which reads the posts or reels of one Instagram account. | `server/plugins/instagram-saved/yt_dlp_plugins/extractor` |
 | ADR | An architecture decision record: one file that states a rule for every change, with the reason. | `docs/adr/` |
-| board | The files that record open work and rules: the roadmap, the ADRs, the history files, the glossary, and `docs/ids.yaml`. | `docs/` |
+| board | The files that record open work and rules: the roadmap, the ADRs, the history files, and the glossary. | `docs/` |
 | CI | Continuous integration: the GitHub Actions workflow that calls the Make targets of the installed `sdlc.mk`. | `.github/workflows/ci.yml` |
 | client | The package `@rbe/reelbox-client`, which `publish-client.yml` builds from the contract and publishes. | `client/src/index.ts` |
 | config directory | The directory `$XDG_CONFIG_HOME/reelbox` or `~/.config/reelbox`, which holds the settings file `env` and `yt-dlp.conf`. | `server/reelbox` |
@@ -26,7 +26,7 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | Podman | The only container engine of this project; every Make target and every download runs in a Podman container. | `Containerfile` |
 | provider | A site with its own cookie jar, either `instagram` or `youtube`. | `server/reelbox` |
 | reelbox | The name of this project and of its command, which runs yt-dlp inside Podman. | `server/reelbox` |
-| roadmap row | One row of `docs/ROADMAP.md`: a feature, a defect, or a question that is not done. | `docs/ROADMAP.md` |
+| roadmap row | One file of `docs/roadmap/`: a feature, a defect, or a question that is not done. | `docs/roadmap/` |
 | saved plugin | The yt-dlp plugin that adds the extractor `instagram:saved`, which stock yt-dlp does not have. | `server/plugins/instagram-saved/yt_dlp_plugins/extractor` |
 | transcribe | The command that writes a `.txt` file and a `.vtt` file beside each video or audio file, using faster-whisper on the CPU. | `server/image/transcribe.py` |
 | XDG directories | The three directories for config, data with the cookie jars, and the yt-dlp cache, each named `reelbox`. | `server/reelbox` |
