@@ -19,11 +19,13 @@ GitHub Packages also needs this line in `.npmrc`:
 ```ts
 import { createReelboxClient } from "@rbe/reelbox-client";
 
-const reelbox = createReelboxClient({ baseUrl: "http://127.0.0.1:8450" });
+const reelbox = createReelboxClient({ baseUrl: "https://127.0.0.1:8450" });
 const result = await reelbox.download({
   url: "https://example.com/video.mp4",
   dry_run: true,
 });
 ```
+
+The API speaks HTTPS only, with a self-signed certificate. Node trusts it when `NODE_EXTRA_CA_CERTS` names `~/.local/share/reelbox/tls/cert.pem`, or when `fetch` gets a dispatcher with that `ca`.
 
 `result.exit_code` is the `./reelbox` status. `dry_run: true` prints the Podman command and does not run it.

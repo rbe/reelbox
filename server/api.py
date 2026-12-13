@@ -10,7 +10,9 @@ import argparse
 import json
 import os
 import signal
+import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import urllib.parse
@@ -18,6 +20,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from server.tls import (
+    CertificateNotReady,
+    certificate_files,
+    default_tls_dir,
+    server_context,
+)
 from shared.validate_openapi import (
     load_spec,
     validate_instance,
@@ -311,8 +319,28 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
 
-def make_server(host: str, port: int) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((host, port), Handler)
+class TlsServer(ThreadingHTTPServer):
+    """The HTTPS server. A failed handshake prints one line, no traceback."""
+
+    def handle_error(self, request, client_address) -> None:
+        error = sys.exc_info()[1]
+        if isinstance(error, (ssl.SSLError, ConnectionError)):
+            print(f"reelbox-http: a TLS connection failed: {error}", flush=True)
+            return
+        super().handle_error(request, client_address)
+
+
+def make_server(host: str, port: int, tls_context: ssl.SSLContext) -> TlsServer:
+    """The listening HTTPS server; there is no plain HTTP (ADR-2026-12-13-43x).
+
+    The TLS handshake runs in the thread of the request, so a slow client
+    does not hold the accept loop.
+    """
+    httpd = TlsServer((host, port), Handler)
+    httpd.socket = tls_context.wrap_socket(
+        httpd.socket, server_side=True, do_handshake_on_connect=False
+    )
+    return httpd
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -323,14 +351,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--port", type=int, default=int(os.environ.get("REELBOX_HTTP_PORT", "8450"))
     )
+    parser.add_argument(
+        "--tls-dir",
+        default=None,
+        help=(
+            "Folder of cert.pem and key.pem (default REELBOX_TLS_DIR, else "
+            "$XDG_DATA_HOME/reelbox/tls or ~/.local/share/reelbox/tls)"
+        ),
+    )
     args = parser.parse_args(argv)
     try:
         timeout_seconds()
     except ValueError as exc:
         parser.error(str(exc))
-    httpd = make_server(args.host, args.port)
+    folder = Path(args.tls_dir) if args.tls_dir else default_tls_dir()
+    try:
+        cert, key = certificate_files(folder)
+        tls_context = server_context(cert, key)
+    except CertificateNotReady as exc:
+        parser.error(str(exc))
+    httpd = make_server(args.host, args.port, tls_context)
     host, port = httpd.server_address[:2]
-    print(f"reelbox-http listening http://{host}:{port}", flush=True)
+    print(f"reelbox-http certificate {cert}", flush=True)
+    print(f"reelbox-http listening https://{host}:{port}", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
