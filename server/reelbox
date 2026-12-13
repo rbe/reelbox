@@ -931,6 +931,9 @@ set_bind() {
   fi
 }
 
+# Where the jar sits in the container. server/image/entrypoint.py reads it.
+COOKIE_MOUNT_PATH=/cookies/cookies.txt
+
 run_podman() {
   local cmd config_file
   config_file=$(ensure_ytdlp_config) || return $?
@@ -955,7 +958,7 @@ run_podman() {
     cmd+=("${EXTRA_VOLUME_ARGS[@]}")
   fi
   if [[ "${MOUNT_COOKIES:-0}" == 1 ]]; then
-    set_bind "$COOKIES" /cookies/cookies.txt ro
+    set_bind "$COOKIES" "$COOKIE_MOUNT_PATH" ro
     cmd+=("$BIND_FLAG" "$BIND_SPEC")
   fi
   if [[ $# -gt 0 ]]; then
@@ -982,9 +985,22 @@ run_podman() {
   shorten_podman_output "${cmd[@]}"
 }
 
+# Sets YTDLP_BATCH_ARGS, the yt-dlp options that the batch commands share:
+# the download archive of the provider, keep going after an error, and a
+# pause between requests. $1 is the archive path in the container.
+set_batch_args() {
+  YTDLP_BATCH_ARGS=(--download-archive "$1" --ignore-errors --sleep-requests 2)
+}
+
+# Runs yt-dlp in the image. When MOUNT_COOKIES is 1, run_podman mounts the jar
+# and this function adds the matching --cookies argument, once, unless the
+# caller already named one. Callers never write the container path.
 run_yt() {
   local cmd
   cmd=("$IMAGE")
+  if [[ "${MOUNT_COOKIES:-0}" == 1 ]] && ! args_have_cookies "$@"; then
+    cmd+=(--cookies "$COOKIE_MOUNT_PATH")
+  fi
   if [[ $# -gt 0 ]]; then
     cmd+=("$@")
   fi
@@ -1291,7 +1307,6 @@ cmd_download() {
   cmd=()
   check_provider_cookies "$COOKIE_PROVIDER" || return $?
   MOUNT_COOKIES=1
-  cmd=(--cookies /cookies/cookies.txt)
   if instagram_download_archive "$@"; then
     cmd+=(--download-archive /downloads/instagram/.archive.txt)
   fi
@@ -1356,11 +1371,10 @@ cmd_saved() {
   check_provider_cookies instagram || return $?
   MOUNT_COOKIES=1
   local cmd
-  cmd=(--cookies /cookies/cookies.txt)
+  cmd=()
   cmd+=(--extractor-args "instagramsaved:include=${INCLUDE}")
-  cmd+=(--download-archive /downloads/instagram/.archive.txt)
-  cmd+=(--ignore-errors)
-  cmd+=(--sleep-requests 2)
+  set_batch_args /downloads/instagram/.archive.txt
+  cmd+=("${YTDLP_BATCH_ARGS[@]}")
   if [[ "$SAVED_HAS_LIST" == 1 ]]; then
     # <you>/Posts by <username>/<collection>/saved videos (or saved images).
     cmd+=(-o "/downloads/instagram/%(playlist_id)s/Posts by %(channel|unknown)s/%(list_name)s/%(playlist_title)s/%(uploader|unknown)s - %(id)s.%(ext)s")
@@ -1424,11 +1438,10 @@ cmd_account() {
   check_provider_cookies instagram || return $?
   MOUNT_COOKIES=1
   local cmd
-  cmd=(--cookies /cookies/cookies.txt)
+  cmd=()
   cmd+=(--extractor-args "instagramaccount:include=${INCLUDE}")
-  cmd+=(--download-archive /downloads/instagram/.archive.txt)
-  cmd+=(--ignore-errors)
-  cmd+=(--sleep-requests 2)
+  set_batch_args /downloads/instagram/.archive.txt
+  cmd+=("${YTDLP_BATCH_ARGS[@]}")
   # playlist_title is "videos" or "images". The default is videos.
   cmd+=(-o "/downloads/instagram/%(playlist_id)s/%(playlist_title|videos)s/%(uploader|unknown)s - %(id)s.%(ext)s")
   if [[ "$INCLUDE" != "all" ]]; then
@@ -1462,7 +1475,7 @@ cmd_collections() {
   check_provider_cookies instagram || return $?
   mkdir -p "$DOWNLOADS"
   MOUNT_COOKIES=1
-  run_yt --cookies /cookies/cookies.txt --flat-playlist --print '%(title)s | %(id)s | %(url)s' \
+  run_yt --flat-playlist --print '%(title)s | %(id)s | %(url)s' \
     "https://www.instagram.com/${target}/saved/collections/"
 }
 
@@ -1485,10 +1498,6 @@ cmd_run() {
     echo "Instagram account posts use ./reelbox instagram-account." >&2
     echo "YouTube Watch Later is ./reelbox youtube-saved. A channel is ./reelbox youtube-account CHANNEL." >&2
     run_yt --help
-    return
-  fi
-  if [[ "$MOUNT_COOKIES" == 1 ]] && ! args_have_cookies "$@"; then
-    run_yt --cookies /cookies/cookies.txt "$@"
     return
   fi
   run_yt "$@"
@@ -1970,10 +1979,9 @@ cmd_youtube_fetch() {
   fi
   MOUNT_COOKIES=1
   local cmd
-  cmd=(--cookies /cookies/cookies.txt)
-  cmd+=(--download-archive /downloads/youtube/.archive.txt)
-  cmd+=(--ignore-errors)
-  cmd+=(--sleep-requests 2)
+  cmd=()
+  set_batch_args /downloads/youtube/.archive.txt
+  cmd+=("${YTDLP_BATCH_ARGS[@]}")
   # videos/ is where yt-dlp writes the list. An image file is moved to
   # images/ afterwards, and only when YouTube returned one.
   cmd+=(-o "/downloads/youtube/${account}/videos/%(title).80B [%(id)s].%(ext)s")
@@ -2264,7 +2272,7 @@ youtube_playlist_target() {
 
 youtube_resolve_named_playlist() {
   local query="$1" listing id status=0
-  listing=$(run_yt --cookies /cookies/cookies.txt \
+  listing=$(run_yt \
     --flat-playlist --skip-download --no-write-info-json \
     --ignore-errors \
     --print '%(title)s | %(id)s | %(url)s' \
@@ -2307,7 +2315,7 @@ cmd_youtube_saved() {
     MOUNT_COOKIES=1
     mkdir -p "$DOWNLOADS"
     if [[ "$DRY_RUN" == 1 ]]; then
-      run_yt --cookies /cookies/cookies.txt --flat-playlist --skip-download --no-write-info-json \
+      run_yt --flat-playlist --skip-download --no-write-info-json \
         --ignore-errors --print '%(title)s | %(id)s | %(url)s' \
         'https://www.youtube.com/feed/playlists'
       printf '%s' "$(shorten_download_line "dry-run: playlist ${YOUTUBE_LIST_FOLDER} -> /downloads/youtube/${YOUTUBE_LIST_FOLDER}/videos/ --download-archive /downloads/youtube/.archive.txt")"

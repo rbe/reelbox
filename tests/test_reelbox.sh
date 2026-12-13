@@ -996,6 +996,24 @@ DOWNLOADS="$TMP/downloads" COOKIES="$file" \
   "$REELBOX" run --dry-run 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out
 grep -q -- '--cookies' /tmp/reelbox-out
 grep -q "$file:/cookies/cookies.txt" /tmp/reelbox-out
+echo "a mounted jar comes with one --cookies argument, from one place"
+for words in "run --dry-run https://www.instagram.com/reel/Cabc123/" \
+  "--dry-run instagram-saved ada" "--dry-run instagram-account ada" \
+  "--dry-run download https://www.instagram.com/reel/Cabc123/"; do
+  # shellcheck disable=SC2086
+  DOWNLOADS="$TMP/downloads" COOKIES="$file" "$REELBOX" $words >/tmp/reelbox-out 2>/tmp/reelbox-err
+  test "$(grep -o -- '--cookies /cookies/cookies.txt' /tmp/reelbox-out | wc -l)" -eq 1 \
+    || fail "$words should pass --cookies once"
+  grep -q "$file:/cookies/cookies.txt" /tmp/reelbox-out || fail "$words should mount the jar"
+done
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" run --dry-run --cookies /elsewhere/own.txt 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out
+test "$(grep -o -- '--cookies' /tmp/reelbox-out | wc -l)" -eq 1 \
+  || fail "a --cookies of the caller should not get a second one"
+DOWNLOADS="$TMP/downloads" "$REELBOX" --dry-run doctor >/tmp/reelbox-out 2>/dev/null || true
+if grep -q -- '--cookies /cookies/cookies.txt' /tmp/reelbox-out; then
+  fail "a command with no jar should not pass --cookies"
+fi
 if DOWNLOADS="$TMP/downloads" COOKIES="$TMP/missing-run-cookies.txt" \
   "$REELBOX" run --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "run of an unknown provider should fail"
