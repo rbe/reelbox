@@ -1,9 +1,11 @@
 import importlib.util
 import io
+import os
 import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 
 def load_transcribe():
@@ -281,7 +283,7 @@ class ModelGuardTests(unittest.TestCase):
             buf.getvalue(),
         )
         self.assertEqual(calls[0]["repo_id"], "Systran/faster-whisper-medium")
-        self.assertTrue(self.mod.weights_present("medium", self.root))
+        self.assertIsNotNone(self.mod.snapshot_directory("medium", self.root))
 
     def test_download_runs_before_the_model_is_constructed(self):
         """id: ADR-0005"""
@@ -755,6 +757,12 @@ class MemoryAndWorkerTests(unittest.TestCase):
 
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(self.root))
+        # The copies of a symlinked checkpoint go to the reelbox cache.
+        self.cache = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.cache))
+        patcher = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.cache)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_medium_is_skipped_when_it_would_be_killed(self):
         """id: ADR-0005"""
@@ -1032,7 +1040,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
         def fake_snapshot(**_kwargs):
             raise AssertionError("a cached model must not be downloaded again")
 
-        self.assertTrue(self.mod.weights_present("tiny", self.root))
+        self.assertIsNotNone(self.mod.snapshot_directory("tiny", self.root))
         path = self.mod.prepare_model_dir(
             "tiny",
             self.root,
@@ -1047,20 +1055,47 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertTrue((snapshot / "model.bin").is_symlink())
         self.assertEqual(os.readlink(snapshot / "model.bin"), str(host))
 
-    def test_failed_copy_does_not_keep_a_temp_dir(self):
+    def test_failed_copy_leaves_no_directory_in_the_cache(self):
         """id: ADR-0005"""
-        import tempfile
-
         snapshot = self.root / "snap"
         snapshot.mkdir()
         (snapshot / "model.bin").symlink_to(Path("/missing/model.bin"))
-        before = set(Path(tempfile.gettempdir()).glob("reelbox-whisper-*"))
         with self.assertRaises(self.mod.ModelNotAvailable):
             self.mod.readable_model_dir(snapshot)
-        after = set(Path(tempfile.gettempdir()).glob("reelbox-whisper-*"))
-        self.assertEqual(before, after)
+        self.assertEqual(list(self.cache.rglob("*")), [])
 
-    def test_worker_transcribes_and_deletes_the_temp_copy(self):
+    def test_a_second_run_reuses_the_copy_without_copying_again(self):
+        """id: ADR-0005"""
+        snapshot = self._huggingface_snapshot("small")
+        first = self.mod.readable_model_dir(snapshot)
+        with mock.patch.object(self.mod.shutil, "copyfile") as copy:
+            second = self.mod.readable_model_dir(snapshot)
+        copy.assert_not_called()
+        self.assertEqual(first, second)
+        self.assertEqual((second / "model.bin").read_bytes(), b"weights")
+        self.assertIn(self.cache, second.parents)
+
+    def test_a_replaced_weight_file_gets_a_new_copy(self):
+        """id: ADR-0005"""
+        snapshot = self._huggingface_snapshot("small")
+        first = self.mod.readable_model_dir(snapshot)
+        blob = self.root / "models--Systran--faster-whisper-small" / "blobs" / "abc"
+        blob.write_bytes(b"new weights")
+        second = self.mod.readable_model_dir(snapshot)
+        self.assertNotEqual(first, second)
+        self.assertEqual((second / "model.bin").read_bytes(), b"new weights")
+
+    def test_an_old_unfinished_copy_is_removed(self):
+        """id: ADR-0005"""
+        snapshot = self._huggingface_snapshot("small")
+        stale = self.cache / "whisper-checkpoints" / "dead.partial-old"
+        stale.mkdir(parents=True)
+        old = self.mod.time.time() - 2 * self.mod.STALE_PARTIAL_SECONDS
+        os.utime(stale, (old, old))
+        self.mod.readable_model_dir(snapshot)
+        self.assertFalse(stale.exists())
+
+    def test_worker_transcribes_from_the_copy_and_keeps_it(self):
         """id: ADR-0005"""
         import contextlib
 
@@ -1094,7 +1129,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
             )
         self.assertEqual(status, 0)
         self.assertIn("OK", out.getvalue())
-        self.assertIn("TEMP\t", out.getvalue())
+        self.assertNotIn("TEMP\t", out.getvalue())
         self.assertEqual(
             media.with_suffix(".txt").read_text(encoding="utf-8"), "hello\n"
         )
@@ -1105,10 +1140,10 @@ class MemoryAndWorkerTests(unittest.TestCase):
         self.assertEqual(seen["factory"]["compute_type"], "int8")
         self.assertTrue(seen["factory"]["local_files_only"])
         self.assertNotEqual(seen["model"], snapshot)
-        self.assertFalse(seen["model"].exists())
+        self.assertTrue(seen["model"].exists())
         self.assertTrue((snapshot / "model.bin").is_symlink())
 
-    def test_worker_deletes_the_temp_copy_when_load_fails(self):
+    def test_worker_keeps_the_copy_when_load_fails(self):
         """id: ADR-0005"""
         import contextlib
 
@@ -1132,91 +1167,7 @@ class MemoryAndWorkerTests(unittest.TestCase):
             )
         self.assertEqual(status, 1)
         self.assertIn("cannot load", out.getvalue())
-        self.assertIn("TEMP\t", out.getvalue())
-        self.assertFalse(seen["path"].exists())
-
-    def test_parent_deletes_temp_copy_when_the_worker_finishes(self):
-        """id: ADR-0005"""
-        import tempfile
-
-        temp = Path(tempfile.mkdtemp(prefix="reelbox-whisper-"))
-        self.addCleanup(lambda: __import__("shutil").rmtree(temp, ignore_errors=True))
-        (temp / "model.bin").write_bytes(b"weights")
-        media = self.root / "clip.mp4"
-        media.write_bytes(b"video")
-        during = {}
-
-        class Watching(ProcLines):
-            def readline(self):
-                line = ProcLines.readline(self)
-                if line.startswith("OK"):
-                    during["exists"] = temp.exists()
-                return line
-
-        def start(_name):
-            return Watching([f"TEMP\t{temp}\n", "READY\n", "OK\n"], None)
-
-        status = self.mod.drive_transcription(
-            [media],
-            ["small"],
-            start,
-            io.StringIO(),
-            io.StringIO(),
-        )
-        self.assertEqual(status, 0)
-        self.assertTrue(during["exists"])
-        self.assertFalse(temp.exists())
-
-    def test_fallback_deletes_temp_copy_before_the_next_model(self):
-        """id: ADR-0005"""
-        import tempfile
-
-        temp = Path(tempfile.mkdtemp(prefix="reelbox-whisper-"))
-        self.addCleanup(lambda: __import__("shutil").rmtree(temp, ignore_errors=True))
-        (temp / "model.bin").write_bytes(b"weights")
-        media = self.root / "clip.mp4"
-        media.write_bytes(b"video")
-        seen = {}
-
-        def start(name):
-            if name == "medium":
-                return ProcLines([f"TEMP\t{temp}\n"], 137)
-            seen["temp_gone"] = not temp.exists()
-            return ProcLines(["READY\n", "OK\n"], None)
-
-        err = io.StringIO()
-        status = self.mod.drive_transcription(
-            [media],
-            ["medium", "base"],
-            start,
-            io.StringIO(),
-            err,
-        )
-        self.assertEqual(status, 0)
-        self.assertTrue(seen["temp_gone"])
-        self.assertFalse(temp.exists())
-        self.assertIn("using Whisper base", err.getvalue())
-
-    def test_temp_cleanup_leaves_other_paths_alone(self):
-        """id: ADR-0005"""
-        kept = self.root / "reelbox-whisper-not-tmp"
-        kept.mkdir()
-        (kept / "model.bin").write_bytes(b"keep")
-        media = self.root / "clip.mp4"
-        media.write_bytes(b"video")
-
-        def start(_name):
-            return ProcLines([f"TEMP\t{kept}\n", "READY\n", "OK\n"], None)
-
-        status = self.mod.drive_transcription(
-            [media],
-            ["tiny"],
-            start,
-            io.StringIO(),
-            io.StringIO(),
-        )
-        self.assertEqual(status, 0)
-        self.assertTrue((kept / "model.bin").is_file())
+        self.assertTrue(seen["path"].exists())
 
     def test_production_worker_is_a_child_process(self):
         """id: ADR-0005"""

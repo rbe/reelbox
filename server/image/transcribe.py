@@ -15,11 +15,13 @@ and pass a fake model, so they never need the weights.
 from __future__ import annotations
 
 import argparse
-import atexit
+import hashlib
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, TextIO
@@ -65,6 +67,9 @@ MEDIA_SUFFIXES = {
 }
 
 DEFAULT_MODEL = "medium"
+DEFAULT_CACHE = "/tmp/cache"
+STALE_PARTIAL_SECONDS = 24 * 60 * 60
+WORKER_WAIT_SECONDS = 60
 # Mount point of the host Hugging Face hub cache. Not a second cache.
 DEFAULT_MODEL_DIR = "/var/cache/huggingface/hub"
 DOWNLOAD_ROOT = Path("/downloads")
@@ -79,7 +84,7 @@ class ModelNotAvailable(Exception):
 
 
 def is_media(path: Path) -> bool:
-    return path.is_file() and path.suffix.lower() in MEDIA_SUFFIXES
+    return path.suffix.lower() in MEDIA_SUFFIXES and path.is_file()
 
 
 def transcript_paths(media: Path) -> tuple[Path, Path]:
@@ -150,14 +155,16 @@ def snapshot_directory(model_name: str, model_dir: str | Path) -> Path | None:
     """
     model_dir = Path(model_dir)
     local = Path(model_name)
-    if local.is_absolute() and _has_model_bin(local):
-        return _directory_with_bin(local)
-    named = model_dir / model_name
-    if _has_model_bin(named):
-        return _directory_with_bin(named)
-    legacy = model_dir / "ct2" / model_name.replace("/", "--")
-    if _has_model_bin(legacy):
-        return _directory_with_bin(legacy)
+    layouts = [
+        model_dir / model_name,
+        model_dir / "ct2" / model_name.replace("/", "--"),
+    ]
+    if local.is_absolute():
+        layouts.insert(0, local)
+    for layout in layouts:
+        found = _directory_with_bin(layout)
+        if found is not None:
+            return found
     repo_id = repo_id_for(model_name)
     if repo_id is None:
         return None
@@ -169,14 +176,7 @@ def snapshot_directory(model_name: str, model_dir: str | Path) -> Path | None:
             pinned = folder / "snapshots" / revision
             if _has_model_bin(pinned):
                 return pinned
-    if _has_model_bin(folder):
-        return _directory_with_bin(folder)
-    return None
-
-
-def weights_present(model_name: str, model_dir: str | Path) -> bool:
-    """True when a local CTranslate2 model.bin is already available."""
-    return snapshot_directory(model_name, model_dir) is not None
+    return _directory_with_bin(folder)
 
 
 def validate_model_name(model_name: str) -> str:
@@ -280,17 +280,15 @@ def collect_media(paths: Iterable[str | Path]) -> list[Path]:
         if not path.exists():
             raise UserError(f"No such file: {shown_path(path)}")
         if path.is_file():
+            if not is_media(path):
+                raise UserError(
+                    f"{shown_path(path)} is not a video or audio file. "
+                    "This command transcribes speech in the audio track."
+                )
             candidates = [path]
         else:
-            candidates = sorted(item for item in path.rglob("*") if item.is_file())
+            candidates = sorted(item for item in path.rglob("*") if is_media(item))
         for candidate in candidates:
-            if not is_media(candidate):
-                if path.is_file():
-                    raise UserError(
-                        f"{shown_path(path)} is not a video or audio file. "
-                        "This command transcribes speech in the audio track."
-                    )
-                continue
             key = candidate.resolve()
             if key in seen:
                 continue
@@ -333,11 +331,13 @@ def write_text(path: Path, text: str) -> None:
     temporary.replace(path)
 
 
-def write_transcripts(media: Path, segments: Iterable[Any]) -> tuple[Path, Path]:
+def write_transcripts(media: Path, segments: Iterable[Any]) -> tuple[Path, str]:
+    """Write the .txt and .vtt files. Return the .txt path and its text."""
     txt_path, vtt_path = transcript_paths(media)
-    write_text(txt_path, format_txt(segments))
+    text = format_txt(segments)
+    write_text(txt_path, text)
     write_text(vtt_path, format_vtt(segments))
-    return txt_path, vtt_path
+    return txt_path, text
 
 
 def cache_display(model_dir: str | Path) -> str:
@@ -520,81 +520,94 @@ def _contains_symlink(folder):
     return any(path.is_symlink() for path in Path(folder).rglob("*"))
 
 
-def _delete_temp_copy(path):
-    """Remove one reelbox-whisper temp directory, and nothing else."""
-    if path is None:
-        return
-    text = str(path).strip()
-    if not text:
-        return
-    path = Path(text)
-    if not path.name.startswith("reelbox-whisper-"):
-        return
-    if path.is_symlink() or not path.is_dir():
-        return
-    root = Path(tempfile.gettempdir()).resolve()
-    try:
-        parent = path.parent.resolve()
-    except OSError:
-        return
-    if parent != root:
-        return
-    shutil.rmtree(path, ignore_errors=True)
+def materialized_root() -> Path:
+    """Where regular-file copies of a checkpoint stay between runs.
 
-
-def _announce_temp(path):
-    print(f"TEMP\t{path}", flush=True)
-
-
-def _materialize_snapshot(snapshot, announce_temp=None):
-    """Temporary directory of regular files. The cache is left unchanged.
-
-    The directory is announced before the copy so a killed worker can be
-    cleaned up by its parent. A failed copy removes the directory immediately.
+    XDG_CACHE_HOME is the mount of the host reelbox cache. The Hugging Face
+    cache that holds the weights is never written to.
     """
-    snapshot = Path(snapshot)
-    dest = Path(tempfile.mkdtemp(prefix="reelbox-whisper-"))
-    atexit.register(_delete_temp_copy, dest)
-    if announce_temp is not None:
-        announce_temp(dest)
-    try:
-        for path in snapshot.rglob("*"):
-            if path.is_dir() and not path.is_symlink():
-                (dest / path.relative_to(snapshot)).mkdir(parents=True, exist_ok=True)
-                continue
-            if not path.is_file() and not path.is_symlink():
-                continue
-            rel = path.relative_to(snapshot)
+    base = os.environ.get("XDG_CACHE_HOME") or DEFAULT_CACHE
+    return Path(base) / "whisper-checkpoints"
+
+
+def materialized_directory(snapshot: Path) -> Path:
+    """The directory of the copy of one checkpoint.
+
+    The name holds the snapshot path and the size and time of its weights, so
+    a new revision or a replaced weight file gets a new copy.
+    """
+    stat = _resolve_cached_file(snapshot / "model.bin").stat()
+    identity = f"{snapshot.resolve()}|{stat.st_size}|{stat.st_mtime_ns}"
+    return materialized_root() / hashlib.sha256(identity.encode()).hexdigest()[:24]
+
+
+def _remove_stale_partials(root: Path) -> None:
+    """Delete the unfinished copies of a worker that was killed a day ago."""
+    cutoff = time.time() - STALE_PARTIAL_SECONDS
+    for partial in root.glob("*.partial-*"):
+        try:
+            if partial.is_dir() and partial.stat().st_mtime < cutoff:
+                shutil.rmtree(partial, ignore_errors=True)
+        except OSError:
+            continue
+
+
+def _copy_regular_files(snapshot: Path, dest: Path) -> None:
+    for path in snapshot.rglob("*"):
+        rel = path.relative_to(snapshot)
+        if path.is_dir() and not path.is_symlink():
+            (dest / rel).mkdir(parents=True, exist_ok=True)
+        elif path.is_file() or path.is_symlink():
             target = dest / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(_resolve_cached_file(path), target)
-        weight = dest / "model.bin"
-        if not weight.is_file() or weight.is_symlink():
-            raise ModelNotAvailable(
-                f"Whisper model has no usable model.bin in {snapshot}."
-            )
-        return dest
+    weight = dest / "model.bin"
+    if not weight.is_file() or weight.is_symlink():
+        raise ModelNotAvailable(f"Whisper model has no usable model.bin in {snapshot}.")
+
+
+def _materialize_snapshot(snapshot):
+    """Directory of regular files for one checkpoint. The cache is left unchanged.
+
+    The first run copies the checkpoint beside the finished copies and renames
+    the copy into place. Every later run uses the finished copy. A failed or
+    killed copy never has the final name.
+    """
+    snapshot = Path(snapshot)
+    final = materialized_directory(snapshot)
+    if (final / "model.bin").is_file():
+        return final
+    final.parent.mkdir(parents=True, exist_ok=True)
+    _remove_stale_partials(final.parent)
+    partial = Path(tempfile.mkdtemp(prefix=final.name + ".partial-", dir=final.parent))
+    try:
+        _copy_regular_files(snapshot, partial)
+        try:
+            partial.rename(final)
+        except OSError:
+            if not (final / "model.bin").is_file():
+                raise
+            shutil.rmtree(partial, ignore_errors=True)
+        return final
     except BaseException:
-        _delete_temp_copy(dest)
+        shutil.rmtree(partial, ignore_errors=True)
         raise
 
 
-def readable_model_dir(
-    snapshot: str | Path, announce_temp: Callable[[Path], None] | None = None
-) -> Path:
+def readable_model_dir(snapshot: str | Path) -> Path:
     """Directory CTranslate2 can open.
 
     Regular files are used in place. Hugging Face symlinks are not: a Podman
     volume on macOS often leaves them unreadable, and CTranslate2 then aborts
-    before any transcript is written. Those entries are copied to a temporary
-    directory for this process. The copy is removed when the worker exits or
-    falls back. It is not written back into the cache.
+    before any transcript is written. Those entries are copied once to the
+    reelbox cache, and the copy is reused by every later run. It is not
+    written back into the Hugging Face cache.
     """
     snapshot = Path(snapshot)
     weight = snapshot / "model.bin"
     if weight.is_file() and not weight.is_symlink() and not _contains_symlink(snapshot):
         return snapshot
-    return _materialize_snapshot(snapshot, announce_temp=announce_temp)
+    return _materialize_snapshot(snapshot)
 
 
 def prepare_model_dir(
@@ -602,7 +615,6 @@ def prepare_model_dir(
     model_dir: str | Path,
     allow_download: bool,
     snapshot_download: Callable[..., Any] | None = None,
-    announce_temp: Callable[[Path], None] | None = None,
 ) -> Path:
     """Return a directory of model files for one checkpoint.
 
@@ -639,7 +651,7 @@ def prepare_model_dir(
             raise ModelNotAvailable(
                 f"Whisper model '{model_name}' has no usable model.bin in {model_dir}."
             )
-    return readable_model_dir(found, announce_temp=announce_temp)
+    return readable_model_dir(found)
 
 
 def transcribe_file(
@@ -744,8 +756,8 @@ def run(
         print(f"transcribing {shown_path(media)}", file=stdout, flush=True)
         try:
             segments = transcribe_file(media, model, language)
-            txt_path, _vtt_path = write_transcripts(media, segments)
-            if not format_txt(segments).strip():
+            txt_path, text = write_transcripts(media, segments)
+            if not text.strip():
                 print(f"no speech detected in {shown_path(media)}", file=stdout)
         except Exception as exc:
             print(f"failed {shown_path(media)}: {exc}", file=stderr)
@@ -801,52 +813,42 @@ def worker_main(
     """Load one model, then transcribe paths from stdin. One path per line.
 
     The parent restarts this process if it is killed, so one video cannot
-    throw away the rest of the batch. A temporary copy of a symlinked
-    checkpoint is removed when this process exits.
+    throw away the rest of the batch. A symlinked checkpoint is copied to the
+    reelbox cache once, and the next worker reuses that copy.
     """
     factory = factory or whisper_factory
     source = sys.stdin if stdin is None else stdin
-    directory = None
     try:
+        directory = prepare_model_dir(
+            model_name,
+            model_dir,
+            allow_download,
+            snapshot_download=snapshot_download,
+        )
+        model = factory(
+            str(directory),
+            device="cpu",
+            compute_type="int8",
+            local_files_only=True,
+        )
+    except Exception as exc:
+        print(f"FAIL\t{exc}", flush=True)
+        return 1
+    print("READY", flush=True)
+    for line in source:
+        media = Path(line.rstrip("\n"))
+        if not str(media):
+            continue
         try:
-            directory = prepare_model_dir(
-                model_name,
-                model_dir,
-                allow_download,
-                snapshot_download=snapshot_download,
-                announce_temp=_announce_temp,
-            )
-            model = factory(
-                str(directory),
-                device="cpu",
-                compute_type="int8",
-                local_files_only=True,
-            )
+            segments = transcribe_file(media, model, language)
+            _txt_path, text = write_transcripts(media, segments)
+            print("OK" if text.strip() else "EMPTY", flush=True)
         except Exception as exc:
             print(f"FAIL\t{exc}", flush=True)
-            return 1
-        print("READY", flush=True)
-        for line in source:
-            media = Path(line.rstrip("\n"))
-            if not str(media):
-                continue
-            try:
-                segments = transcribe_file(media, model, language)
-                write_transcripts(media, segments)
-                if not format_txt(segments).strip():
-                    print("EMPTY", flush=True)
-                else:
-                    print("OK", flush=True)
-            except Exception as exc:
-                print(f"FAIL\t{exc}", flush=True)
-        return 0
-    finally:
-        _delete_temp_copy(directory)
+    return 0
 
 
 def _start_production_worker(model_name, model_dir, allow_download, language):
-    import subprocess
-
     command = [
         sys.executable,
         str(Path(__file__).resolve()),
@@ -868,6 +870,56 @@ def _start_production_worker(model_name, model_dir, allow_download, language):
     )
 
 
+class WorkerProcess:
+    """One transcription child process: its lines in and out, and how it stops."""
+
+    def __init__(self, proc: Any) -> None:
+        self.proc = proc
+
+    def is_running(self) -> bool:
+        return self.proc.poll() is None
+
+    def send(self, media: Path) -> bool:
+        """Write one path to the worker. False when the pipe is closed."""
+        try:
+            self.proc.stdin.write(f"{media}\n")
+            self.proc.stdin.flush()
+        except (BrokenPipeError, OSError):
+            return False
+        return True
+
+    def read_line(self) -> str:
+        if self.proc.stdout is None:
+            return ""
+        return self.proc.stdout.readline()
+
+    def kill_and_wait(self) -> int | None:
+        """Kill a running worker, wait for it, and return its exit code."""
+        if self.is_running():
+            try:
+                self.proc.kill()
+            except OSError:
+                pass
+            try:
+                self.proc.wait(timeout=WORKER_WAIT_SECONDS)
+            except Exception:
+                pass
+        return self.proc.poll()
+
+    def finish(self) -> None:
+        """Close the worker's input so it exits, and kill it if it does not."""
+        if not self.is_running():
+            return
+        try:
+            self.proc.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
+        try:
+            self.proc.wait(timeout=WORKER_WAIT_SECONDS)
+        except subprocess.TimeoutExpired:
+            self.kill_and_wait()
+
+
 def drive_transcription(
     pending: list[Path],
     models: list[str],
@@ -879,76 +931,21 @@ def drive_transcription(
     if not models:
         print("No Whisper model can run in this container.", file=stderr)
         return 1
-    state = {
-        "name": models[0],
-        "next": 1,
-        "proc": None,
-        "done": 0,
-        "temps": [],
-    }
-
-    def release_owned_temps(force: bool = False) -> None:
-        proc = state["proc"]
-        if not force and proc is not None and proc.poll() is None:
-            return
-        for raw in state["temps"]:
-            _delete_temp_copy(raw)
-        state["temps"] = []
-
-    def shutdown(proc: Any) -> None:
-        import subprocess
-
-        if proc is None or proc.poll() is not None:
-            return
-        try:
-            proc.stdin.close()
-        except (BrokenPipeError, OSError):
-            pass
-        try:
-            proc.wait(timeout=60)
-        except subprocess.TimeoutExpired:
-            try:
-                proc.kill()
-            except OSError:
-                pass
-            proc.wait(timeout=60)
-
-    def read_banner(proc: Any) -> tuple[list[str], str]:
-        temps = []
-        line = ""
-        if proc.stdout is None:
-            return temps, line
-        while True:
-            line = proc.stdout.readline()
-            if line.startswith("TEMP\t"):
-                temps.append(line.split("\t", 1)[1].strip())
-                continue
-            return temps, line
+    state: dict[str, Any] = {"name": models[0], "next": 1, "worker": None, "done": 0}
 
     def ensure_worker(downgrade: bool) -> bool:
-        proc = state["proc"]
-        if proc is not None and proc.poll() is None:
+        worker = state["worker"]
+        if worker is not None and worker.is_running():
             return True
-        release_owned_temps()
         while True:
             name = state["name"]
             print(f"loading Whisper {name} on CPU", file=stderr, flush=True)
-            proc = start_worker(name)
-            state["proc"] = proc
-            temps, line = read_banner(proc)
-            state["temps"] = temps
+            worker = WorkerProcess(start_worker(name))
+            state["worker"] = worker
+            line = worker.read_line()
             if line.strip() == "READY":
                 return True
-            code = proc.poll()
-            if code is None:
-                try:
-                    proc.kill()
-                except OSError:
-                    pass
-                try:
-                    code = proc.wait()
-                except Exception:
-                    code = proc.poll()
+            code = worker.kill_and_wait()
             detail = line.strip()
             if detail.startswith("FAIL\t"):
                 detail = detail.split("\t", 1)[1]
@@ -957,8 +954,7 @@ def drive_transcription(
                 file=stderr,
                 flush=True,
             )
-            release_owned_temps(force=True)
-            state["proc"] = None
+            state["worker"] = None
             if not downgrade or state["next"] >= len(models):
                 return False
             state["name"] = models[state["next"]]
@@ -974,36 +970,20 @@ def drive_transcription(
         while index < len(pending):
             media = pending[index]
             print(f"transcribing {shown_path(media)}", file=stdout, flush=True)
-            proc = state["proc"]
-            if proc is None or proc.poll() is not None:
+            worker = state["worker"]
+            if worker is None or not worker.is_running():
                 if not ensure_worker(state["done"] == 0):
                     print(
                         f"failed {shown_path(media)}: transcribe process exited",
                         file=stderr,
                     )
                     return 1
-                proc = state["proc"]
-            try:
-                proc.stdin.write(f"{media}\n")
-                proc.stdin.flush()
-            except (BrokenPipeError, OSError):
-                line = ""
-            else:
-                line = proc.stdout.readline() if proc.stdout is not None else ""
+                worker = state["worker"]
+            line = worker.read_line() if worker.send(media) else ""
             if not line:
                 attempts[str(media)] = attempts.get(str(media), 0) + 1
-                proc = state["proc"]
-                if proc is not None and proc.poll() is None:
-                    try:
-                        proc.kill()
-                    except OSError:
-                        pass
-                    try:
-                        proc.wait(timeout=60)
-                    except Exception:
-                        pass
-                release_owned_temps(force=True)
-                state["proc"] = None
+                worker.kill_and_wait()
+                state["worker"] = None
                 if attempts[str(media)] > 1 or not ensure_worker(state["done"] == 0):
                     print(
                         f"failed {shown_path(media)}: transcribe process exited",
@@ -1036,10 +1016,8 @@ def drive_transcription(
             index += 1
         return status
     finally:
-        try:
-            shutdown(state["proc"])
-        finally:
-            release_owned_temps(force=True)
+        if state["worker"] is not None:
+            state["worker"].finish()
 
 
 def main(argv: list[str] | None = None) -> int:
