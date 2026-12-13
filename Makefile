@@ -68,7 +68,14 @@ include .claude/skills/r-node/node.mk
 
 # Project targets.
 
-.PHONY: _setup _test install
+.PHONY: _setup _test install clean
+
+# make all of container.mk runs these steps. reelbox has its own install,
+# so the list names it: the default adds install only with INSTALL_LAUNCHER.
+ALL_STEPS = clean setup build image install
+
+clean: ## Remove build/, dist/, node_modules/, and client/dist/. Downloads stay
+	rm -rf build dist node_modules client/dist
 
 install: ## Copy reelbox to PREFIX/bin (default ~/.local/bin). The copy does not need this checkout
 	@set -eu; \
