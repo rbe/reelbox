@@ -332,6 +332,49 @@ use_cookies() {
   ACTIVE_COOKIE_PROVIDER="$provider"
 }
 
+# The cookie providers. Each provider has its URL hosts, the root domain of
+# its cookies, the root domains also allowed in its jar, and the required
+# cookies. A required cookie is a name list joined by "|": one name of the
+# list is enough. The first name is the one the report shows.
+COOKIE_PROVIDERS="instagram youtube"
+
+provider_hosts() {
+  case "$1" in
+    instagram) echo "instagram.com www.instagram.com m.instagram.com" ;;
+    youtube) echo "youtube.com www.youtube.com m.youtube.com music.youtube.com youtu.be www.youtu.be youtube-nocookie.com www.youtube-nocookie.com" ;;
+  esac
+}
+
+provider_root() { printf '%s' "$1.com"; }
+
+provider_allowed_roots() {
+  case "$1" in
+    youtube) echo "google.com" ;;
+    *) echo "" ;;
+  esac
+}
+
+provider_required_cookies() {
+  case "$1" in
+    instagram) echo "sessionid csrftoken ds_user_id" ;;
+    youtube) echo "LOGIN_INFO SAPISID|__Secure-1PAPISID|__Secure-3PAPISID" ;;
+  esac
+}
+
+# Prints the provider of a host, or nothing.
+provider_of_host() {
+  local provider host
+  for provider in $COOKIE_PROVIDERS; do
+    for host in $(provider_hosts "$provider"); do
+      if [[ "$host" == "$1" ]]; then
+        printf '%s' "$provider"
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+
 # Host from an http(s) URL. Userinfo and the port are dropped. Nothing is fetched.
 cookie_url_host() {
   local rest="${1#*://}"
@@ -373,21 +416,13 @@ classify_cookie_provider() {
       *) continue ;;
     esac
     host=$(cookie_url_host "$lower")
-    case "$host" in
-      instagram.com|www.instagram.com|m.instagram.com)
-        host_kind=instagram
-        ;;
-      youtube.com|www.youtube.com|m.youtube.com|music.youtube.com|youtu.be|www.youtu.be|youtube-nocookie.com|www.youtube-nocookie.com)
-        host_kind=youtube
-        ;;
-      *)
-        if [[ -z "$host" ]]; then
-          host="that URL"
-        fi
-        saw_unknown="$host"
-        continue
-        ;;
-    esac
+    host_kind=$(provider_of_host "$host") || {
+      if [[ -z "$host" ]]; then
+        host="that URL"
+      fi
+      saw_unknown="$host"
+      continue
+    }
     if [[ -n "$kind" && "$kind" != "$host_kind" ]]; then
       echo "Unknown provider: the URLs name both Instagram and YouTube. Pass one." >&2
       return 2
@@ -638,19 +673,46 @@ cookie_mode() {
   fi
 }
 
-# Prints a status report and never prints cookie values.
-# Returns 0 when the jar is usable.
-check_cookies() {
-  use_cookies instagram
-  if [[ ! -f "$COOKIES" ]]; then
-    echo "Missing $COOKIES" >&2
-    echo "Export a Netscape cookies.txt from a browser tab open on https://www.instagram.com." >&2
-    if [[ "$REELBOX_MODE" == checkout ]]; then
-      echo "Save it as $COOKIES with mode 600. The shape is secrets/cookies.txt.example." >&2
-    else
+# The text of a missing jar, by provider.
+report_missing_cookies() {
+  local provider="$1"
+  echo "Missing $COOKIES" >&2
+  case "$provider" in
+    instagram)
+      echo "Export a Netscape cookies.txt from a browser tab open on https://www.instagram.com." >&2
+      if [[ "$REELBOX_MODE" == checkout ]]; then
+        echo "Save it as $COOKIES with mode 600. The shape is secrets/cookies.txt.example." >&2
+      else
+        echo "Save it as $COOKIES with mode 600." >&2
+      fi
+      echo "Do not use the old \"Get cookies.txt\" extension; yt-dlp's FAQ flags it as malware." >&2
+      ;;
+    youtube)
+      echo "Export a Netscape cookies.txt from a browser tab open on https://www.youtube.com." >&2
       echo "Save it as $COOKIES with mode 600." >&2
-    fi
-    echo "Do not use the old \"Get cookies.txt\" extension; yt-dlp's FAQ flags it as malware." >&2
+      echo "See the yt-dlp wiki on exporting YouTube cookies. Do not use the old \"Get cookies.txt\" extension; yt-dlp's FAQ flags it as malware." >&2
+      ;;
+  esac
+}
+
+# The success line of a jar check, by provider.
+report_good_cookies() {
+  local provider="$1" domains="$2"
+  case "$provider" in
+    instagram) echo "cookies.txt looks like an Instagram session ($domains domain(s); sessionid, csrftoken, ds_user_id present)." ;;
+    youtube) echo "cookies.txt looks like a YouTube session ($domains domain(s); LOGIN_INFO and a SAPISID cookie present)." ;;
+  esac
+}
+
+# Prints a status report and never prints cookie values. Checks the jar of
+# one provider: file mode, line endings, the required cookies on the root
+# domain, and no domain outside the root and its allowed domains.
+# Returns 0 when the jar is usable.
+check_provider_cookies() {
+  local provider="$1"
+  use_cookies "$provider"
+  if [[ ! -f "$COOKIES" ]]; then
+    report_missing_cookies "$provider"
     return 2
   fi
   if [[ ! -r "$COOKIES" ]]; then
@@ -673,10 +735,25 @@ check_cookies() {
     echo "         Convert it with: tr -d '\\r' < \"$COOKIES\" > \"$COOKIES.lf\" && mv \"$COOKIES.lf\" \"$COOKIES\"" >&2
     status=1
   fi
-  local parsed session csrf ds domains other_domains missing=0
-  # $7 is the cookie value. The awk script never prints it.
-  parsed=$(awk -F '\t' '
-    BEGIN { session = 0; csrf = 0; ds = 0; domains = 0; other = 0 }
+  local root allowed required group_names parsed domains other_domains missing=0 found
+  local -a flags
+  local name_list
+  root=$(provider_root "$provider")
+  allowed=$(provider_allowed_roots "$provider")
+  required=$(provider_required_cookies "$provider")
+  # $7 is the cookie value. The awk script never prints it. The output is one
+  # 0 or 1 for each required cookie, then the domain count and the count of
+  # domains outside the root and the allowed roots.
+  parsed=$(awk -F '\t' -v root="$root" -v allowed="$allowed" -v required="$required" '
+    function in_root(host, base) {
+      return host == base || (length(host) > length(base) && substr(host, length(host) - length(base)) == "." base)
+    }
+    BEGIN {
+      groups = split(required, wanted, " ")
+      domains = 0
+      other = 0
+      nallowed = split(allowed, allowed_roots, " ")
+    }
     /^#HttpOnly_/ { sub(/^#HttpOnly_/, "", $1) }
     /^#/ || NF < 7 { next }
     {
@@ -685,51 +762,57 @@ check_cookies() {
       sub(/\r$/, "", name)
       host = domain
       sub(/^\./, "", host)
-      if (host == "instagram.com" || host ~ /(^|\.)instagram\.com$/) {
-        if (name == "sessionid") session = 1
-        if (name == "csrftoken") csrf = 1
-        if (name == "ds_user_id") ds = 1
-      } else if (!(domain in other_seen)) {
-        other_seen[domain] = 1
-        other++
+      if (in_root(host, root)) {
+        for (i = 1; i <= groups; i++) {
+          n = split(wanted[i], names, "|")
+          for (j = 1; j <= n; j++) if (name == names[j]) found[i] = 1
+        }
+      } else {
+        permitted = 0
+        for (k = 1; k <= nallowed; k++) if (in_root(host, allowed_roots[k])) permitted = 1
+        if (!permitted && !(domain in other_seen)) {
+          other_seen[domain] = 1
+          other++
+        }
       }
       if (!(domain in seen)) {
         seen[domain] = 1
         domains++
       }
     }
-    END { printf "%d %d %d %d %d\n", session, csrf, ds, domains, other }
+    END {
+      for (i = 1; i <= groups; i++) printf "%d ", (found[i] ? 1 : 0)
+      printf "%d %d\n", domains, other
+    }
   ' "$COOKIES")
-  read -r session csrf ds domains other_domains <<EOF
+  read -r -a flags <<EOF
 $parsed
 EOF
-  session="${session:-0}"
-  csrf="${csrf:-0}"
-  ds="${ds:-0}"
-  domains="${domains:-0}"
-  other_domains="${other_domains:-0}"
-  if [[ "$session" != 1 ]]; then
-    echo "cookies.txt sessionid:MISSING" >&2
-    missing=1
-  fi
-  if [[ "$csrf" != 1 ]]; then
-    echo "cookies.txt csrftoken:MISSING" >&2
-    missing=1
-  fi
-  if [[ "$ds" != 1 ]]; then
-    echo "cookies.txt ds_user_id:MISSING" >&2
-    missing=1
-  fi
+  local index=0
+  for name_list in $required; do
+    found="${flags[$index]:-0}"
+    if [[ "$found" != 1 ]]; then
+      echo "cookies.txt ${name_list%%|*}:MISSING" >&2
+      missing=1
+    fi
+    index=$((index + 1))
+  done
+  domains="${flags[$index]:-0}"
+  other_domains="${flags[$((index + 1))]:-0}"
   if [[ "$missing" -ne 0 ]]; then
-    echo "Export cookies again from https://www.instagram.com while you are logged in." >&2
+    echo "Export cookies again from https://www.$root while you are logged in." >&2
     status=1
   fi
   if [[ "$other_domains" -gt 0 ]]; then
-    echo "warning: cookies.txt has $other_domains domain(s) besides instagram.com. Export only instagram.com. A full browser jar is a password-equivalent for every site in it." >&2
+    if [[ -n "$allowed" ]]; then
+      echo "warning: cookies.txt has $other_domains domain(s) besides $root and $allowed. Export only $root. A full browser jar is a password-equivalent for every site in it." >&2
+    else
+      echo "warning: cookies.txt has $other_domains domain(s) besides $root. Export only $root. A full browser jar is a password-equivalent for every site in it." >&2
+    fi
     status=1
   fi
   if [[ "$status" -eq 0 ]]; then
-    echo "cookies.txt looks like an Instagram session ($domains domain(s); sessionid, csrftoken, ds_user_id present)."
+    report_good_cookies "$provider" "$domains"
   fi
   return "$status"
 }
@@ -1124,7 +1207,7 @@ cmd_doctor() {
   fi
   echo "YouTube cookies: $youtube_jar"
   echo "Include: $INCLUDE"
-  check_cookies || status=$?
+  check_provider_cookies instagram || status=$?
   if [[ "$(uname -s)" == "Darwin" ]]; then
     warn_shared_path "$DOWNLOADS" "downloads"
     if [[ -f "$COOKIES" ]]; then
@@ -1206,10 +1289,7 @@ cmd_download() {
   MOUNT_COOKIES=0
   local cmd
   cmd=()
-  case "$COOKIE_PROVIDER" in
-    instagram) check_cookies || return $? ;;
-    youtube) check_youtube_cookies || return $? ;;
-  esac
+  check_provider_cookies "$COOKIE_PROVIDER" || return $?
   MOUNT_COOKIES=1
   cmd=(--cookies /cookies/cookies.txt)
   if instagram_download_archive "$@"; then
@@ -1273,7 +1353,7 @@ cmd_saved() {
   instagram_saved_resolve "$target" "$collection"
   url="$SAVED_URL"
   mkdir -p "$DOWNLOADS"
-  check_cookies || return $?
+  check_provider_cookies instagram || return $?
   MOUNT_COOKIES=1
   local cmd
   cmd=(--cookies /cookies/cookies.txt)
@@ -1341,7 +1421,7 @@ cmd_account() {
   local url status=0
   url=$(account_url "$name" "$tab")
   mkdir -p "$DOWNLOADS"
-  check_cookies || return $?
+  check_provider_cookies instagram || return $?
   MOUNT_COOKIES=1
   local cmd
   cmd=(--cookies /cookies/cookies.txt)
@@ -1379,7 +1459,7 @@ cmd_collections() {
     echo "Not an Instagram username: $target" >&2
     exit 2
   fi
-  check_cookies || return $?
+  check_provider_cookies instagram || return $?
   mkdir -p "$DOWNLOADS"
   MOUNT_COOKIES=1
   run_yt --cookies /cookies/cookies.txt --flat-playlist --print '%(title)s | %(id)s | %(url)s' \
@@ -1396,10 +1476,7 @@ cmd_run() {
   mkdir -p "$DOWNLOADS"
   MOUNT_COOKIES=0
   if [[ -n "$COOKIE_PROVIDER" ]]; then
-    case "$COOKIE_PROVIDER" in
-      instagram) check_cookies || return $? ;;
-      youtube) check_youtube_cookies || return $? ;;
-    esac
+    check_provider_cookies "$COOKIE_PROVIDER" || return $?
     MOUNT_COOKIES=1
   fi
   if [[ $# -eq 0 ]]; then
@@ -1882,95 +1959,6 @@ EOF
   youtube_set_target "$kind" "$body" "$tab"
 }
 
-# Same file checks as the Instagram jar: mode 600, no values printed.
-# YouTube login is LOGIN_INFO plus SAPISID or a __Secure-*PAPISID cookie
-# on youtube.com, which is what yt-dlp treats as an authenticated session.
-# google.com may sit in the same export. Any other site is refused.
-check_youtube_cookies() {
-  use_cookies youtube
-  if [[ ! -f "$COOKIES" ]]; then
-    echo "Missing $COOKIES" >&2
-    echo "Export a Netscape cookies.txt from a browser tab open on https://www.youtube.com." >&2
-    echo "Save it as $COOKIES with mode 600." >&2
-    echo "See the yt-dlp wiki on exporting YouTube cookies. Do not use the old \"Get cookies.txt\" extension; yt-dlp's FAQ flags it as malware." >&2
-    return 2
-  fi
-  if [[ ! -r "$COOKIES" ]]; then
-    echo "Cannot read $COOKIES" >&2
-    return 2
-  fi
-  local mode bits other group status=0
-  mode=$(cookie_mode)
-  mode=${mode//[^0-7]/}
-  bits=$((8#$mode))
-  other=$((bits & 7))
-  group=$(((bits >> 3) & 7))
-  if [[ "$group" -ne 0 || "$other" -ne 0 ]]; then
-    echo "cookies.txt is readable by someone other than you (mode $mode)." >&2
-    echo "Run: chmod 600 \"$COOKIES\"" >&2
-    status=1
-  fi
-  if grep -q $'\r' "$COOKIES"; then
-    echo "warning: cookies.txt has Windows CRLF line endings. yt-dlp then often fails with HTTP 400." >&2
-    echo "         Convert it with: tr -d '\\r' < \"$COOKIES\" > \"$COOKIES.lf\" && mv \"$COOKIES.lf\" \"$COOKIES\"" >&2
-    status=1
-  fi
-  local parsed login sapisid domains other_domains
-  # $7 is the cookie value. The awk script never prints it.
-  parsed=$(awk -F '\t' '
-    BEGIN { login = 0; sapisid = 0; domains = 0; other = 0 }
-    /^#HttpOnly_/ { sub(/^#HttpOnly_/, "", $1) }
-    /^#/ || NF < 7 { next }
-    {
-      domain = $1
-      name = $6
-      sub(/\r$/, "", name)
-      host = domain
-      sub(/^\./, "", host)
-      if (host == "youtube.com" || host ~ /\.youtube\.com$/) {
-        if (name == "LOGIN_INFO") login = 1
-        if (name == "SAPISID" || name == "__Secure-1PAPISID" || name == "__Secure-3PAPISID") sapisid = 1
-      } else if (!(host == "google.com" || host ~ /\.google\.com$/)) {
-        if (!(domain in other_seen)) {
-          other_seen[domain] = 1
-          other++
-        }
-      }
-      if (!(domain in seen)) {
-        seen[domain] = 1
-        domains++
-      }
-    }
-    END { printf "%d %d %d %d\n", login, sapisid, domains, other }
-  ' "$COOKIES")
-  read -r login sapisid domains other_domains <<EOF
-$parsed
-EOF
-  login="${login:-0}"
-  sapisid="${sapisid:-0}"
-  domains="${domains:-0}"
-  other_domains="${other_domains:-0}"
-  if [[ "$login" != 1 ]]; then
-    echo "cookies.txt LOGIN_INFO:MISSING" >&2
-    status=1
-  fi
-  if [[ "$sapisid" != 1 ]]; then
-    echo "cookies.txt SAPISID:MISSING" >&2
-    status=1
-  fi
-  if [[ "$login" != 1 || "$sapisid" != 1 ]]; then
-    echo "Export cookies again from https://www.youtube.com while you are logged in." >&2
-  fi
-  if [[ "$other_domains" -gt 0 ]]; then
-    echo "warning: cookies.txt has $other_domains domain(s) besides youtube.com and google.com. Export only youtube.com. A full browser jar is a password-equivalent for every site in it." >&2
-    status=1
-  fi
-  if [[ "$status" -eq 0 ]]; then
-    echo "cookies.txt looks like a YouTube session ($domains domain(s); LOGIN_INFO and a SAPISID cookie present)."
-  fi
-  return "$status"
-}
-
 cmd_youtube_fetch() {
   local account="$1"
   local url="$2"
@@ -1978,7 +1966,7 @@ cmd_youtube_fetch() {
   local status=0
   mkdir -p "$DOWNLOADS/youtube"
   if [[ "${YOUTUBE_COOKIES_CHECKED:-0}" != 1 ]]; then
-    check_youtube_cookies || return $?
+    check_provider_cookies youtube || return $?
   fi
   MOUNT_COOKIES=1
   local cmd
@@ -2314,7 +2302,7 @@ cmd_youtube_saved() {
   fi
   youtube_playlist_target "$list"
   if [[ "$YOUTUBE_LIST_KIND" == name ]]; then
-    check_youtube_cookies || return $?
+    check_provider_cookies youtube || return $?
     YOUTUBE_COOKIES_CHECKED=1
     MOUNT_COOKIES=1
     mkdir -p "$DOWNLOADS"
@@ -2392,10 +2380,10 @@ main() {
     youtube-account) cmd_youtube_account "$@" ;;
     run) cmd_run "$@" ;;
     transcribe) cmd_transcribe "$@" ;;
-    instagram-check-cookies) check_cookies ;;
+    instagram-check-cookies) check_provider_cookies instagram ;;
     check-cookies)
       echo "./reelbox check-cookies is now ./reelbox instagram-check-cookies" >&2
-      check_cookies
+      check_provider_cookies instagram
       ;;
     *)
       echo "Unknown command: $command" >&2
