@@ -356,7 +356,7 @@ class OneRunAtATimeTests(unittest.TestCase):
         self.assertEqual(json.load(caught.exception)["error"], "internal")
 
     def test_a_plain_http_request_gets_no_answer(self):
-        """id: ADR-0008"""
+        """id: ADR-2026-12-13-43x"""
         self.stub_command("echo ok\n")
         host, port, _client = self.live_server()
         request = urllib.request.Request(
@@ -378,13 +378,13 @@ class CertificateTests(unittest.TestCase):
         return Path(tmp.name) / "tls"
 
     def test_the_api_writes_a_self_signed_pair_with_a_private_key(self):
-        """id: ADR-0008"""
+        """id: ADR-2026-12-13-43x"""
         cert, key = certificate_files(self.folder())
         self.assertTrue(cert.read_text().startswith("-----BEGIN CERTIFICATE-----"))
         self.assertEqual(stat.S_IMODE(key.stat().st_mode), 0o600)
 
     def test_the_api_keeps_a_pair_that_exists(self):
-        """id: ADR-0008"""
+        """id: ADR-2026-12-13-43x"""
         folder = self.folder()
         cert, _key = certificate_files(folder)
         first = cert.read_bytes()
@@ -392,7 +392,7 @@ class CertificateTests(unittest.TestCase):
         self.assertEqual(again.read_bytes(), first)
 
     def test_one_file_of_the_pair_stops_the_api(self):
-        """id: ADR-0008"""
+        """id: ADR-2026-12-13-43x"""
         folder = self.folder()
         folder.mkdir()
         (folder / "cert.pem").write_text("not a certificate")
@@ -400,7 +400,7 @@ class CertificateTests(unittest.TestCase):
             certificate_files(folder)
 
     def test_the_folder_comes_from_the_variable_first(self):
-        """id: ADR-0008"""
+        """id: ADR-2026-12-13-43x"""
         with mock.patch.dict(os.environ, {"REELBOX_TLS_DIR": "/tmp/mine"}):
             self.assertEqual(default_tls_dir(), Path("/tmp/mine"))
         with mock.patch.dict(os.environ, {"XDG_DATA_HOME": "/tmp/data"}):

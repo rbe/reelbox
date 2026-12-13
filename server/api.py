@@ -331,7 +331,7 @@ class TlsServer(ThreadingHTTPServer):
 
 
 def make_server(host: str, port: int, tls_context: ssl.SSLContext) -> TlsServer:
-    """The listening HTTPS server; there is no plain HTTP (ADR-0008).
+    """The listening HTTPS server; there is no plain HTTP (ADR-2026-12-13-43x).
 
     The TLS handshake runs in the thread of the request, so a slow client
     does not hold the accept loop.

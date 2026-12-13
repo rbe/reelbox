@@ -1,4 +1,4 @@
-"""The certificate of the reelbox HTTP API, which speaks HTTPS only (ADR-0008).
+"""The certificate of the reelbox HTTP API, which speaks HTTPS only (ADR-2026-12-13-43x).
 
 The API has no plain HTTP mode. It reads ``cert.pem`` and ``key.pem`` from one
 folder. When both files are missing, or the certificate has expired, the API

@@ -2,7 +2,7 @@
 id: H-2026-12-13-api-https-only
 title: The HTTP API speaks HTTPS only
 status: closed
-adrs: [ADR-0008]
+adrs: [ADR-2026-12-13-43x]
 skills: [r-develop, r-python, r-security, r-record]
 roadmap: []
 proposals: []
@@ -12,7 +12,7 @@ proposals: []
 
 ## Plan
 
-`r-plan` was not invoked. On 2026-12-13 the owner set the rule "https only" for every project. [ADR-0008](../adr/ADR-0008.md) holds it.
+`r-plan` was not invoked. On 2026-12-13 the owner set the rule "https only" for every project. [ADR-2026-12-13-43x](../adr/ADR-2026-12-13-43x.md) holds it.
 
 ## Develop
 
