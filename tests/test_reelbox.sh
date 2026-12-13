@@ -1534,6 +1534,102 @@ if grep -q 'ghcr.io/rbe/reelbox' /tmp/reelbox-out; then
   fail "a checkout dry-run should keep the local image"
 fi
 
+# id: ADR-0001
+# The expiry column (5th field, epoch seconds) of sessionid. 0 is a session cookie.
+write_cookies_expiring() {
+  local expiry="$1" file="$TMP/expiring-cookies.txt"
+  {
+    printf '%s\n' '# Netscape HTTP Cookie File'
+    printf '.instagram.com\tTRUE\t/\tTRUE\t%s\tsessionid\tfake-session-value\n' "$expiry"
+    printf '%s\n' $'#HttpOnly_.instagram.com\tTRUE\t/\tTRUE\t0\tcsrftoken\tfake-csrf-value'
+    printf '%s\n' $'.instagram.com\tTRUE\t/\tTRUE\t0\tds_user_id\t424242'
+  } > "$file"
+  chmod 600 "$file"
+  printf '%s\n' "$file"
+}
+
+now=$(date +%s)
+expired_at=$((now - 3 * 86400))
+soon_at=$((now + 3 * 86400))
+later_at=$((now + 400 * 86400))
+check_leak() {
+  if grep -q 'fake-session-value\|fake-csrf-value\|424242' /tmp/reelbox-out /tmp/reelbox-err; then
+    fail "a cookie value leaked"
+  fi
+}
+
+echo "doctor fails with an expired sessionid and asks for new cookies"
+file=$(write_cookies_expiring "$expired_at")
+if COOKIES="$file" "$REELBOX" --dry-run doctor >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "an expired sessionid should fail doctor"
+fi
+grep -q 'sessionid expired on' /tmp/reelbox-err
+grep -q 'Export new cookies' /tmp/reelbox-err
+grep -q "$(date -u -d "@$expired_at" +%Y-%m-%d 2>/dev/null || date -u -r "$expired_at" +%Y-%m-%d)" /tmp/reelbox-err
+check_leak
+
+echo "doctor warns with the date when sessionid expires within COOKIE_WARN_DAYS"
+file=$(write_cookies_expiring "$soon_at")
+COOKIES="$file" "$REELBOX" --dry-run doctor >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'sessionid in cookies.txt expires on' /tmp/reelbox-err
+grep -q "$(date -u -d "@$soon_at" +%Y-%m-%d 2>/dev/null || date -u -r "$soon_at" +%Y-%m-%d)" /tmp/reelbox-err
+check_leak
+
+echo "doctor stays quiet when sessionid expires after COOKIE_WARN_DAYS"
+file=$(write_cookies_expiring "$later_at")
+COOKIES="$file" "$REELBOX" --dry-run doctor >/tmp/reelbox-out 2>/tmp/reelbox-err
+if grep -q 'expires on\|expired' /tmp/reelbox-err; then
+  fail "a distant expiry should not warn"
+fi
+
+echo "a session cookie with expiry 0 never warns and never expires"
+file=$(write_cookies 600)
+COOKIES="$file" "$REELBOX" --dry-run doctor >/tmp/reelbox-out 2>/tmp/reelbox-err
+if grep -q 'expires on\|expired' /tmp/reelbox-err; then
+  fail "a session cookie should not warn"
+fi
+
+echo "COOKIE_WARN_DAYS=0 turns the warning off but an expired cookie still fails"
+file=$(write_cookies_expiring "$soon_at")
+COOKIE_WARN_DAYS=0 COOKIES="$file" "$REELBOX" --dry-run doctor >/tmp/reelbox-out 2>/tmp/reelbox-err
+if grep -q 'expires on' /tmp/reelbox-err; then
+  fail "COOKIE_WARN_DAYS=0 should turn the warning off"
+fi
+file=$(write_cookies_expiring "$expired_at")
+if COOKIE_WARN_DAYS=0 COOKIES="$file" "$REELBOX" --dry-run doctor >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "an expired sessionid should fail even with COOKIE_WARN_DAYS=0"
+fi
+
+echo "COOKIE_WARN_DAYS from the config env file moves the warning window"
+file=$(write_cookies_expiring "$later_at")
+mkdir -p "$TMP/warn-home/.config/reelbox"
+printf 'COOKIE_WARN_DAYS=500\n' > "$TMP/warn-home/.config/reelbox/env"
+HOME="$TMP/warn-home" env -u XDG_CONFIG_HOME COOKIES="$file" "$REELBOX" --dry-run doctor >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'COOKIE_WARN_DAYS=500 sets this warning' /tmp/reelbox-err
+COOKIE_WARN_DAYS=abc COOKIES="$file" "$REELBOX" --dry-run doctor >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'COOKIE_WARN_DAYS is .abc.' /tmp/reelbox-err
+
+echo "a download command stops with the expired message and does not start the container"
+file=$(write_cookies_expiring "$expired_at")
+if DOWNLOADS="$TMP/downloads" COOKIES="$file" "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "an expired sessionid should stop instagram-saved"
+fi
+grep -q 'sessionid expired on' /tmp/reelbox-err
+if grep -q 'dry-run: not executing' /tmp/reelbox-out; then
+  fail "an expired sessionid should stop before the container command"
+fi
+check_leak
+if DOWNLOADS="$TMP/downloads" COOKIES="$file" "$REELBOX" --dry-run download https://www.instagram.com/reel/abc/ >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "an expired sessionid should stop download"
+fi
+
+echo "a download command warns once and goes on when sessionid expires soon"
+file=$(write_cookies_expiring "$soon_at")
+DOWNLOADS="$TMP/downloads" COOKIES="$file" "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'dry-run: not executing' /tmp/reelbox-out
+test "$(grep -c 'sessionid in cookies.txt expires on' /tmp/reelbox-err)" -eq 1
+check_leak
+
 # id: ADR-0002
 # A stub uname answers Darwin. The stub stat maps the macOS format flag to GNU stat.
 mkdir -p "$TMP/darwin-bin"

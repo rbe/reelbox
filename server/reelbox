@@ -116,7 +116,7 @@ load_dotenv() {
     val="${val#"${val%%[![:space:]]*}"}"
     val=$(dotenv_value "$val")
     case "$key" in
-      INSTAGRAM_USERNAME|INCLUDE|DOWNLOADS|COOKIES|REELBOX_ALLOW_UNSHARED|IMAGE|TZ|WHISPER_MODEL|WHISPER_CACHE)
+      INSTAGRAM_USERNAME|INCLUDE|DOWNLOADS|COOKIES|COOKIE_WARN_DAYS|REELBOX_ALLOW_UNSHARED|IMAGE|TZ|WHISPER_MODEL|WHISPER_CACHE)
         if [[ -z "${!key+x}" ]]; then
           printf -v "$key" '%s' "$val"
         fi
@@ -541,6 +541,9 @@ fi
 INCLUDE="${INCLUDE:-reels}"
 TZ="${TZ:-}"
 WHISPER_MODEL="${WHISPER_MODEL:-medium}"
+# Days before the Instagram sessionid expires that doctor and the download
+# commands start to warn. 0 turns the warning off. An expired cookie always stops.
+COOKIE_WARN_DAYS="${COOKIE_WARN_DAYS:-14}"
 # Container path of the one mounted hub cache. The host directory is WHISPER_CACHE.
 WHISPER_MOUNT=/var/cache/huggingface/hub
 if [[ -n "${WHISPER_CACHE:-}" ]]; then
@@ -639,6 +642,8 @@ YouTube commands read $REELBOX_DATA/youtube/cookies.txt.
 download and run pick the jar from the URL, or from a bare instagram or youtube name, and stop when the provider is unknown.
 $cookies_note
 COOKIES, when set, replaces the jar for this run. The host file is mounted read-only.
+doctor and the Instagram commands stop when the sessionid in the jar expired. They warn when it expires
+within COOKIE_WARN_DAYS days (default 14, 0 is off). A session cookie, with expiry 0, never expires here.
 
 ./reelbox transcribe is local files: what is said in a downloaded video, as a .txt file
 beside it (and a .vtt file with timings). It does not read cookies.
@@ -709,6 +714,46 @@ cookie_mode() {
   else
     stat -c '%a' "$COOKIES"
   fi
+}
+
+# The name of the cookie whose expiry column is checked, by provider.
+provider_expiry_cookie() {
+  case "$1" in
+    instagram) echo "sessionid" ;;
+  esac
+}
+
+# A UTC date from epoch seconds. GNU date takes -d. BSD date on macOS takes -r.
+format_epoch_date() {
+  date -u -d "@$1" +%Y-%m-%d 2>/dev/null || date -u -r "$1" +%Y-%m-%d
+}
+
+# Checks the expiry of the session cookie. $2 is the expiry column in epoch
+# seconds, -1 when the jar has none, and 0 for a session cookie, which has no
+# expiry date. Returns 1 when the cookie expired. Warns, and returns 0, when it
+# expires within COOKIE_WARN_DAYS. The warning prints once for each run. Never
+# prints a cookie value.
+check_cookie_expiry() {
+  local provider="$1" expiry="$2" cookie now days
+  cookie=$(provider_expiry_cookie "$provider")
+  [[ -n "$cookie" && "$expiry" =~ ^[0-9]+$ && "$expiry" -gt 0 ]] || return 0
+  now=$(date +%s)
+  if [[ "$expiry" -le "$now" ]]; then
+    echo "cookies.txt: the Instagram $cookie expired on $(format_epoch_date "$expiry") (UTC)." >&2
+    echo "Export new cookies from https://www.instagram.com while you are logged in, and save them as $COOKIES with mode 600." >&2
+    return 1
+  fi
+  if [[ ! "$COOKIE_WARN_DAYS" =~ ^[0-9]+$ ]]; then
+    echo "warning: COOKIE_WARN_DAYS is '$COOKIE_WARN_DAYS', not a whole number of days. The expiry warning is off." >&2
+    return 0
+  fi
+  days=$(((expiry - now) / 86400))
+  if [[ "$COOKIE_WARN_DAYS" -gt 0 && "$days" -lt "$COOKIE_WARN_DAYS" && "${COOKIE_EXPIRY_WARNED:-0}" != 1 ]]; then
+    COOKIE_EXPIRY_WARNED=1
+    echo "warning: the Instagram $cookie in cookies.txt expires on $(format_epoch_date "$expiry") (UTC), in $days day(s). Export new cookies before then." >&2
+    echo "         COOKIE_WARN_DAYS=$COOKIE_WARN_DAYS sets this warning. 0 turns it off." >&2
+  fi
+  return 0
 }
 
 # The text of a missing jar, by provider.
@@ -782,7 +827,7 @@ check_provider_cookies() {
   # $7 is the cookie value. The awk script never prints it. The output is one
   # 0 or 1 for each required cookie, then the domain count and the count of
   # domains outside the root and the allowed roots.
-  parsed=$(awk -F '\t' -v root="$root" -v allowed="$allowed" -v required="$required" '
+  parsed=$(awk -F '\t' -v root="$root" -v allowed="$allowed" -v required="$required" -v expiry_name="$(provider_expiry_cookie "$provider")" '
     function in_root(host, base) {
       return host == base || (length(host) > length(base) && substr(host, length(host) - length(base)) == "." base)
     }
@@ -790,6 +835,7 @@ check_provider_cookies() {
       groups = split(required, wanted, " ")
       domains = 0
       other = 0
+      expiry = -1
       nallowed = split(allowed, allowed_roots, " ")
     }
     /^#HttpOnly_/ { sub(/^#HttpOnly_/, "", $1) }
@@ -801,6 +847,7 @@ check_provider_cookies() {
       host = domain
       sub(/^\./, "", host)
       if (in_root(host, root)) {
+        if (expiry_name != "" && name == expiry_name && $5 ~ /^[0-9]+$/ && ($5 + 0 > expiry || expiry < 0)) expiry = $5 + 0
         for (i = 1; i <= groups; i++) {
           n = split(wanted[i], names, "|")
           for (j = 1; j <= n; j++) if (name == names[j]) found[i] = 1
@@ -820,7 +867,7 @@ check_provider_cookies() {
     }
     END {
       for (i = 1; i <= groups; i++) printf "%d ", (found[i] ? 1 : 0)
-      printf "%d %d\n", domains, other
+      printf "%d %d %.0f\n", domains, other, expiry
     }
   ' "$COOKIES")
   read -r -a flags <<EOF
@@ -837,6 +884,9 @@ EOF
   done
   domains="${flags[$index]:-0}"
   other_domains="${flags[$((index + 1))]:-0}"
+  if [[ "$missing" -eq 0 ]]; then
+    check_cookie_expiry "$provider" "${flags[$((index + 2))]:--1}" || status=1
+  fi
   if [[ "$missing" -ne 0 ]]; then
     echo "Export cookies again from https://www.$root while you are logged in." >&2
     status=1
