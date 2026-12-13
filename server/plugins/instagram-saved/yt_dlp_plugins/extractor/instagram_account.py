@@ -13,7 +13,6 @@ The saved-feed plugin is a different URL. This one does not read
 
 from __future__ import annotations
 
-import itertools
 from typing import Any
 
 from yt_dlp.extractor.instagram import InstagramBaseIE
@@ -23,6 +22,7 @@ from yt_dlp.utils import (
 )
 
 from yt_dlp_plugins.extractor.instagram_saved import (
+    InstagramFeedMixin,
     _is_video,
     attach_images,
     iter_media,
@@ -30,8 +30,6 @@ from yt_dlp_plugins.extractor.instagram_saved import (
     media_matches,
 )
 
-_MAX_PAGES = 500
-_INCLUDE_MODES = ("reels", "videos", "all")
 _VIDEO_FOLDER = "videos"
 _IMAGE_FOLDER = "images"
 
@@ -77,7 +75,7 @@ def prepare_account_media(
     return media
 
 
-class InstagramAccountIE(InstagramBaseIE):
+class InstagramAccountIE(InstagramFeedMixin, InstagramBaseIE):
     IE_NAME = "instagram:account"
     IE_DESC = "Posts, reels, and photos of one Instagram account"
     _VALID_URL = r"""(?x)
@@ -108,33 +106,13 @@ class InstagramAccountIE(InstagramBaseIE):
         return "InstagramAccount"
 
     def _include_mode(self, tab):
-        mode = (self._configuration_arg("include", [None]) or [None])[0]
-        if not mode:
-            mode = "reels" if tab == "reels" else "all"
-        if mode not in _INCLUDE_MODES:
-            raise ExtractorError(
-                f"include={mode} is not valid. Use include=reels, include=videos, or include=all "
-                '(--extractor-args "instagramaccount:include=videos").',
-                expected=True,
-            )
-        return mode
+        return self._include_mode_or("reels" if tab == "reels" else "all")
 
     def _api_headers_for(self, username):
-        csrf = self._get_cookies(self._BASE_URL).get("csrftoken")
-        return {
-            **self._api_headers,
-            "X-CSRFToken": csrf.value if csrf else "",
-            "X-Requested-With": "XMLHttpRequest",
-            "Referer": f"{self._BASE_URL}{username}/",
-        }
+        return self._csrf_headers(f"{username}/")
 
     def _raise_api(self, note, exc):
-        raise ExtractorError(
-            f"{note} failed: {exc}. Export a fresh cookies.txt from a browser that is logged in to "
-            "https://www.instagram.com, then wait before trying again. Instagram "
-            "rate-limits this API and may checkpoint the account.",
-            expected=True,
-        ) from exc
+        raise self._fresh_cookies_error(f"{note} failed: {exc}") from exc
 
     def _download_api(self, url, username, note, query=None):
         try:
@@ -164,54 +142,13 @@ class InstagramAccountIE(InstagramBaseIE):
         except ExtractorError as exc:
             self._raise_api(note, exc)
 
-    def _check_page(self, page, note):
-        if not isinstance(page, dict):
-            raise ExtractorError(
-                "Instagram returned an unexpected account response.", expected=True
-            )
-        status = page.get("status")
-        if status and status != "ok":
-            message = page.get("message") or status
-            if not isinstance(message, str):
-                message = str(message)
-            raise ExtractorError(
-                f"Instagram rejected {note} ({message}). "
-                "Open instagram.com, finish any security check, and export cookies again.",
-                expected=True,
-            )
-        return page
-
-    def _next_cursor(self, page):
-        paging = (
-            page.get("paging_info")
-            if isinstance(page.get("paging_info"), dict)
-            else None
-        )
-        if paging is not None:
-            if not paging.get("more_available"):
-                return None
-            return paging.get("max_id") or page.get("next_max_id")
-        if not page.get("more_available"):
-            return None
-        return page.get("next_max_id")
-
     def _paginate(self, username, note_prefix, fetch):
-        max_id = None
-        seen = set()
-        for page_num in itertools.count(1):
-            page = self._check_page(fetch(max_id), note_prefix)
-            yield page
-            if page_num >= _MAX_PAGES:
-                if self._next_cursor(page):
-                    self.report_warning(
-                        f"Stopped after {_MAX_PAGES} pages of {note_prefix}."
-                    )
-                return
-            cursor = self._next_cursor(page)
-            if not cursor or str(cursor) in seen:
-                return
-            seen.add(str(cursor))
-            max_id = cursor
+        return self._paginate_pages(
+            note_prefix,
+            lambda max_id, _page_num: fetch(max_id),
+            "Instagram returned an unexpected account response.",
+            note_prefix,
+        )
 
     def _paginate_feed(self, user_id, username):
         api_url = f"{self._API_BASE_URL}/feed/user/{user_id}/"

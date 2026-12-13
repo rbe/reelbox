@@ -52,8 +52,14 @@ FORMAT_CMD = $(RUFF) format --check $(RUFF_EXCLUDES)
 FORMAT_FIX_CMD = $(RUFF) format $(RUFF_EXCLUDES)
 LINT_CMD = $(RUFF) check $(RUFF_EXCLUDES)
 TEST_CHANGED_CMD = $(PYTHON_TEST) .claude/skills/r-project-report/scripts/changed_tests.py
+# make test already ran the unit tests through cover_tests.py. The coverage
+# map is reused until a file under server/, tests/, or shared/ is newer.
+COVER_TESTS = -c 'import runpy, sys; sys.path[:0] = ["$(PYDEPS)"]; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' .claude/skills/r-project-report/scripts/cover_tests.py $(UNIT_TESTS)
 COVERAGE_CMD = set -eu; \
-	$(COVERAGE_PYTHON) -c 'import runpy, sys; sys.path[:0] = ["$(PYDEPS)"]; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' .claude/skills/r-project-report/scripts/cover_tests.py $(UNIT_TESTS); \
+	if [ ! -s build/coverage/coverage.xml ] || [ ! -s build/coverage/covered.json ] || \
+		[ -n "$$(find server tests shared Makefile .coveragerc -type f -newer build/coverage/coverage.xml 2>/dev/null)" ]; then \
+		$(COVERAGE_PYTHON) $(COVER_TESTS); \
+	fi; \
 	REPORT=build/coverage/coverage.xml $(DIFF_COVER)
 
 include .claude/skills/r-github-pipeline/sdlc.mk
@@ -83,10 +89,6 @@ install: ## Copy reelbox to PREFIX/bin (default ~/.local/bin). The copy does not
 	rm -f "$$prefix/bin/reelbox"; \
 	cp server/reelbox "$$prefix/bin/reelbox"; \
 	chmod 755 "$$prefix/bin/reelbox"; \
-	if [ -L "$$prefix/bin/reelbox" ]; then \
-		echo "install left a symlink at $$prefix/bin/reelbox" >&2; \
-		exit 1; \
-	fi; \
 	printf '%s\n' "$$prefix/bin/reelbox"
 
 # The yt-dlp pin of the Containerfile and coverage, into build/deps/.
@@ -111,11 +113,10 @@ _test:
 	fi
 	@mkdir -p build/test-results build/coverage build/summaries
 	@status=0; \
-	$(PYTHON_TEST) -m coverage run --data-file=build/coverage/coverage.data --omit="*/$(PYDEPS)/*,*/tests/*" -m unittest -v $(UNIT_TESTS) > build/test-results/unittest.txt 2>&1 || status=$$?; \
+	$(PYTHON_TEST) $(COVER_TESTS) > build/test-results/unittest.txt 2>&1 || status=$$?; \
 	cat build/test-results/unittest.txt; \
-	$(PYTHON_TEST) -m coverage report --data-file=build/coverage/coverage.data > build/coverage/coverage.txt 2>&1 || status=$$?; \
+	$(PYTHON_TEST) -m coverage report --omit="tests/*" > build/coverage/coverage.txt 2>&1 || status=$$?; \
 	cat build/coverage/coverage.txt; \
-	rm -f build/coverage/coverage.data; \
 	for script in $(SHELL_TESTS); do \
 		name=$$(basename "$$script" .sh); \
 		$(SHELL_TEST) "$$script" > "build/test-results/$$name.txt" 2>&1 || status=$$?; \

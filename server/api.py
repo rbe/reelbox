@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import subprocess
+import tempfile
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -49,6 +50,50 @@ def cached_spec() -> dict[str, Any]:
     return _SPEC
 
 
+def _optional_flag(body: dict[str, Any], key: str, flag: str) -> list[str]:
+    return [flag, body[key]] if key in body else []
+
+
+def _saved_arguments(body: dict[str, Any], extra: list[str]) -> list[str]:
+    return [
+        body["target"],
+        *([body["collection"]] if "collection" in body else []),
+        *extra,
+    ]
+
+
+def _youtube_saved_arguments(body: dict[str, Any], extra: list[str]) -> list[str]:
+    return [*([body["playlist"]] if "playlist" in body else []), *extra]
+
+
+def _transcribe_arguments(body: dict[str, Any], extra: list[str]) -> list[str]:
+    return [
+        *_optional_flag(body, "model", "--model"),
+        *_optional_flag(body, "language", "--language"),
+        *(["--force"] if body.get("force") is True else []),
+        *(["--no-download"] if body.get("no_download") is True else []),
+        *list(body.get("paths") or []),
+    ]
+
+
+# Path to the arguments that follow the command name.
+PATH_ARGUMENTS = {
+    "/doctor": lambda body, extra: [],
+    "/download": lambda body, extra: [*extra, body["url"]],
+    "/instagram/saved": _saved_arguments,
+    "/instagram/account": lambda body, extra: [body["username"], *extra],
+    "/instagram/collections": lambda body, extra: [body["username"]],
+    "/youtube/saved": _youtube_saved_arguments,
+    "/youtube/account": lambda body, extra: [body["channel"], *extra],
+    "/run": lambda body, extra: list(body.get("args") or []),
+    "/transcribe": _transcribe_arguments,
+    "/instagram/cookies": lambda body, extra: [],
+}
+
+# Paths whose body may name the INCLUDE mode.
+INCLUDE_PATHS = ("/instagram/saved", "/instagram/account")
+
+
 def build_invocation(
     path: str, body: dict[str, Any] | None
 ) -> tuple[list[str], dict[str, str], str]:
@@ -57,70 +102,47 @@ def build_invocation(
     if path not in PATH_COMMAND:
         raise KeyError(path)
     command = PATH_COMMAND[path]
-    argv = []
-    if body.get("dry_run") is True:
-        argv.append("--dry-run")
-    env = {}
     extra = list(body.get("extra") or [])
-
-    if path == "/doctor":
-        argv.append("doctor")
-    elif path == "/download":
-        argv.extend(["download", *extra, body["url"]])
-    elif path == "/instagram/saved":
-        argv.extend(["instagram-saved", body["target"]])
-        if "collection" in body:
-            argv.append(body["collection"])
-        argv.extend(extra)
-        if "include" in body:
-            env["INCLUDE"] = body["include"]
-    elif path == "/instagram/account":
-        argv.extend(["instagram-account", body["username"], *extra])
-        if "include" in body:
-            env["INCLUDE"] = body["include"]
-    elif path == "/instagram/collections":
-        argv.extend(["instagram-collections", body["username"]])
-    elif path == "/youtube/saved":
-        argv.append("youtube-saved")
-        if "playlist" in body:
-            argv.append(body["playlist"])
-        argv.extend(extra)
-    elif path == "/youtube/account":
-        argv.extend(["youtube-account", body["channel"], *extra])
-    elif path == "/run":
-        argv.extend(["run", *list(body.get("args") or [])])
-    elif path == "/transcribe":
-        argv.append("transcribe")
-        if "model" in body:
-            argv.extend(["--model", body["model"]])
-        if "language" in body:
-            argv.extend(["--language", body["language"]])
-        if body.get("force") is True:
-            argv.append("--force")
-        if body.get("no_download") is True:
-            argv.append("--no-download")
-        argv.extend(list(body.get("paths") or []))
-    elif path == "/instagram/cookies":
-        argv.append("instagram-check-cookies")
+    argv = ["--dry-run"] if body.get("dry_run") is True else []
+    argv += [command, *PATH_ARGUMENTS[path](body, extra)]
+    env = {}
+    if path in INCLUDE_PATHS and "include" in body:
+        env["INCLUDE"] = body["include"]
     return argv, env, command
+
+
+# Each stream of a command keeps its last bytes. The API holds no more.
+MAX_STREAM_BYTES = 256 * 1024
+TRUNCATED_NOTICE = f"[reelbox-http kept only the last {MAX_STREAM_BYTES // 1024} KB]\n"
+
+
+def read_stream_tail(stream: Any) -> str:
+    size = stream.seek(0, os.SEEK_END)
+    start = max(0, size - MAX_STREAM_BYTES)
+    stream.seek(start)
+    text = stream.read().decode("utf-8", errors="replace")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return TRUNCATED_NOTICE + text if start else text
 
 
 def run_command(argv: list[str], env_overrides: dict[str, str]) -> tuple[str, str, int]:
     run_env = os.environ.copy()
     run_env.update(env_overrides)
-    proc = subprocess.run(
-        [str(REPO_ROOT / "reelbox"), *argv],
-        cwd=str(REPO_ROOT),
-        env=run_env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        proc = subprocess.run(
+            [str(REPO_ROOT / "reelbox"), *argv],
+            cwd=str(REPO_ROOT),
+            env=run_env,
+            stdout=out,
+            stderr=err,
+            check=False,
+        )
+        stdout = read_stream_tail(out)
+        stderr = read_stream_tail(err)
     code = proc.returncode
     if code < 0:
         code = 1
-    return proc.stdout or "", proc.stderr or "", code
+    return stdout, stderr, code
 
 
 def is_json_content_type(value: str | None) -> bool:

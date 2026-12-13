@@ -390,7 +390,92 @@ def _image_ext(url):
     return "jpg"
 
 
-class InstagramSavedIE(InstagramBaseIE):
+class InstagramFeedMixin:
+    """What the saved-feed and the account extractors share.
+
+    The name has no IE suffix and the class is no extractor, so yt-dlp does
+    not register it when it loads this module as a plugin.
+    """
+
+    def _include_mode_or(self, default):
+        mode = (self._configuration_arg("include", [default]) or [default])[0]
+        if not mode:
+            mode = default
+        if mode not in _INCLUDE_MODES:
+            raise ExtractorError(
+                f"include={mode} is not valid. Use include=reels, include=videos, or include=all "
+                f'(--extractor-args "{self.ie_key().lower()}:include=videos").',
+                expected=True,
+            )
+        return mode
+
+    def _csrf_headers(self, referer_path):
+        csrf = self._get_cookies(self._BASE_URL).get("csrftoken")
+        return {
+            **self._api_headers,
+            "X-CSRFToken": csrf.value if csrf else "",
+            "X-Requested-With": "XMLHttpRequest",
+            "Referer": f"{self._BASE_URL}{referer_path}",
+        }
+
+    def _fresh_cookies_error(self, problem):
+        return ExtractorError(
+            f"{problem}. Export a fresh cookies.txt from a browser that is logged in to "
+            "https://www.instagram.com, then wait before trying again. Instagram "
+            "rate-limits this API and may checkpoint the account.",
+            expected=True,
+        )
+
+    def _check_page(self, page, unexpected, rejected):
+        if not isinstance(page, dict):
+            raise ExtractorError(unexpected, expected=True)
+        status = page.get("status")
+        if status and status != "ok":
+            message = page.get("message") or status
+            if not isinstance(message, str):
+                message = str(message)
+            raise ExtractorError(
+                f"Instagram rejected {rejected} ({message}). "
+                "Open instagram.com, finish any security check, and export cookies again.",
+                expected=True,
+            )
+        return page
+
+    def _next_cursor(self, page):
+        paging = (
+            page.get("paging_info")
+            if isinstance(page.get("paging_info"), dict)
+            else None
+        )
+        if paging is not None:
+            if not paging.get("more_available"):
+                return None
+            return paging.get("max_id") or page.get("next_max_id")
+        if not page.get("more_available"):
+            return None
+        return page.get("next_max_id")
+
+    def _paginate_pages(self, note_prefix, fetch, unexpected, rejected):
+        """Yield checked pages. fetch(max_id, page_num) returns one page."""
+        max_id = None
+        seen = set()
+        for page_num in itertools.count(1):
+            page = self._check_page(fetch(max_id, page_num), unexpected, rejected)
+            yield page
+            cursor = self._next_cursor(page)
+            if page_num >= _MAX_PAGES:
+                if cursor:
+                    self.report_warning(
+                        f"Stopped after {_MAX_PAGES} pages of {note_prefix}."
+                    )
+                return
+            if not cursor or str(cursor) in seen:
+                return
+            seen.add(str(cursor))
+            max_id = cursor
+
+
+class InstagramSavedIE(InstagramFeedMixin, InstagramBaseIE):
     IE_NAME = "instagram:saved"
     IE_DESC = "Saved videos and photos of the logged-in Instagram account"
     _VALID_URL = r"""(?x)
@@ -409,23 +494,10 @@ class InstagramSavedIE(InstagramBaseIE):
     """
 
     def _include_mode(self):
-        mode = (self._configuration_arg("include", ["reels"]) or ["reels"])[0]
-        if mode not in _INCLUDE_MODES:
-            raise ExtractorError(
-                f"include={mode} is not valid. Use include=reels, include=videos, or include=all "
-                '(--extractor-args "instagramsaved:include=videos").',
-                expected=True,
-            )
-        return mode
+        return self._include_mode_or("reels")
 
     def _download_api(self, url, display_id, note, query=None, fatal=True):
-        csrf = self._get_cookies(self._BASE_URL).get("csrftoken")
-        headers = {
-            **self._api_headers,
-            "X-CSRFToken": csrf.value if csrf else "",
-            "X-Requested-With": "XMLHttpRequest",
-            "Referer": f"{self._BASE_URL}{display_id}/saved/",
-        }
+        headers = self._csrf_headers(f"{display_id}/saved/")
         try:
             return self._download_json(
                 url,
@@ -440,12 +512,7 @@ class InstagramSavedIE(InstagramBaseIE):
             if not fatal:
                 self.report_warning(f"{note} failed: {exc}")
                 return None
-            raise ExtractorError(
-                f"{exc}. Export a fresh cookies.txt from a browser that is logged in to "
-                "https://www.instagram.com, then wait before trying again. Instagram "
-                "rate-limits this API and may checkpoint the account.",
-                expected=True,
-            ) from exc
+            raise self._fresh_cookies_error(str(exc)) from exc
 
     def _confirm_account(self, url_username):
         """The saved feed is the cookie's account, never the account named in the URL."""
@@ -485,43 +552,20 @@ class InstagramSavedIE(InstagramBaseIE):
         return actual
 
     def _paginate(self, api_url, display_id, note_prefix):
-        max_id = None
-        seen = set()
-        for page_num in itertools.count(1):
-            page = self._download_api(
+        def fetch(max_id, page_num):
+            return self._download_api(
                 api_url,
                 display_id,
                 note=f"Downloading {note_prefix} page {page_num}",
                 query={"max_id": max_id} if max_id else {},
             )
-            if not isinstance(page, dict):
-                raise ExtractorError(
-                    "Instagram returned an unexpected saved-feed response.",
-                    expected=True,
-                )
-            status = page.get("status")
-            if status and status != "ok":
-                message = page.get("message") or status
-                if not isinstance(message, str):
-                    message = str(message)
-                raise ExtractorError(
-                    f"Instagram rejected the saved feed ({message}). "
-                    "Open instagram.com, finish any security check, and export cookies again.",
-                    expected=True,
-                )
-            yield page
-            if page_num >= _MAX_PAGES:
-                if page.get("more_available"):
-                    self.report_warning(
-                        f"Stopped after {_MAX_PAGES} pages of {note_prefix}."
-                    )
-                return
-            if not page.get("more_available"):
-                return
-            max_id = page.get("next_max_id")
-            if not max_id or max_id in seen:
-                return
-            seen.add(str(max_id))
+
+        return self._paginate_pages(
+            note_prefix,
+            fetch,
+            "Instagram returned an unexpected saved-feed response.",
+            "the saved feed",
+        )
 
     def _collection_entries(self, username):
         count = 0

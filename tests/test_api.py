@@ -1,12 +1,15 @@
 """The HTTP API builds the same ./reelbox invocations the CLI already accepts."""
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from server import api  # noqa: E402
 from server.api import build_invocation  # noqa: E402
 
 
@@ -165,3 +168,31 @@ class BuildInvocationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CapturedOutputTests(unittest.TestCase):
+    def test_a_stream_keeps_only_its_last_bytes(self):
+        """id: ADR-0004"""
+        with (
+            mock.patch.object(api, "MAX_STREAM_BYTES", 8),
+            tempfile.TemporaryFile() as stream,
+        ):
+            stream.write(b"0123456789abcdefgh\r\n")
+            text = api.read_stream_tail(stream)
+        self.assertTrue(text.startswith(api.TRUNCATED_NOTICE))
+        self.assertEqual(text[len(api.TRUNCATED_NOTICE) :], "cdefgh\n")
+
+    def test_a_short_stream_is_returned_whole(self):
+        """id: ADR-0004"""
+        with tempfile.TemporaryFile() as stream:
+            stream.write(b"short\n")
+            self.assertEqual(api.read_stream_tail(stream), "short\n")
+
+    def test_run_command_returns_both_streams_and_the_exit_code(self):
+        """id: ADR-0004"""
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "reelbox"
+            script.write_text("#!/bin/sh\necho out\necho err >&2\nexit 3\n")
+            script.chmod(0o755)
+            with mock.patch.object(api, "REPO_ROOT", Path(tmp)):
+                self.assertEqual(api.run_command([], {}), ("out\n", "err\n", 3))

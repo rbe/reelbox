@@ -19,6 +19,12 @@ fail() {
   exit 1
 }
 
+# The dry run prints each word with printf %q, which escapes the commas of a
+# --mount value. This checks one mount value in the output without them.
+mount_line() {
+  sed 's/\\,/,/g' /tmp/reelbox-out | grep -qF -- "$1"
+}
+
 write_cookies() {
   local mode="$1"
   local extra_domain="${2:-}"
@@ -90,11 +96,11 @@ grep -q -- '--download-archive' /tmp/reelbox-out
 grep -q 'playlist_title' /tmp/reelbox-out
 grep -q -- '--pull=never' /tmp/reelbox-out
 grep -q -- '--userns=keep-id' /tmp/reelbox-out
-grep -q "$HOME/.config/reelbox/yt-dlp.conf:/etc/yt-dlp/config:ro" /tmp/reelbox-out
-grep -q "$HOME/.cache/reelbox:/tmp/cache" /tmp/reelbox-out
+mount_line "src=$HOME/.config/reelbox/yt-dlp.conf,dst=/etc/yt-dlp/config,ro"
+mount_line "src=$HOME/.cache/reelbox,dst=/tmp/cache"
 cmp -s "$HOME/.config/reelbox/yt-dlp.conf" "$ROOT/server/config/yt-dlp.conf" \
   || fail "the config directory was not seeded from the shipped defaults"
-if grep -q 'server/config/yt-dlp.conf:/etc/yt-dlp/config' /tmp/reelbox-out; then
+if mount_line "src=$ROOT/server/config/yt-dlp.conf,dst=/etc/yt-dlp/config"; then
   fail "the checkout config should not be the mounted file"
 fi
 if grep -q 'saved reels' /tmp/reelbox-out || grep -q 'saved posts' /tmp/reelbox-out; then
@@ -196,7 +202,7 @@ if grep -q 'saved\\ videos/clip.mp4' /tmp/reelbox-out || grep -q 'saved videos/c
 else
   fail "transcribe did not map the file under downloads"
 fi
-grep -q "$HOME/.cache/huggingface/hub:/var/cache/huggingface/hub" /tmp/reelbox-out
+mount_line "src=$HOME/.cache/huggingface/hub,dst=/var/cache/huggingface/hub"
 grep -q 'HF_HUB_CACHE=/var/cache/huggingface/hub' /tmp/reelbox-out
 grep -q 'HUGGINGFACE_HUB_CACHE=/var/cache/huggingface/hub' /tmp/reelbox-out
 if grep -q '/var/cache/whisper' /tmp/reelbox-out; then
@@ -856,9 +862,9 @@ echo "tilde in DOWNLOADS is the mounted downloads directory"
 file=$(write_cookies 600)
 HOME="$TMP/home" DOWNLOADS='~/Downloads/reelbox' COOKIES="$file" \
   "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out
-grep -q "$TMP/home/Downloads/reelbox:/downloads" /tmp/reelbox-out
+mount_line "src=$TMP/home/Downloads/reelbox,dst=/downloads"
 grep -q '/downloads/instagram/.archive.txt' /tmp/reelbox-out
-if grep -q "$ROOT/downloads:/downloads" /tmp/reelbox-out; then
+if mount_line "src=$ROOT/downloads,dst=/downloads"; then
   fail "DOWNLOADS should replace the repo downloads mount"
 fi
 if grep -q '~/Downloads/reelbox' /tmp/reelbox-out; then
@@ -869,11 +875,11 @@ echo "DOWNLOADS in .env expands a tilde and the environment wins"
 printf '%s\n' 'DOWNLOADS=~/Downloads/reelbox' > "$TMP/checkout/.env"
 HOME="$TMP/home" env -u DOWNLOADS COOKIES="$file" \
   "$TMP/checkout/reelbox" download --dry-run 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out
-grep -q "$TMP/home/Downloads/reelbox:/downloads" /tmp/reelbox-out
+mount_line "src=$TMP/home/Downloads/reelbox,dst=/downloads"
 HOME="$TMP/home" DOWNLOADS="$TMP/from-env" COOKIES="$file" \
   "$TMP/checkout/reelbox" download --dry-run 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out
-grep -q "$TMP/from-env:/downloads" /tmp/reelbox-out
-if grep -q "$TMP/home/Downloads/reelbox:/downloads" /tmp/reelbox-out; then
+mount_line "src=$TMP/from-env,dst=/downloads"
+if mount_line "src=$TMP/home/Downloads/reelbox,dst=/downloads"; then
   fail "an environment DOWNLOADS should win over .env"
 fi
 
@@ -934,14 +940,14 @@ echo "WHISPER_CACHE overrides the Hugging Face location and expands a tilde"
 HOME="$TMP/home" WHISPER_CACHE='~/Library/Caches/whisper' DOWNLOADS="$TMP/downloads" \
   env -u HF_HUB_CACHE -u HUGGINGFACE_HUB_CACHE -u HF_HOME -u XDG_CACHE_HOME \
   "$REELBOX" transcribe --dry-run >/tmp/reelbox-out
-grep -q "$TMP/home/Library/Caches/whisper:/var/cache/huggingface/hub" /tmp/reelbox-out
-if grep -q "$TMP/home/.cache/huggingface/hub:/var/cache/huggingface/hub" /tmp/reelbox-out; then
+mount_line "src=$TMP/home/Library/Caches/whisper,dst=/var/cache/huggingface/hub"
+if mount_line "src=$TMP/home/.cache/huggingface/hub,dst=/var/cache/huggingface/hub"; then
   fail "WHISPER_CACHE should replace the default hub cache"
 fi
 WHISPER_CACHE="$TMP/custom-cache" HF_HUB_CACHE="$TMP/hf-hub" DOWNLOADS="$TMP/downloads" \
   "$REELBOX" transcribe --dry-run >/tmp/reelbox-out
-grep -q "$TMP/custom-cache:/var/cache/huggingface/hub" /tmp/reelbox-out
-if grep -q "$TMP/hf-hub:/var/cache/huggingface/hub" /tmp/reelbox-out; then
+mount_line "src=$TMP/custom-cache,dst=/var/cache/huggingface/hub"
+if mount_line "src=$TMP/hf-hub,dst=/var/cache/huggingface/hub"; then
   fail "WHISPER_CACHE should win over HF_HUB_CACHE"
 fi
 
@@ -995,7 +1001,25 @@ file=$(write_cookies 600)
 DOWNLOADS="$TMP/downloads" COOKIES="$file" \
   "$REELBOX" run --dry-run 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out
 grep -q -- '--cookies' /tmp/reelbox-out
-grep -q "$file:/cookies/cookies.txt" /tmp/reelbox-out
+mount_line "src=$file,dst=/cookies/cookies.txt"
+echo "a mounted jar comes with one --cookies argument, from one place"
+for words in "run --dry-run https://www.instagram.com/reel/Cabc123/" \
+  "--dry-run instagram-saved ada" "--dry-run instagram-account ada" \
+  "--dry-run download https://www.instagram.com/reel/Cabc123/"; do
+  # shellcheck disable=SC2086
+  DOWNLOADS="$TMP/downloads" COOKIES="$file" "$REELBOX" $words >/tmp/reelbox-out 2>/tmp/reelbox-err
+  test "$(grep -o -- '--cookies /cookies/cookies.txt' /tmp/reelbox-out | wc -l)" -eq 1 \
+    || fail "$words should pass --cookies once"
+  mount_line "src=$file,dst=/cookies/cookies.txt" || fail "$words should mount the jar"
+done
+DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" run --dry-run --cookies /elsewhere/own.txt 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out
+test "$(grep -o -- '--cookies' /tmp/reelbox-out | wc -l)" -eq 1 \
+  || fail "a --cookies of the caller should not get a second one"
+DOWNLOADS="$TMP/downloads" "$REELBOX" --dry-run doctor >/tmp/reelbox-out 2>/dev/null || true
+if grep -q -- '--cookies /cookies/cookies.txt' /tmp/reelbox-out; then
+  fail "a command with no jar should not pass --cookies"
+fi
 if DOWNLOADS="$TMP/downloads" COOKIES="$TMP/missing-run-cookies.txt" \
   "$REELBOX" run --dry-run 'https://example.com/video.mp4' >/tmp/reelbox-out 2>/tmp/reelbox-err; then
   fail "run of an unknown provider should fail"
@@ -1036,6 +1060,13 @@ DOWNLOADS="$TMP/colon:box" COOKIES="$yfile" \
 grep -q -- '--mount' /tmp/reelbox-out
 grep -F -q "src=$TMP/colon:box" /tmp/reelbox-out
 grep -F -q 'dst=/downloads' /tmp/reelbox-out
+
+echo "a comma in DOWNLOADS is refused in one place"
+if DOWNLOADS="$TMP/comma,box" COOKIES="$yfile" \
+  "$REELBOX" download --dry-run 'https://youtu.be/abcdefghijk' >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "a comma in a mount path should fail"
+fi
+grep -q 'comma cannot be mounted' /tmp/reelbox-err
 
 echo "transcribe --model is the banner"
 DOWNLOADS="$TMP/downloads" \
@@ -1087,7 +1118,7 @@ mkdir -p "$TMP/dotenv-home"
 printf '%s\n' 'export DOWNLOADS = $BOX/from-dotenv # comment' > "$TMP/checkout/.env"
 BOX="$TMP/dotenv-home" HOME="$TMP/dotenv-home" env -u DOWNLOADS COOKIES="$file" \
   "$TMP/checkout/reelbox" download --dry-run 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out
-grep -q "$TMP/dotenv-home/from-dotenv:/downloads" /tmp/reelbox-out
+mount_line "src=$TMP/dotenv-home/from-dotenv,dst=/downloads"
 
 echo "youtube image sidecars use the stem, and a video with that stem stays"
 move_root="$TMP/stem-move"
@@ -1162,8 +1193,8 @@ HOME="$TMP/xdg-home" \
   XDG_CACHE_HOME="$TMP/xdg-cache" \
   DOWNLOADS="$TMP/downloads" COOKIES="$file" \
   "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out
-grep -q "$TMP/xdg-config/reelbox/yt-dlp.conf:/etc/yt-dlp/config:ro" /tmp/reelbox-out
-grep -q "$TMP/xdg-cache/reelbox:/tmp/cache" /tmp/reelbox-out
+mount_line "src=$TMP/xdg-config/reelbox/yt-dlp.conf,dst=/etc/yt-dlp/config,ro"
+mount_line "src=$TMP/xdg-cache/reelbox,dst=/tmp/cache"
 test -f "$TMP/xdg-config/reelbox/yt-dlp.conf"
 
 echo "the config env file wins over a checkout .env"
@@ -1172,8 +1203,8 @@ printf 'DOWNLOADS=%s\n' "$TMP/from-config" > "$TMP/cfg-home/.config/reelbox/env"
 printf 'DOWNLOADS=%s\n' "$TMP/from-dot" > "$TMP/checkout/.env"
 HOME="$TMP/cfg-home" env -u DOWNLOADS -u XDG_CONFIG_HOME COOKIES="$file" \
   "$TMP/checkout/reelbox" download --dry-run 'https://www.instagram.com/reel/Cabc123/' >/tmp/reelbox-out 2>/tmp/reelbox-err
-grep -q "$TMP/from-config:/downloads" /tmp/reelbox-out
-if grep -q "$TMP/from-dot:/downloads" /tmp/reelbox-out; then
+mount_line "src=$TMP/from-config,dst=/downloads"
+if mount_line "src=$TMP/from-dot,dst=/downloads"; then
   fail "a checkout .env should not beat the config env file"
 fi
 if grep -q 'Move it to' /tmp/reelbox-err; then
@@ -1284,8 +1315,8 @@ if grep -q 'ig-session' /tmp/reelbox-out /tmp/reelbox-err || grep -q 'shared-ses
 fi
 DOWNLOADS="$TMP/downloads" HOME="$prov_home" env -u COOKIES -u XDG_DATA_HOME \
   "$REELBOX" --dry-run youtube-saved >/tmp/reelbox-out 2>/tmp/reelbox-err
-grep -q "$prov_home/.local/share/reelbox/youtube/cookies.txt:/cookies/cookies.txt" /tmp/reelbox-out
-if grep -q "$prov_home/.local/share/reelbox/cookies.txt:/cookies/cookies.txt" /tmp/reelbox-out; then
+mount_line "src=$prov_home/.local/share/reelbox/youtube/cookies.txt,dst=/cookies/cookies.txt"
+if mount_line "src=$prov_home/.local/share/reelbox/cookies.txt,dst=/cookies/cookies.txt"; then
   fail "youtube-saved should not mount the single cookies.txt"
 fi
 if grep -q 'yt-login' /tmp/reelbox-out /tmp/reelbox-err; then
@@ -1326,13 +1357,13 @@ if grep -q "$TMP/xdg-jar-home/.local/share/reelbox" /tmp/reelbox-out /tmp/reelbo
 fi
 DOWNLOADS="$TMP/downloads" HOME="$TMP/xdg-jar-home" XDG_DATA_HOME="$xdg_root" env -u COOKIES \
   "$REELBOX" download --dry-run 'https://youtu.be/abcdefghijk' >/tmp/reelbox-out 2>/tmp/reelbox-err
-grep -q "$xdg_root/reelbox/youtube/cookies.txt:/cookies/cookies.txt" /tmp/reelbox-out
+mount_line "src=$xdg_root/reelbox/youtube/cookies.txt,dst=/cookies/cookies.txt"
 grep -q 'youtu.be/abcdefghijk' /tmp/reelbox-out
 
 echo "a named provider selects the jar and a conflict fails"
 DOWNLOADS="$TMP/downloads" HOME="$prov_home" env -u COOKIES -u XDG_DATA_HOME \
   "$REELBOX" download --dry-run youtube 'https://example.com/video.mp4' >/tmp/reelbox-out 2>/tmp/reelbox-err
-grep -q "$prov_home/.local/share/reelbox/youtube/cookies.txt:/cookies/cookies.txt" /tmp/reelbox-out
+mount_line "src=$prov_home/.local/share/reelbox/youtube/cookies.txt,dst=/cookies/cookies.txt"
 grep -q 'https://example.com/video.mp4' /tmp/reelbox-out
 if grep -q 'yt-login' /tmp/reelbox-out /tmp/reelbox-err; then
   fail "named provider printed a cookie value"
@@ -1450,9 +1481,9 @@ chmod 600 "$jar"
 ( cd /tmp && HOME="$inst_home" env -u DOWNLOADS -u COOKIES -u IMAGE -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME \
   "$installed" --dry-run instagram-saved ada ) >/tmp/reelbox-out 2>/tmp/reelbox-err
 grep -q 'ghcr.io/rbe/reelbox' /tmp/reelbox-out
-grep -q "$inst_home/downloads:/downloads" /tmp/reelbox-out
-grep -q "$jar:/cookies/cookies.txt" /tmp/reelbox-out
-grep -q "$inst_home/.cache/reelbox:/tmp/cache" /tmp/reelbox-out
+mount_line "src=$inst_home/downloads,dst=/downloads"
+mount_line "src=$jar,dst=/cookies/cookies.txt"
+mount_line "src=$inst_home/.cache/reelbox,dst=/tmp/cache"
 if grep -q 'yt-dlp.conf' /tmp/reelbox-out; then
   fail "the installed command mounted a config it did not already have"
 fi
@@ -1475,7 +1506,7 @@ mkdir -p "$inst_home/.config/reelbox"
 printf '%s\n' '# installed-config' > "$inst_home/.config/reelbox/yt-dlp.conf"
 ( cd /tmp && HOME="$inst_home" env -u DOWNLOADS -u COOKIES -u IMAGE -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME \
   "$installed" --dry-run instagram-saved ada ) >/tmp/reelbox-out 2>/tmp/reelbox-err
-grep -q "$inst_home/.config/reelbox/yt-dlp.conf:/etc/yt-dlp/config:ro" /tmp/reelbox-out
+mount_line "src=$inst_home/.config/reelbox/yt-dlp.conf,dst=/etc/yt-dlp/config,ro"
 if grep -q "$ROOT/server/config" /tmp/reelbox-out /tmp/reelbox-err; then
   fail "an existing config should not come from the checkout"
 fi
