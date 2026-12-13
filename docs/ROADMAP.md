@@ -4,4 +4,3 @@ The things to do. A row is a feature, a defect, or a question, and is not done. 
 
 | Id | Kind | Title | Proposal |
 | --- | --- | --- | --- |
-| <a id="w-5"></a>W-5 | feature | Run one HTTP API command at a time and stop a run that passes the time limit | |
