@@ -62,6 +62,8 @@ Skip a `mv` when that file is not there. When the old file mixes both sites, spl
 
 The file is a live login. `./reelbox` refuses to mount it unless mode `600` (owner read/write, nobody else). It also refuses a jar that contains more than Instagram, because a full browser export is a password for every site in it. `doctor` checks for `sessionid`, `csrftoken`, and `ds_user_id` and does not print their values.
 
+`doctor` and every command that mounts the Instagram jar also read the expiry column (the 5th field, epoch seconds) of `sessionid`. A value of `0` is a session cookie and has no date, so nothing is checked. If the date has passed, `doctor` fails and each Instagram download command stops with a message to export new cookies. The container does not start. If the date is less than `COOKIE_WARN_DAYS` days away, `doctor` and each Instagram command print one warning with the date (UTC) and go on. `COOKIE_WARN_DAYS` defaults to `14`. `0` turns the warning off, but an expired cookie still stops. Set it in the environment or in `~/.config/reelbox/env`. The messages never print a cookie value.
+
 The first line must be `# Netscape HTTP Cookie File` or `# HTTP Cookie File`, fields separated by tabs, line endings LF. A Windows CRLF file often fails later with `HTTP Error 400`.
 
 Do not put your Instagram password on the command line or in the image. yt-dlp can take `--username` and `--password`; Instagram usually answers that with a challenge and may lock the account. Cookies are the path this project supports.
@@ -367,7 +369,7 @@ make cleanup-actions-artifacts       delete artifacts at least one hour old, exc
 ./reelbox instagram-check-cookies              Instagram cookies: check the jar without printing secrets
 ```
 
-`INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, `IMAGE`, `TZ`, `WHISPER_MODEL`, and `WHISPER_CACHE` can be set in the environment or in `~/.config/reelbox/env` (see `.env.example`). When `XDG_CONFIG_HOME` is set, that file is `$XDG_CONFIG_HOME/reelbox/env`. A `.env` in this checkout still applies when the config file is absent. The environment wins. A leading `~` in `DOWNLOADS`, `COOKIES`, or `WHISPER_CACHE` is your home directory. `COOKIES`, when set, replaces the provider jar for that one run. Leave it unset so Instagram and YouTube each use their own file. `TZ`, when set, is passed into the container.
+`INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, `COOKIE_WARN_DAYS`, `IMAGE`, `TZ`, `WHISPER_MODEL`, and `WHISPER_CACHE` can be set in the environment or in `~/.config/reelbox/env` (see `.env.example`). When `XDG_CONFIG_HOME` is set, that file is `$XDG_CONFIG_HOME/reelbox/env`. A `.env` in this checkout still applies when the config file is absent. The environment wins. A leading `~` in `DOWNLOADS`, `COOKIES`, or `WHISPER_CACHE` is your home directory. `COOKIES`, when set, replaces the provider jar for that one run. Leave it unset so Instagram and YouTube each use their own file. `TZ`, when set, is passed into the container.
 
 `make install` is how `reelbox` gets onto `PATH` without this checkout. There is no XDG bin variable in this repo. The default path is `~/.local/bin/reelbox`. `./reelbox` does not write that file.
 
