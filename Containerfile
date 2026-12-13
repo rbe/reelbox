@@ -36,16 +36,16 @@ FROM python:3.13-slim-bookworm
 # Without it, ffmpeg refuses every HTTPS stream that yt-dlp hands to it.
 COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
 RUN ln -s certs/ca-certificates.crt /etc/ssl/cert.pem \
-    && pip install --no-cache-dir "faster-whisper==1.2.1" "av==16.1.0"
+    && pip install -q --no-cache-dir "faster-whisper==1.2.1" "av==16.1.0"
 
 # yt-dlp changes most often, so it has the last install layer. A new pin or
 # channel rebuilds only this layer.
 ARG YT_DLP_CHANNEL=stable
 ARG YT_DLP_VERSION=2026.12.12
 RUN if [ "$YT_DLP_CHANNEL" = "nightly" ]; then \
-        pip install --no-cache-dir --pre "yt-dlp[default,curl-cffi,deno]"; \
+        pip install -q --no-cache-dir --pre "yt-dlp[default,curl-cffi,deno]"; \
     else \
-        pip install --no-cache-dir "yt-dlp[default,curl-cffi,deno]==${YT_DLP_VERSION}"; \
+        pip install -q --no-cache-dir "yt-dlp[default,curl-cffi,deno]==${YT_DLP_VERSION}"; \
     fi
 
 COPY server/plugins/instagram-saved/yt_dlp_plugins /etc/yt-dlp/plugins/instagram-saved/yt_dlp_plugins
