@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import ssl
 import sys
 import tempfile
 import threading
@@ -17,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from server.api import PATH_COMMAND, make_server  # noqa: E402
+from server.tls import certificate_files, server_context  # noqa: E402
 from shared.validate_openapi import (  # noqa: E402
     load_cases,
     load_spec,
@@ -31,13 +33,16 @@ class ContractTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.spec = load_spec()
         cls.cases = load_cases()
-        cls.httpd = make_server("127.0.0.1", 0)
+        cls._tls = tempfile.TemporaryDirectory()
+        cert, key = certificate_files(Path(cls._tls.name))
+        cls.client = ssl.create_default_context(cafile=str(cert))
+        cls.httpd = make_server("127.0.0.1", 0, server_context(cert, key))
         cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
         cls.thread.start()
         host, port = cls.httpd.server_address[:2]
         cls.host = host
         cls.port = port
-        cls.base = f"http://{host}:{port}"
+        cls.base = f"https://{host}:{port}"
         cls._home = tempfile.TemporaryDirectory()
         cls._saved_env = {
             key: os.environ.get(key)
@@ -64,6 +69,7 @@ class ContractTests(unittest.TestCase):
             else:
                 os.environ[key] = value
         cls._home.cleanup()
+        cls._tls.cleanup()
         cls.httpd.shutdown()
         cls.httpd.server_close()
         cls.thread.join(timeout=5)
@@ -244,7 +250,7 @@ class ContractTests(unittest.TestCase):
             self.base + path, data=data, headers=header_map, method=method
         )
         try:
-            with urllib.request.urlopen(request) as response:
+            with urllib.request.urlopen(request, context=self.client) as response:
                 status = response.status
                 payload = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as err:

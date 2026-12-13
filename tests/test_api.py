@@ -2,6 +2,8 @@
 
 import json
 import os
+import ssl
+import stat
 import sys
 import tempfile
 import threading
@@ -17,6 +19,12 @@ sys.path.insert(0, str(ROOT))
 
 from server import api  # noqa: E402
 from server.api import build_invocation  # noqa: E402
+from server.tls import (  # noqa: E402
+    CertificateNotReady,
+    certificate_files,
+    default_tls_dir,
+    server_context,
+)
 from shared.validate_openapi import load_spec, validate_response  # noqa: E402
 
 
@@ -231,6 +239,19 @@ class OneRunAtATimeTests(unittest.TestCase):
         self.addCleanup(patch.stop)
         return Path(tmp.name)
 
+    def live_server(self) -> tuple[str, int, ssl.SSLContext]:
+        """Start the HTTPS server on a free port; return its address and a client."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cert, key = certificate_files(Path(tmp.name) / "tls")
+        httpd = api.make_server("127.0.0.1", 0, server_context(cert, key))
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        host, port = httpd.server_address[:2]
+        return host, port, ssl.create_default_context(cafile=str(cert))
+
     def test_the_default_limit_is_3600_seconds_and_0_means_no_limit(self):
         """id: ADR-0004"""
         with mock.patch.dict(os.environ):
@@ -298,20 +319,17 @@ class OneRunAtATimeTests(unittest.TestCase):
     def test_the_http_answer_for_a_timeout_matches_the_contract(self):
         """id: ADR-0004"""
         self.stub_command("echo started\nsleep 30\n")
-        httpd = api.make_server("127.0.0.1", 0)
-        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-        thread.start()
-        self.addCleanup(httpd.server_close)
-        self.addCleanup(httpd.shutdown)
-        host, port = httpd.server_address[:2]
+        host, port, client = self.live_server()
         request = urllib.request.Request(
-            f"http://{host}:{port}/doctor",
+            f"https://{host}:{port}/doctor",
             data=b"{}",
             headers={"Content-Type": "application/json"},
             method="POST",
         )
         with mock.patch.dict(os.environ, {"REELBOX_HTTP_TIMEOUT": "1"}):
-            with urllib.request.urlopen(request, timeout=20) as response:
+            with urllib.request.urlopen(
+                request, timeout=20, context=client
+            ) as response:
                 status = response.status
                 payload = json.load(response)
         self.assertEqual(status, 200)
@@ -324,20 +342,67 @@ class OneRunAtATimeTests(unittest.TestCase):
     def test_a_wrong_limit_gives_a_500_error_body(self):
         """id: ADR-0004"""
         self.stub_command("echo ok\n")
-        httpd = api.make_server("127.0.0.1", 0)
-        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-        thread.start()
-        self.addCleanup(httpd.server_close)
-        self.addCleanup(httpd.shutdown)
-        host, port = httpd.server_address[:2]
+        host, port, client = self.live_server()
         request = urllib.request.Request(
-            f"http://{host}:{port}/doctor",
+            f"https://{host}:{port}/doctor",
             data=b"{}",
             headers={"Content-Type": "application/json"},
             method="POST",
         )
         with mock.patch.dict(os.environ, {"REELBOX_HTTP_TIMEOUT": "soon"}):
             with self.assertRaises(urllib.error.HTTPError) as caught:
-                urllib.request.urlopen(request, timeout=20)
+                urllib.request.urlopen(request, timeout=20, context=client)
         self.assertEqual(caught.exception.code, 500)
         self.assertEqual(json.load(caught.exception)["error"], "internal")
+
+    def test_a_plain_http_request_gets_no_answer(self):
+        """id: ADR-0008"""
+        self.stub_command("echo ok\n")
+        host, port, _client = self.live_server()
+        request = urllib.request.Request(
+            f"http://{host}:{port}/doctor",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises((urllib.error.URLError, ConnectionError)):
+            urllib.request.urlopen(request, timeout=20)
+
+
+class CertificateTests(unittest.TestCase):
+    """The pair of cert.pem and key.pem that the API reads or writes."""
+
+    def folder(self) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return Path(tmp.name) / "tls"
+
+    def test_the_api_writes_a_self_signed_pair_with_a_private_key(self):
+        """id: ADR-0008"""
+        cert, key = certificate_files(self.folder())
+        self.assertTrue(cert.read_text().startswith("-----BEGIN CERTIFICATE-----"))
+        self.assertEqual(stat.S_IMODE(key.stat().st_mode), 0o600)
+
+    def test_the_api_keeps_a_pair_that_exists(self):
+        """id: ADR-0008"""
+        folder = self.folder()
+        cert, _key = certificate_files(folder)
+        first = cert.read_bytes()
+        again, _ = certificate_files(folder)
+        self.assertEqual(again.read_bytes(), first)
+
+    def test_one_file_of_the_pair_stops_the_api(self):
+        """id: ADR-0008"""
+        folder = self.folder()
+        folder.mkdir()
+        (folder / "cert.pem").write_text("not a certificate")
+        with self.assertRaisesRegex(CertificateNotReady, "key.pem"):
+            certificate_files(folder)
+
+    def test_the_folder_comes_from_the_variable_first(self):
+        """id: ADR-0008"""
+        with mock.patch.dict(os.environ, {"REELBOX_TLS_DIR": "/tmp/mine"}):
+            self.assertEqual(default_tls_dir(), Path("/tmp/mine"))
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": "/tmp/data"}):
+            os.environ.pop("REELBOX_TLS_DIR", None)
+            self.assertEqual(default_tls_dir(), Path("/tmp/data/reelbox/tls"))
