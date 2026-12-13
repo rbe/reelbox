@@ -13,7 +13,7 @@
 #
 #   make build
 #   make build CHANNEL=nightly
-#   make build ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
+#   make build ARGS="--build-arg YT_DLP_VERSION=2026.12.12"
 
 # ffmpeg and ffprobe come as static binaries from mwader/static-ffmpeg, one
 # image for linux/amd64 and linux/arm64. The Debian package ffmpeg pulled
@@ -41,7 +41,7 @@ RUN ln -s certs/ca-certificates.crt /etc/ssl/cert.pem \
 # yt-dlp changes most often, so it has the last install layer. A new pin or
 # channel rebuilds only this layer.
 ARG YT_DLP_CHANNEL=stable
-ARG YT_DLP_VERSION=2026.10.21
+ARG YT_DLP_VERSION=2026.12.12
 RUN if [ "$YT_DLP_CHANNEL" = "nightly" ]; then \
         pip install --no-cache-dir --pre "yt-dlp[default,curl-cffi,deno]"; \
     else \

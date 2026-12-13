@@ -18,6 +18,10 @@ SDLC_JOBS = setup build test publish-container
 CHANNEL ?= stable
 IMAGE_BUILD_ARGS = --build-arg YT_DLP_CHANNEL=$(CHANNEL) $(ARGS)
 YT_DLP_VERSION := $(shell sed -n 's/^ARG YT_DLP_VERSION=//p' Containerfile)
+# make yt-dlp-update-ci reads the newest stable release from YT_DLP_PYPI_URL
+# and keeps one pull request on the branch YT_DLP_UPDATE_BRANCH.
+YT_DLP_PYPI_URL ?= https://pypi.org/pypi/yt-dlp/json
+YT_DLP_UPDATE_BRANCH ?= yt-dlp-update
 
 # make install copies server/reelbox. Unset, the binary is ~/.local/bin/reelbox.
 PREFIX ?= $(HOME)/.local
@@ -68,7 +72,7 @@ include .claude/skills/r-node/node.mk
 
 # Project targets.
 
-.PHONY: _setup _test install clean
+.PHONY: _setup _test install clean yt-dlp-update-ci
 
 # make all of container.mk runs these steps. reelbox has its own install,
 # so the list names it: the default adds install only with INSTALL_LAUNCHER.
@@ -132,3 +136,40 @@ _test:
 	if [ "$$status" -eq 0 ]; then word=passed; else word=failed; fi; \
 	printf '# test\n\nStatus: %s\n\nUnittest, coverage, and the shell tests.\n' "$$word" > build/summaries/test.md; \
 	exit $$status
+
+# The scheduled check of the yt-dlp pin. scripts/yt_dlp_release.py names the
+# newest stable release. If it is newer than the pin of the Containerfile,
+# the target pushes the branch YT_DLP_UPDATE_BRANCH with the new pin and
+# opens a pull request, or updates the open one. It merges nothing.
+# help-group: Delivery
+yt-dlp-update-ci: ## Match CI: open or update the pull request that moves the yt-dlp pin to the newest stable release
+	@set -eu; \
+	def="$${SDLC_DEFAULT_BRANCH:-$(DEFAULT_BRANCH)}"; \
+	current=$$(git rev-parse --abbrev-ref HEAD); \
+	if [ "$$current" != "$$def" ]; then echo "yt-dlp-update-ci: the branch is '$$current'. The target runs on the default branch $$def only. Nothing changed."; exit 0; fi; \
+	$(SDLC_GH_REPO); \
+	$(THIS_MAKE) --no-print-directory gh-image; \
+	latest=$$($(PYTHON) scripts/yt_dlp_release.py newest "$(YT_DLP_PYPI_URL)"); \
+	if [ -z "$$latest" ]; then echo "yt-dlp-update-ci: the pin $(YT_DLP_VERSION) is the newest stable yt-dlp. Nothing changed."; exit 0; fi; \
+	branch="$(YT_DLP_UPDATE_BRANCH)"; \
+	title="Update yt-dlp to $$latest"; \
+	row=$$($(GH) api "repos/$$repo/pulls?state=open&per_page=100" --jq "[.[] | select(.head.ref == \"$$branch\")] | .[0] | select(. != null) | [(.number | tostring), .title] | @tsv"); \
+	number=$$(printf '%s' "$$row" | cut -f1); \
+	if [ -n "$$row" ] && [ "$$(printf '%s' "$$row" | cut -f2)" = "$$title" ]; then echo "yt-dlp-update-ci: pull request $$number already moves the pin to $$latest. Nothing changed."; exit 0; fi; \
+	git checkout -B "$$branch"; \
+	before=$$($(PYTHON) scripts/yt_dlp_release.py bump "$$latest"); \
+	git add -- Containerfile README.md; \
+	git -c user.name='$(BOT_NAME)' -c user.email='$(BOT_EMAIL)' commit -q -m "$$title" -m "The pin YT_DLP_VERSION in the Containerfile moved from $$before to $$latest."; \
+	git push --force origin "$$branch"; \
+	body="The pin YT_DLP_VERSION in the Containerfile moved from $$before to $$latest, the newest stable release on PyPI (https://pypi.org/project/yt-dlp/$$latest/). make yt-dlp-update-ci opened this pull request. A human reads the yt-dlp release notes and merges it when the checks pass."; \
+	if [ -n "$$number" ]; then \
+	  $(GH) api -X PATCH "repos/$$repo/pulls/$$number" -f title="$$title" -f body="$$body" --jq .html_url; \
+	else \
+	  $(GH) api -X POST "repos/$$repo/pulls" -f title="$$title" -f head="$$branch" -f base="$$def" -f body="$$body" --jq .html_url; \
+	fi; \
+	if [ "$${SKILLS_TOKEN_SET:-}" = true ]; then \
+	  echo "yt-dlp-update-ci: moved the pin from $$before to $$latest. The push with SKILLS_TOKEN starts CI on $$branch."; \
+	else \
+	  $(GH) api -X POST "repos/$$repo/actions/workflows/ci.yml/dispatches" -f ref="$$branch" -f 'inputs[job]=report'; \
+	  echo "yt-dlp-update-ci: moved the pin from $$before to $$latest and started CI on $$branch."; \
+	fi
