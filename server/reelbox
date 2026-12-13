@@ -227,30 +227,20 @@ default_whisper_cache() {
   printf '%s/hub\n' "$hf_home"
 }
 
-# One reelbox directory under each XDG base. Empty vars use the defaults.
-reelbox_config_dir() {
-  if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
-    printf '%s/reelbox\n' "$(expand_user_path "$XDG_CONFIG_HOME")"
+# One reelbox directory under an XDG base. $1 is the variable name, $2 the
+# default under $HOME. An empty variable uses the default.
+xdg_dir() {
+  local base="${!1:-}"
+  if [[ -n "$base" ]]; then
+    printf '%s/reelbox\n' "$(expand_user_path "$base")"
   else
-    printf '%s/.config/reelbox\n' "$HOME"
+    printf '%s/%s/reelbox\n' "$HOME" "$2"
   fi
 }
 
-reelbox_data_dir() {
-  if [[ -n "${XDG_DATA_HOME:-}" ]]; then
-    printf '%s/reelbox\n' "$(expand_user_path "$XDG_DATA_HOME")"
-  else
-    printf '%s/.local/share/reelbox\n' "$HOME"
-  fi
-}
-
-reelbox_cache_dir() {
-  if [[ -n "${XDG_CACHE_HOME:-}" ]]; then
-    printf '%s/reelbox\n' "$(expand_user_path "$XDG_CACHE_HOME")"
-  else
-    printf '%s/.cache/reelbox\n' "$HOME"
-  fi
-}
+reelbox_config_dir() { xdg_dir XDG_CONFIG_HOME .config; }
+reelbox_data_dir() { xdg_dir XDG_DATA_HOME .local/share; }
+reelbox_cache_dir() { xdg_dir XDG_CACHE_HOME .cache; }
 
 # Default place make install copies the command. PREFIX chooses another
 # prefix at install time. This repo has no XDG user-bin variable.
