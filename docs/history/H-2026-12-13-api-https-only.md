@@ -1,7 +1,7 @@
 ---
 id: H-2026-12-13-api-https-only
 title: The HTTP API speaks HTTPS only
-status: open
+status: closed
 adrs: [ADR-0008]
 skills: [r-develop, r-python, r-security, r-record]
 roadmap: []
