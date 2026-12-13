@@ -910,24 +910,19 @@ shorten_podman_output() {
 }
 # --- end download path display ---
 
-# -v splits on colon. A colon in the host path uses --mount, which splits on
-# comma. A path with both is left on -v.
+# Sets BIND_SPEC, the value of one podman --mount option. --mount keeps a
+# colon in a path, and it splits on a comma, so a comma in a path is refused
+# here, once, for every mount.
 set_bind() {
   local src="$1" dst="$2" mode="${3:-}"
-  if [[ "$src" == *:* || "$dst" == *:* ]] && [[ "$src" != *,* && "$dst" != *,* ]]; then
-    BIND_FLAG=--mount
-    if [[ -n "$mode" ]]; then
-      BIND_SPEC="type=bind,src=${src},dst=${dst},${mode}"
-    else
-      BIND_SPEC="type=bind,src=${src},dst=${dst}"
-    fi
-  else
-    BIND_FLAG=-v
-    if [[ -n "$mode" ]]; then
-      BIND_SPEC="${src}:${dst}:${mode}"
-    else
-      BIND_SPEC="${src}:${dst}"
-    fi
+  if [[ "$src" == *,* || "$dst" == *,* ]]; then
+    echo "A path with a comma cannot be mounted: ${src}" >&2
+    echo "Move it to a path without a comma, or change DOWNLOADS, COOKIES, or WHISPER_CACHE." >&2
+    exit 2
+  fi
+  BIND_SPEC="type=bind,src=${src},dst=${dst}"
+  if [[ -n "$mode" ]]; then
+    BIND_SPEC="${BIND_SPEC},${mode}"
   fi
 }
 
@@ -947,19 +942,19 @@ run_podman() {
   fi
   cmd+=(-w /downloads)
   set_bind "$DOWNLOADS" /downloads
-  cmd+=("$BIND_FLAG" "$BIND_SPEC")
+  cmd+=(--mount "$BIND_SPEC")
   if [[ -n "$config_file" ]]; then
     set_bind "$config_file" /etc/yt-dlp/config ro
-    cmd+=("$BIND_FLAG" "$BIND_SPEC")
+    cmd+=(--mount "$BIND_SPEC")
   fi
   set_bind "$REELBOX_CACHE" /tmp/cache
-  cmd+=("$BIND_FLAG" "$BIND_SPEC")
+  cmd+=(--mount "$BIND_SPEC")
   if [[ ${#EXTRA_VOLUME_ARGS[@]} -gt 0 ]]; then
     cmd+=("${EXTRA_VOLUME_ARGS[@]}")
   fi
   if [[ "${MOUNT_COOKIES:-0}" == 1 ]]; then
     set_bind "$COOKIES" "$COOKIE_MOUNT_PATH" ro
-    cmd+=("$BIND_FLAG" "$BIND_SPEC")
+    cmd+=(--mount "$BIND_SPEC")
   fi
   if [[ $# -gt 0 ]]; then
     cmd+=("$@")
@@ -1717,7 +1712,7 @@ cmd_transcribe() {
     -e "REELBOX_DOWNLOADS_DISPLAY=$DOWNLOADS"
   )
   set_bind "$WHISPER_CACHE" "$WHISPER_MOUNT"
-  EXTRA_VOLUME_ARGS=("$BIND_FLAG" "$BIND_SPEC")
+  EXTRA_VOLUME_ARGS=(--mount "$BIND_SPEC")
   if [[ "$replacing" == 1 ]]; then
     echo "re-transcribing with Whisper ${model}" >&2
   else
