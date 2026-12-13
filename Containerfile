@@ -24,9 +24,6 @@ FROM docker.io/mwader/static-ffmpeg:${FFMPEG_VERSION} AS ffmpeg
 
 FROM python:3.13-slim-bookworm
 
-ARG YT_DLP_CHANNEL=stable
-ARG YT_DLP_VERSION=2026.10.21
-
 # ffmpeg merges separate video and audio. The base image already holds
 # ca-certificates for HTTPS and tzdata. deno runs yt-dlp-ejs, which YouTube
 # needs. curl-cffi is the impersonation library yt-dlp uses when a site fingerprints TLS (Instagram).
@@ -39,12 +36,17 @@ ARG YT_DLP_VERSION=2026.10.21
 # Without it, ffmpeg refuses every HTTPS stream that yt-dlp hands to it.
 COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
 RUN ln -s certs/ca-certificates.crt /etc/ssl/cert.pem \
-    && if [ "$YT_DLP_CHANNEL" = "nightly" ]; then \
-        pip install --no-cache-dir --pre "yt-dlp[default,curl-cffi,deno]"; \
-      else \
-        pip install --no-cache-dir "yt-dlp[default,curl-cffi,deno]==${YT_DLP_VERSION}"; \
-      fi \
     && pip install --no-cache-dir "faster-whisper==1.2.1" "av==16.1.0"
+
+# yt-dlp changes most often, so it has the last install layer. A new pin or
+# channel rebuilds only this layer.
+ARG YT_DLP_CHANNEL=stable
+ARG YT_DLP_VERSION=2026.10.21
+RUN if [ "$YT_DLP_CHANNEL" = "nightly" ]; then \
+        pip install --no-cache-dir --pre "yt-dlp[default,curl-cffi,deno]"; \
+    else \
+        pip install --no-cache-dir "yt-dlp[default,curl-cffi,deno]==${YT_DLP_VERSION}"; \
+    fi
 
 COPY server/plugins/instagram-saved/yt_dlp_plugins /etc/yt-dlp/plugins/instagram-saved/yt_dlp_plugins
 COPY server/config/yt-dlp.conf /etc/yt-dlp/config
