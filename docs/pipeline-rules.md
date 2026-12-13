@@ -10,7 +10,7 @@ The rules of the pipeline stand once, in the skills `r-project-setup` (the Make 
 | Package | `rbe/reelbox` |
 | Default branch | `main` |
 | Toolchain | The tests run in `docker.io/library/python:3.13-slim` (`PYTHON_IMAGE`). The shell tests run in `docker.io/library/python:3.13`, which has bash, make, and git. The image is `python:3.13-slim-bookworm`. |
-| Jobs | `setup`, `build`, `test`, `publish-container`, `report`, and `skills-update` (nightly) |
+| Jobs | `setup`, `build`, `test`, `publish-container`, `report`, `skills-update` (nightly), and `yt-dlp-update` (nightly) |
 | Deps hand-over | `make setup` installs the yt-dlp pin and coverage into `build/deps/`. `setup` uploads it as the artifact `deps`, and `build` and `test` download it. If `build/deps/` is missing or has another pin, `make test` runs the setup step first. |
 
 Reelbox does not render docs, so there is no `docs` job. `build` and `test` both need `setup` and run together. `publish-container` needs `build` and `test`. It runs when `workflow_dispatch` selects `publish-container`. It runs on a push to `main` only when the repository variable `AUTO_PUBLISH` is `true`. A tag push does not publish. `report` is the last job. It runs after `publish-container` and still runs when that job is skipped or fails, and when an earlier job fails. It does not run when the workflow is cancelled.
@@ -27,3 +27,12 @@ Tag `v1.0.0` on `main` only after this workflow is the workflow on `main`. Then 
 
 Each entry names the shared rule, what differs, and why.
 
+### The job `yt-dlp-update`
+
+- Shared rule: the jobs of `r-github-pipeline` are `setup`, `build`, `test`, `publish-container`, `skills-update`, and `report`.
+- Difference: this repository has the extra job `yt-dlp-update`. It runs on the same schedule `17 5 * * *` as `skills-update` and on `workflow_dispatch` with the job `yt-dlp-update`. It needs no other job, `report` does not wait for it, and `setup` and `report` skip it like they skip `skills-update`.
+- Why: the Containerfile pins yt-dlp, and the pin goes stale ([ADR-0006](adr/ADR-0006.md)). A nightly check finds a new stable release without a human watching PyPI.
+- Step: `make yt-dlp-update-ci`. It reads `YT_DLP_PYPI_URL` (default `https://pypi.org/pypi/yt-dlp/json`) through `scripts/yt_dlp_release.py`. A stable release has no `.dev`, `a`, `b`, or `rc` part, and a yanked release does not count.
+- Result: if the newest stable release is newer than `ARG YT_DLP_VERSION`, the target force-pushes the branch `yt-dlp-update` (`YT_DLP_UPDATE_BRANCH`) with the new pin in the `Containerfile` and the `README.md`. It then opens the pull request `Update yt-dlp to <version>`, or updates the open one. With `SKILLS_TOKEN` the push starts CI. Without it, the target dispatches `ci.yml` on the branch with the job `report`, like `skills-update-ci`.
+- No auto-merge: a human reads the yt-dlp release notes and merges the pull request.
+- Permissions and tokens: the same as `skills-update` (`contents`, `pull-requests`, and `actions` write; the optional secret `SKILLS_TOKEN`). The job needs no `checks: read`.

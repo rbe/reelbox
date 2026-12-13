@@ -283,7 +283,7 @@ Those host paths follow the XDG base directories. `XDG_CONFIG_HOME`, `XDG_DATA_H
 
 ## When Instagram or YouTube breaks
 
-Stable yt-dlp (pinned at **2026.10.21** in the `Containerfile`) goes stale. The project tells regular users to prefer the nightly channel when a site changes. Rebuild against nightly:
+Stable yt-dlp (pinned at **2026.12.12** in the `Containerfile`) goes stale. The project tells regular users to prefer the nightly channel when a site changes. Rebuild against nightly:
 
 ```bash
 make build CHANNEL=nightly
@@ -292,8 +292,10 @@ make build CHANNEL=nightly
 Or pin another release:
 
 ```bash
-make build ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
+make build ARGS="--build-arg YT_DLP_VERSION=2026.12.12"
 ```
+
+The CI job `yt-dlp-update` checks PyPI every night. When a stable yt-dlp release is newer than the pin, it opens the pull request `Update yt-dlp to <version>` on the branch `yt-dlp-update`, or updates the open one. It merges nothing: you read the yt-dlp release notes and merge it. The PyPI address (`YT_DLP_PYPI_URL`) and the branch name (`YT_DLP_UPDATE_BRANCH`) are Make variables. `make yt-dlp-update-ci` runs the same step by hand, on the default branch, with `GH_TOKEN` set.
 
 ## Account, copyright, and what this will not do
 
