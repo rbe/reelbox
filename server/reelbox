@@ -116,7 +116,7 @@ load_dotenv() {
     val="${val#"${val%%[![:space:]]*}"}"
     val=$(dotenv_value "$val")
     case "$key" in
-      INSTAGRAM_USERNAME|INCLUDE|DOWNLOADS|COOKIES|COOKIE_WARN_DAYS|IMAGE|TZ|WHISPER_MODEL|WHISPER_CACHE)
+      INSTAGRAM_USERNAME|INCLUDE|DOWNLOADS|COOKIES|COOKIE_WARN_DAYS|REELBOX_ALLOW_UNSHARED|IMAGE|TZ|WHISPER_MODEL|WHISPER_CACHE)
         if [[ -z "${!key+x}" ]]; then
           printf -v "$key" '%s' "$val"
         fi
@@ -620,6 +620,8 @@ Command: $REELBOX_BIN/reelbox
 
 Downloads go to $DOWNLOADS.
 Set DOWNLOADS to move that directory. A leading ~ is your home directory.
+On macOS a DOWNLOADS outside the folders a Podman machine shares (/Users, /private, /tmp, /var/folders) stops the command.
+REELBOX_ALLOW_UNSHARED=1 ends that stop after you added the folder to the machine mounts.
 $downloads_note
 Log lines print paths relative to that directory, as downloads/<rest>.
 The archives are downloads/instagram/.archive.txt and downloads/youtube/.archive.txt inside it.
@@ -666,17 +668,43 @@ strip_dry_run() {
   fi
 }
 
+# 0 when the path is inside a folder that a Podman machine shares by default.
+path_is_shared() {
+  case "$1" in
+    "$HOME"|"$HOME"/*|/tmp|/tmp/*|/private|/private/*|/var/folders/*) return 0 ;;
+  esac
+  return 1
+}
+
+# The cookie jar and the whisper cache only warn. The jar is input, and a
+# missing jar makes the container fail at once. A missing cache costs a new
+# model download, and no file is lost.
 warn_shared_path() {
   local path="$1"
   local label="$2"
   [[ "$(uname -s)" == "Darwin" ]] || return 0
-  case "$path" in
-    "$HOME"|"$HOME"/*|/tmp|/tmp/*|/private|/private/*|/var/folders/*) ;;
-    *)
-      echo "warning: $label ($path) is outside the folders a Podman machine shares by default (/Users, /private, /tmp, /var/folders)." >&2
-      echo "         The container can succeed while the files never appear on the Mac." >&2
-      ;;
-  esac
+  if ! path_is_shared "$path"; then
+    echo "warning: $label ($path) is outside the folders a Podman machine shares by default (/Users, /private, /tmp, /var/folders)." >&2
+    echo "         The container can succeed while the files never appear on the Mac." >&2
+  fi
+}
+
+# On macOS a DOWNLOADS folder outside the shared folders makes a download that
+# looks successful and leaves no file, so the command stops. The owner sets
+# REELBOX_ALLOW_UNSHARED=1 after adding that folder to the machine mounts.
+# The message prints once for each run.
+require_shared_downloads() {
+  [[ "$(uname -s)" == "Darwin" ]] || return 0
+  [[ "${REELBOX_ALLOW_UNSHARED:-}" == 1 ]] && return 0
+  path_is_shared "$DOWNLOADS" && return 0
+  if [[ "${UNSHARED_DOWNLOADS_REPORTED:-0}" != 1 ]]; then
+    UNSHARED_DOWNLOADS_REPORTED=1
+    echo "error: downloads ($DOWNLOADS) is outside the folders a Podman machine shares by default (/Users, /private, /tmp, /var/folders)." >&2
+    echo "       The container can succeed while the files never appear on the Mac." >&2
+    echo "       Set DOWNLOADS to a folder under $HOME. If you added this folder to the mounts of the Podman machine," >&2
+    echo "       set REELBOX_ALLOW_UNSHARED=1 in the environment or in $REELBOX_CONFIG/env." >&2
+  fi
+  return 2
 }
 
 cookie_mode() {
@@ -1037,6 +1065,7 @@ run_podman() {
   if [[ $# -gt 0 ]]; then
     cmd+=("$@")
   fi
+  require_shared_downloads || return $?
   if [[ "$DRY_RUN" == 1 ]]; then
     echo "dry-run: not executing"
     printf '%q ' "${cmd[@]}"
@@ -1050,7 +1079,6 @@ run_podman() {
     mkdir -p "$WHISPER_CACHE"
     warn_shared_path "$WHISPER_CACHE" "whisper model cache"
   fi
-  warn_shared_path "$DOWNLOADS" "downloads"
   if [[ "${MOUNT_COOKIES:-0}" == 1 ]]; then
     warn_shared_path "$COOKIES" "cookies"
   fi
@@ -1295,11 +1323,9 @@ cmd_doctor() {
   echo "YouTube cookies: $youtube_jar"
   echo "Include: $INCLUDE"
   check_provider_cookies instagram || status=$?
-  if [[ "$(uname -s)" == "Darwin" ]]; then
-    warn_shared_path "$DOWNLOADS" "downloads"
-    if [[ -f "$COOKIES" ]]; then
-      warn_shared_path "$COOKIES" "cookies"
-    fi
+  require_shared_downloads || status=$?
+  if [[ -f "$COOKIES" ]]; then
+    warn_shared_path "$COOKIES" "cookies"
   fi
   if [[ "$DRY_RUN" == 1 ]]; then
     echo "dry-run: skipping the container checks"

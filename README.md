@@ -33,7 +33,7 @@ podman pull ghcr.io/rbe/reelbox
 
 `./reelbox` in this checkout stays the development command. It runs `localhost/reelbox:local`. It passes `--userns=keep-id` so files written under the downloads directory belong to you. Do not run it with `sudo`. That directory is `DOWNLOADS`. Unset, it is `downloads/` in this checkout. `DOWNLOADS=~/Downloads/reelbox` works: a leading `~` is your home directory. The same `DOWNLOADS` rule applies to the installed command.
 
-A Podman machine only shares the home directory, `/tmp`, `/private`, and `/var/folders` by default. Keep the repo, the cookies file, and the download folder on one of those paths. A folder outside that set never receives the files, and the download still looks successful.
+A Podman machine only shares the home directory, `/tmp`, `/private`, and `/var/folders` by default. Keep the repo, the cookies file, and the download folder on one of those paths. A folder outside that set never receives the files, and a download there would still look successful. So on macOS `DOWNLOADS` outside that set stops each command that runs the container. The command prints the reason and exits with status 2, and `doctor` fails. If you added that folder to the mounts of your Podman machine, set `REELBOX_ALLOW_UNSHARED=1` in the environment or in `~/.config/reelbox/env`, and the stop ends. Only the value `1` counts. A cookie jar or a whisper cache outside the shared folders still gives a warning only: the jar is input that the container only reads, and a missing cache costs a new model download. Neither one holds a downloaded file. On Linux nothing changes.
 
 ### Cookies
 
@@ -369,7 +369,7 @@ make cleanup-actions-artifacts       delete artifacts at least one hour old, exc
 ./reelbox instagram-check-cookies              Instagram cookies: check the jar without printing secrets
 ```
 
-`INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, `COOKIE_WARN_DAYS`, `IMAGE`, `TZ`, `WHISPER_MODEL`, and `WHISPER_CACHE` can be set in the environment or in `~/.config/reelbox/env` (see `.env.example`). When `XDG_CONFIG_HOME` is set, that file is `$XDG_CONFIG_HOME/reelbox/env`. A `.env` in this checkout still applies when the config file is absent. The environment wins. A leading `~` in `DOWNLOADS`, `COOKIES`, or `WHISPER_CACHE` is your home directory. `COOKIES`, when set, replaces the provider jar for that one run. Leave it unset so Instagram and YouTube each use their own file. `TZ`, when set, is passed into the container.
+`INSTAGRAM_USERNAME`, `INCLUDE`, `DOWNLOADS`, `COOKIES`, `COOKIE_WARN_DAYS`, `REELBOX_ALLOW_UNSHARED`, `IMAGE`, `TZ`, `WHISPER_MODEL`, and `WHISPER_CACHE` can be set in the environment or in `~/.config/reelbox/env` (see `.env.example`). When `XDG_CONFIG_HOME` is set, that file is `$XDG_CONFIG_HOME/reelbox/env`. A `.env` in this checkout still applies when the config file is absent. The environment wins. A leading `~` in `DOWNLOADS`, `COOKIES`, or `WHISPER_CACHE` is your home directory. `COOKIES`, when set, replaces the provider jar for that one run. Leave it unset so Instagram and YouTube each use their own file. `TZ`, when set, is passed into the container.
 
 `make install` is how `reelbox` gets onto `PATH` without this checkout. There is no XDG bin variable in this repo. The default path is `~/.local/bin/reelbox`. `./reelbox` does not write that file.
 
