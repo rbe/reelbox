@@ -855,17 +855,19 @@ need_image() {
 # Printed paths are downloads/<rest>. Replace the host folder first: it ends
 # in /downloads/, and replacing that suffix first would glue the parent name
 # onto "downloads". Writing still uses the real directory.
+# The three replace functions set SHORTENED and fork no subshell, because the
+# stream runs them once for every line that yt-dlp prints.
 replace_literal() {
   local text="$1" search="$2" repl="$3" result=""
   if [[ -z "$search" || -z "$text" ]]; then
-    printf '%s' "$text"
+    SHORTENED="$text"
     return 0
   fi
   while [[ "$text" == *"$search"* ]]; do
     result+="${text%%"$search"*}${repl}"
     text="${text#*"$search"}"
   done
-  printf '%s%s' "$result" "$text"
+  SHORTENED="${result}${text}"
 }
 
 # Container paths are /downloads/... at the start of a path. A host path that
@@ -881,24 +883,31 @@ replace_container_downloads() {
     fi
     text="${text#*/downloads/}"
   done
-  printf '%s%s' "$result" "$text"
+  SHORTENED="${result}${text}"
 }
 
-shorten_download_line() {
+# Sets SHORTENED to the line with downloads/<rest> in place of a download path.
+shorten_line_into() {
   local line="$1" host
   host="${DOWNLOADS:-}"
   host="${host%/}"
   if [[ -n "$host" ]]; then
-    line=$(replace_literal "$line" "${host}/" "downloads/")
+    replace_literal "$line" "${host}/" "downloads/"
+    line="$SHORTENED"
   fi
-  line=$(replace_container_downloads "$line")
-  printf '%s' "$line"
+  replace_container_downloads "$line"
+}
+
+shorten_download_line() {
+  shorten_line_into "$1"
+  printf '%s' "$SHORTENED"
 }
 
 shorten_download_stream() {
   local line
   while IFS= read -r line || [[ -n "$line" ]]; do
-    printf '%s\n' "$(shorten_download_line "$line")"
+    shorten_line_into "$line"
+    printf '%s\n' "$SHORTENED"
   done
 }
 
