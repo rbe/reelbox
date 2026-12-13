@@ -375,15 +375,25 @@ provider_of_host() {
   return 1
 }
 
+# Host of a URL authority (host, port, and maybe userinfo). Userinfo and the
+# port are dropped.
+authority_host() {
+  local authority="${1##*@}"
+  printf '%s' "${authority%%:*}"
+}
+
+# The same, in lower case.
+authority_host_lower() {
+  authority_host "$1" | tr '[:upper:]' '[:lower:]'
+}
+
 # Host from an http(s) URL. Userinfo and the port are dropped. Nothing is fetched.
 cookie_url_host() {
   local rest="${1#*://}"
   rest="${rest%%/*}"
   rest="${rest%%\?*}"
   rest="${rest%%#*}"
-  rest="${rest##*@}"
-  rest="${rest%%:*}"
-  printf '%s' "$rest"
+  authority_host "$rest"
 }
 
 # Sets COOKIE_PROVIDER from a bare provider name or from the URL host.
@@ -1063,13 +1073,11 @@ instagram_saved_tail() {
   case "$rest" in
     *@*) return 1 ;;
   esac
-  host="${rest%%/*}"
   case "$rest" in
     */*) path="${rest#*/}" ;;
     *) return 1 ;;
   esac
-  host="${host%%:*}"
-  host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+  host=$(authority_host_lower "${rest%%/*}")
   case "$host" in
     instagram.com|www.instagram.com) ;;
     *) return 1 ;;
@@ -1907,8 +1915,7 @@ youtube_channel_from_url() {
       youtube_reject_channel "$raw"
       ;;
   esac
-  host="${authority%%:*}"
-  host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+  host=$(authority_host_lower "$authority")
   case "$host" in
     youtube.com|www.youtube.com|m.youtube.com) ;;
     *)
@@ -2058,13 +2065,17 @@ youtube_playlist_id() {
   return 1
 }
 
+youtube_alias_key() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -d ' -_'
+}
+
 # stdin: "title | id | url" lines from a flat playlist listing.
 # Prints the playlist id. 0 one match, 1 none, 2 several.
 youtube_match_playlist_catalog() {
   local query="$1"
   local line title id url rest norm_query norm_title
   local chosen="" count=0
-  norm_query=$(printf '%s' "$query" | tr '[:upper:]' '[:lower:]' | tr -d ' -_')
+  norm_query=$(youtube_alias_key "$query")
   [[ -n "$norm_query" ]] || return 2
   while IFS= read -r line || [[ -n "$line" ]]; do
     case "$line" in
@@ -2080,7 +2091,7 @@ youtube_match_playlist_catalog() {
       *) continue ;;
     esac
     youtube_playlist_id "$id" || continue
-    norm_title=$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]' | tr -d ' -_')
+    norm_title=$(youtube_alias_key "$title")
     [[ "$norm_title" == "$norm_query" ]] || continue
     case " $chosen " in
       *" $id "*) continue ;;
@@ -2098,10 +2109,6 @@ youtube_match_playlist_catalog() {
   return 2
 }
 # --- end youtube playlist match ---
-
-youtube_alias_key() {
-  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -d ' -_'
-}
 
 youtube_playlist_folder_for_id() {
   case "$1" in
@@ -2189,8 +2196,7 @@ youtube_playlist_from_url() {
     */*) path="${rest#*/}" ;;
     *) path="" ;;
   esac
-  host="${authority%%:*}"
-  host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+  host=$(authority_host_lower "$authority")
   case "$host" in
     youtube.com|www.youtube.com|m.youtube.com|music.youtube.com) ;;
     *)
