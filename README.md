@@ -308,6 +308,8 @@ make build ARGS="--build-arg YT_DLP_VERSION=2026.10.21"
 
 `python3 -m server` serves the same commands at `http://127.0.0.1:8450`. The contract is [`shared/openapi.json`](shared/openapi.json). Each path runs one existing `./reelbox` command. Reelbox had no HTTP API before this. There is no authentication, because the command line has none. Cookie files stay on the machine; JSON requests do not carry them.
 
+The API runs one command at a time. If a second request arrives during a run, it waits until that run ends, and then it runs. A run has a time limit. `REELBOX_HTTP_TIMEOUT` is that limit in seconds. The default is `3600`, and `0` means no limit. A number that is not valid (text or below 0) stops `python3 -m server` at start. If a run passes the limit, the server kills the command and every process it started, and it answers with the normal status 200 body. That body has `exit_code` `124` (the code of the `timeout` command) and a last line in `stderr` that says the run passed the time limit. A client that waits for a long run needs a read timeout above this limit plus the time of the runs ahead of it. The contract `shared/openapi.json` does not change: `exit_code` is an integer of 0 or more. If a container that Podman started keeps running after the kill, list it with `podman ps` and stop it with `podman stop`. `REELBOX_HTTP_HOST` and `REELBOX_HTTP_PORT` (default `127.0.0.1` and `8450`) set the address.
+
 A depending app uses `@rbe/reelbox-client` after a `client-vMAJOR.MINOR.PATCH` release. The package version is that tag with `client-v` removed. For tag `client-v0.1.0` the dependency line is:
 
 ```json

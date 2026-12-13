@@ -9,8 +9,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import subprocess
 import tempfile
+import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -125,20 +127,68 @@ def read_stream_tail(stream: Any) -> str:
     return TRUNCATED_NOTICE + text if start else text
 
 
+# One command runs at a time. A second request waits for the lock.
+RUN_LOCK = threading.Lock()
+
+# REELBOX_HTTP_TIMEOUT is the most seconds that one command may run. 0 sets no limit.
+DEFAULT_TIMEOUT_SECONDS = 3600
+TIMEOUT_EXIT_CODE = 124
+
+
+def timeout_seconds() -> float | None:
+    """Return the time limit of one command from REELBOX_HTTP_TIMEOUT, or None for no limit."""
+    raw = os.environ.get("REELBOX_HTTP_TIMEOUT", str(DEFAULT_TIMEOUT_SECONDS))
+    try:
+        seconds = float(raw)
+    except ValueError:
+        seconds = -1.0
+    if not seconds >= 0:
+        raise ValueError(
+            f"REELBOX_HTTP_TIMEOUT must be a number of seconds, 0 or more, not {raw!r}."
+        )
+    return seconds or None
+
+
+def timeout_notice(seconds: float) -> str:
+    return f"[reelbox-http: the run passed the time limit of {seconds:g} seconds and was stopped]\n"
+
+
+def stop_process_group(proc: subprocess.Popen) -> None:
+    """Kill the command and everything it started, then collect it."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        # The group ended between the timeout and the kill. wait() collects it.
+        pass
+    proc.wait()
+
+
 def run_command(argv: list[str], env_overrides: dict[str, str]) -> tuple[str, str, int]:
     run_env = os.environ.copy()
     run_env.update(env_overrides)
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        proc = subprocess.run(
+    limit = timeout_seconds()
+    with RUN_LOCK, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(
             [str(REPO_ROOT / "reelbox"), *argv],
             cwd=str(REPO_ROOT),
             env=run_env,
             stdout=out,
             stderr=err,
-            check=False,
+            start_new_session=True,
         )
+        timed_out = False
+        try:
+            proc.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            stop_process_group(proc)
+        except BaseException:
+            stop_process_group(proc)
+            raise
         stdout = read_stream_tail(out)
         stderr = read_stream_tail(err)
+    if timed_out:
+        return stdout, stderr + timeout_notice(limit), TIMEOUT_EXIT_CODE
     code = proc.returncode
     if code < 0:
         code = 1
@@ -193,7 +243,11 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
         argv, env, command = build_invocation(path, body)
-        stdout, stderr, code = run_command(argv, env)
+        try:
+            stdout, stderr, code = run_command(argv, env)
+        except ValueError as exc:
+            self.fail(500, "internal", f"The server setting is wrong: {exc}")
+            return
         payload = {
             "command": command,
             "exit_code": code,
@@ -270,6 +324,10 @@ def main(argv: list[str] | None = None) -> int:
         "--port", type=int, default=int(os.environ.get("REELBOX_HTTP_PORT", "8450"))
     )
     args = parser.parse_args(argv)
+    try:
+        timeout_seconds()
+    except ValueError as exc:
+        parser.error(str(exc))
     httpd = make_server(args.host, args.port)
     host, port = httpd.server_address[:2]
     print(f"reelbox-http listening http://{host}:{port}", flush=True)
