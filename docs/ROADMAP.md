@@ -4,3 +4,4 @@ The things to do. A row is a feature, a defect, or a question, and is not done. 
 
 | Id | Kind | Title | Proposal |
 | --- | --- | --- | --- |
+| <a id="w-4"></a>W-4 | feature | Stop on macOS when DOWNLOADS is outside the folders that Podman shares | |

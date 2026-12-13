@@ -8,7 +8,9 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 REELBOX="$ROOT/reelbox"
 REELBOX_SRC="$ROOT/server/reelbox"
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+# A folder outside the folders that a Podman machine shares by default.
+OUTSIDE=$(mktemp -d /var/tmp/reelbox-outside.XXXXXX)
+trap 'rm -rf "$TMP" "$OUTSIDE"' EXIT
 # Keep XDG paths and the installed command inside this test directory.
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME COOKIES
 export HOME="$TMP/home"
@@ -1531,5 +1533,76 @@ grep -q 'localhost/reelbox:local' /tmp/reelbox-out
 if grep -q 'ghcr.io/rbe/reelbox' /tmp/reelbox-out; then
   fail "a checkout dry-run should keep the local image"
 fi
+
+# id: ADR-0002
+# A stub uname answers Darwin. The stub stat maps the macOS format flag to GNU stat.
+mkdir -p "$TMP/darwin-bin"
+printf '%s\n' '#!/bin/sh' 'if [ "${1:-}" = -s ]; then echo Darwin; else exec /usr/bin/uname "$@"; fi' > "$TMP/darwin-bin/uname"
+printf '%s\n' '#!/bin/sh' 'if [ "${1:-}" = -f ]; then shift 2; exec /usr/bin/stat -c %a "$@"; fi' 'exec /usr/bin/stat "$@"' > "$TMP/darwin-bin/stat"
+chmod 755 "$TMP/darwin-bin/uname" "$TMP/darwin-bin/stat"
+file=$(write_cookies 600)
+
+echo "macOS: a DOWNLOADS folder outside the shared folders stops the command"
+if PATH="$TMP/darwin-bin:$PATH" DOWNLOADS="$OUTSIDE/downloads" COOKIES="$file" \
+  "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "an unshared DOWNLOADS should stop on macOS"
+fi
+grep -q 'outside the folders a Podman machine shares by default' /tmp/reelbox-err
+grep -q 'never appear on the Mac' /tmp/reelbox-err
+grep -q 'REELBOX_ALLOW_UNSHARED=1' /tmp/reelbox-err
+if grep -q 'dry-run: not executing' /tmp/reelbox-out; then
+  fail "the container command should not be built for an unshared DOWNLOADS"
+fi
+
+echo "macOS: REELBOX_ALLOW_UNSHARED=1 lets an unshared DOWNLOADS run"
+PATH="$TMP/darwin-bin:$PATH" REELBOX_ALLOW_UNSHARED=1 DOWNLOADS="$OUTSIDE/downloads" COOKIES="$file" \
+  "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'dry-run: not executing' /tmp/reelbox-out
+if grep -q 'outside the folders' /tmp/reelbox-err; then
+  fail "REELBOX_ALLOW_UNSHARED=1 should end the message"
+fi
+
+echo "macOS: REELBOX_ALLOW_UNSHARED=1 in the config env file lets an unshared DOWNLOADS run"
+mkdir -p "$TMP/allow-home/.config/reelbox"
+printf 'REELBOX_ALLOW_UNSHARED=1\n' > "$TMP/allow-home/.config/reelbox/env"
+PATH="$TMP/darwin-bin:$PATH" HOME="$TMP/allow-home" env -u XDG_CONFIG_HOME -u REELBOX_ALLOW_UNSHARED \
+  DOWNLOADS="$OUTSIDE/downloads" COOKIES="$file" "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'dry-run: not executing' /tmp/reelbox-out
+
+echo "macOS: REELBOX_ALLOW_UNSHARED other than 1 does not lift the stop"
+if PATH="$TMP/darwin-bin:$PATH" REELBOX_ALLOW_UNSHARED=yes DOWNLOADS="$OUTSIDE/downloads" COOKIES="$file" \
+  "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "only REELBOX_ALLOW_UNSHARED=1 lifts the stop"
+fi
+
+echo "macOS: a DOWNLOADS folder in the shared folders runs without a message"
+PATH="$TMP/darwin-bin:$PATH" DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+  "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'dry-run: not executing' /tmp/reelbox-out
+if grep -q 'outside the folders' /tmp/reelbox-err; then
+  fail "a shared DOWNLOADS should print no message"
+fi
+
+echo "Linux: a DOWNLOADS folder outside those folders still runs"
+DOWNLOADS="$OUTSIDE/downloads" COOKIES="$file" \
+  "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'dry-run: not executing' /tmp/reelbox-out
+
+echo "macOS: doctor fails once with the explanation for an unshared DOWNLOADS"
+if PATH="$TMP/darwin-bin:$PATH" DOWNLOADS="$OUTSIDE/downloads" COOKIES="$file" \
+  "$REELBOX" --dry-run doctor >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "doctor should fail for an unshared DOWNLOADS on macOS"
+fi
+test "$(grep -c 'outside the folders a Podman machine shares' /tmp/reelbox-err)" -eq 1
+
+echo "macOS: a cookie jar outside the shared folders only warns"
+cp "$file" "$OUTSIDE/cookies.txt"
+chmod 600 "$OUTSIDE/cookies.txt"
+PATH="$TMP/darwin-bin:$PATH" DOWNLOADS="$TMP/downloads" COOKIES="$OUTSIDE/cookies.txt" \
+  "$REELBOX" --dry-run instagram-saved ada >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q 'dry-run: not executing' /tmp/reelbox-out
+PATH="$TMP/darwin-bin:$PATH" DOWNLOADS="$TMP/downloads" COOKIES="$OUTSIDE/cookies.txt" \
+  "$REELBOX" --dry-run doctor >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q "warning: cookies ($OUTSIDE/cookies.txt) is outside the folders" /tmp/reelbox-err
 
 echo "reelbox script tests passed"
