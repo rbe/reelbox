@@ -1,7 +1,7 @@
 ---
 id: H-2026-12-14-python-slim-image
 title: The image starts from python:3.13-slim
-status: started
+status: closed
 adrs: []
 skills: [r-github-pipeline, r-record]
 roadmap: []
@@ -24,4 +24,4 @@ proposals: []
 
 ## Release
 
-Not invoked yet.
+The merge of the branch `claude/project-thread-t2857o` into `main` ships this slice.
