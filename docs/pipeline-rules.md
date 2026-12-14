@@ -9,7 +9,7 @@ The rules of the pipeline stand once, in the skills `r-project-setup` (the Make 
 | Image | `ghcr.io/rbe/reelbox` |
 | Package | `rbe/reelbox` |
 | Default branch | `main` |
-| Toolchain | The tests run in `docker.io/library/python:3.13-slim` (`PYTHON_IMAGE`). The shell tests run in `docker.io/library/python:3.13`, which has bash, make, and git. The image is `python:3.13-slim-bookworm`. |
+| Toolchain | The unit tests and the shell tests run in `docker.io/library/python:3.13` (`PYTHON_IMAGE`), because the shell tests need bash, make, and git. The image starts from `docker.io/library/python:3.13-slim`, the Python image of RalfSkills. |
 | Jobs | `setup`, `build`, `test`, `publish-container`, `report`, `skills-update` (nightly), and `yt-dlp-update` (nightly) |
 | Deps hand-over | `make setup` installs the yt-dlp pin and coverage into `build/deps/`. `setup` uploads it as the artifact `deps`, and `build` and `test` download it. If `build/deps/` is missing or has another pin, `make test` runs the setup step first. |
 

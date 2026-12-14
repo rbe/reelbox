@@ -22,7 +22,7 @@
 ARG FFMPEG_VERSION=9.1
 FROM docker.io/mwader/static-ffmpeg:${FFMPEG_VERSION} AS ffmpeg
 
-FROM python:3.13-slim-bookworm
+FROM docker.io/library/python:3.13-slim
 
 # ffmpeg merges separate video and audio. The base image already holds
 # ca-certificates for HTTPS and tzdata. deno runs yt-dlp-ejs, which YouTube
