@@ -9,6 +9,7 @@ interface Schema {
   $ref?: string;
   allOf?: Schema[];
   type?: string;
+  nullable?: boolean;
   properties?: { [key: string]: Schema };
   required?: string[];
   additionalProperties?: boolean;
@@ -52,6 +53,7 @@ const SCHEMA_KEYS = new Set([
   "default",
   "example",
   "format",
+  "nullable",
 ]);
 
 const spec = rawSpec as unknown as OpenApiDocument;
@@ -96,7 +98,7 @@ function checkKeywords(schema: Schema): void {
   }
   if (
     schema.type !== undefined &&
-    !["object", "array", "string", "integer", "boolean"].includes(schema.type)
+    !["object", "array", "string", "integer", "number", "boolean"].includes(schema.type)
   ) {
     throw new Error(`unsupported type ${schema.type}`);
   }
@@ -115,7 +117,8 @@ function typeError(expected: string, value: unknown): string | null {
     (expected === "array" && Array.isArray(value)) ||
     (expected === "string" && typeof value === "string") ||
     (expected === "boolean" && typeof value === "boolean") ||
-    (expected === "integer" && typeof value === "number" && Number.isInteger(value));
+    (expected === "integer" && typeof value === "number" && Number.isInteger(value)) ||
+    (expected === "number" && typeof value === "number" && Number.isFinite(value));
   if (ok) {
     return null;
   }
@@ -132,6 +135,9 @@ export function validateInstance(schema: Schema, value: unknown, path = "$"): st
       errors.push(...validateInstance(sub, value, path));
     }
   }
+  if (value === null && resolved.nullable === true) {
+    return errors;
+  }
   if (resolved.type !== undefined) {
     const problem = typeError(resolved.type, value);
     if (problem) {
@@ -146,7 +152,7 @@ export function validateInstance(schema: Schema, value: unknown, path = "$"): st
       errors.push(`${path} is too short`);
     }
   }
-  if (resolved.type === "integer" && typeof value === "number") {
+  if ((resolved.type === "integer" || resolved.type === "number") && typeof value === "number") {
     if (resolved.minimum !== undefined && value < resolved.minimum) {
       errors.push(`${path} is too small`);
     }

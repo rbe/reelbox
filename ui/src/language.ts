@@ -1,0 +1,205 @@
+// The pages have German and English (ADR-0026 decision 10 of rbe/finanzdesk).
+// The reader switches the language, and the browser keeps the choice.
+
+export type Language = "de" | "en";
+
+export const LANGUAGES: readonly Language[] = ["de", "en"];
+
+const STORAGE_KEY = "reelbox.language";
+
+const TEXTS = {
+  en: {
+    language: "Language",
+    german: "Deutsch",
+    english: "English",
+    reload: "Load again",
+    noAnswer:
+      "The reelbox API did not answer. Start the reelbox container of the pod.",
+    errorStatus: "The reelbox API answered with status {status}.",
+    downloadTitle: "Download",
+    downloadIntro:
+      "reelbox downloads a video from an address with yt-dlp into its downloads folder. A download goes to a host outside this machine, so the host must be in the list of allowed hosts.",
+    address: "Address of the video",
+    addressHint: "https://…",
+    downloadFrom: "Download from {host}",
+    downloadNoHost: "Download",
+    notAnAddress: "Enter an address that starts with http:// or https://.",
+    hostNotAllowed:
+      "{host} is not in the list of allowed hosts. Add it below first.",
+    downloadQueued: "The download is in the jobs list.",
+    openJobs: "Open the jobs",
+    hostsTitle: "Allowed hosts",
+    hostsIntro:
+      "reelbox downloads only from these hosts, and only when you press the button. A subdomain of a host is allowed too.",
+    noHosts:
+      "The list is empty. reelbox downloads nothing until you add a host.",
+    newHost: "New host, such as youtube.com",
+    addHost: "Add host",
+    removeHost: "Remove {host}",
+    hostsSaved: "The list is saved.",
+    loadingHosts: "Loading the allowed hosts.",
+    jobsTitle: "Jobs",
+    jobsIntro:
+      "One job runs at a time, in the order of the requests. reelbox forgets the list when its container restarts. The files stay.",
+    loadingJobs: "Loading the jobs.",
+    noJobs:
+      "No job since the start of reelbox. Start a download or a transcript.",
+    kind_download: "Download",
+    kind_transcribe: "Transcript",
+    kind_model: "Model",
+    state_queued: "queued",
+    state_running: "running",
+    state_done: "done",
+    state_failed: "failed",
+    progress: "{percent} %",
+    showLog: "Output",
+    transcriptsTitle: "Transcripts",
+    transcriptsIntro:
+      "A transcript is a text file next to the video. reelbox writes it with Whisper on this machine and sends nothing out.",
+    loadingMedia: "Loading the files.",
+    noMedia:
+      "The downloads folder has no video or audio file. Download a video first.",
+    hasTranscript: "transcript",
+    noTranscript: "no transcript",
+    openTranscript: "Open the transcript of {title}",
+    transcribe: "Transcribe",
+    transcribeAgain: "Transcribe again",
+    transcribeQueued: "The transcript of {title} is in the jobs list.",
+    model: "Whisper model",
+    modelMissing:
+      "The model {model} is not on this machine. Download it first.",
+    modelsTitle: "Whisper models",
+    modelsIntro:
+      "A model is downloaded only when you press its button. The button names the host.",
+    modelPresent: "on this machine",
+    modelAbsent: "not downloaded",
+    downloadModel: "Download {model} from {host}",
+    modelQueued: "The download of {model} is in the jobs list.",
+    searchLabel: "Search the transcripts",
+    searchButton: "Search",
+    searching: "Searching.",
+    noHits: "No transcript holds these words.",
+    hitCount: "{count} transcripts",
+    back: "Back to the list",
+    loadingTranscript: "Loading the transcript.",
+    noTranscriptFile: "This file has no transcript yet.",
+    emptyTranscript: "The transcript is empty: Whisper found no speech.",
+    size: "{size} MB",
+  },
+  de: {
+    language: "Sprache",
+    german: "Deutsch",
+    english: "English",
+    reload: "Neu laden",
+    noAnswer:
+      "Die reelbox-API antwortet nicht. Starten Sie den reelbox-Container des Pods.",
+    errorStatus: "Die reelbox-API antwortet mit Status {status}.",
+    downloadTitle: "Download",
+    downloadIntro:
+      "reelbox lädt ein Video von einer Adresse mit yt-dlp in seinen Download-Ordner. Ein Download geht an einen Host außerhalb dieses Rechners. Deshalb muss der Host in der Liste der erlaubten Hosts stehen.",
+    address: "Adresse des Videos",
+    addressHint: "https://…",
+    downloadFrom: "Von {host} laden",
+    downloadNoHost: "Laden",
+    notAnAddress:
+      "Geben Sie eine Adresse ein, die mit http:// oder https:// beginnt.",
+    hostNotAllowed:
+      "{host} steht nicht in der Liste der erlaubten Hosts. Fügen Sie den Host zuerst unten hinzu.",
+    downloadQueued: "Der Download steht in der Liste der Aufträge.",
+    openJobs: "Aufträge öffnen",
+    hostsTitle: "Erlaubte Hosts",
+    hostsIntro:
+      "reelbox lädt nur von diesen Hosts und nur, wenn Sie den Knopf drücken. Eine Subdomain eines Hosts ist auch erlaubt.",
+    noHosts:
+      "Die Liste ist leer. reelbox lädt nichts, bis Sie einen Host hinzufügen.",
+    newHost: "Neuer Host, zum Beispiel youtube.com",
+    addHost: "Host hinzufügen",
+    removeHost: "{host} entfernen",
+    hostsSaved: "Die Liste ist gespeichert.",
+    loadingHosts: "Die erlaubten Hosts werden geladen.",
+    jobsTitle: "Aufträge",
+    jobsIntro:
+      "Es läuft immer ein Auftrag, in der Reihenfolge der Anfragen. reelbox vergisst die Liste, wenn sein Container neu startet. Die Dateien bleiben.",
+    loadingJobs: "Die Aufträge werden geladen.",
+    noJobs:
+      "Seit dem Start von reelbox gibt es keinen Auftrag. Starten Sie einen Download oder ein Transkript.",
+    kind_download: "Download",
+    kind_transcribe: "Transkript",
+    kind_model: "Modell",
+    state_queued: "wartet",
+    state_running: "läuft",
+    state_done: "fertig",
+    state_failed: "fehlgeschlagen",
+    progress: "{percent} %",
+    showLog: "Ausgabe",
+    transcriptsTitle: "Transkripte",
+    transcriptsIntro:
+      "Ein Transkript ist eine Textdatei neben dem Video. reelbox schreibt es mit Whisper auf diesem Rechner und sendet nichts nach außen.",
+    loadingMedia: "Die Dateien werden geladen.",
+    noMedia:
+      "Der Download-Ordner hat keine Video- oder Audiodatei. Laden Sie zuerst ein Video.",
+    hasTranscript: "Transkript",
+    noTranscript: "kein Transkript",
+    openTranscript: "Transkript von {title} öffnen",
+    transcribe: "Transkribieren",
+    transcribeAgain: "Neu transkribieren",
+    transcribeQueued:
+      "Das Transkript von {title} steht in der Liste der Aufträge.",
+    model: "Whisper-Modell",
+    modelMissing:
+      "Das Modell {model} ist nicht auf diesem Rechner. Laden Sie es zuerst.",
+    modelsTitle: "Whisper-Modelle",
+    modelsIntro:
+      "Ein Modell wird nur geladen, wenn Sie seinen Knopf drücken. Der Knopf nennt den Host.",
+    modelPresent: "auf diesem Rechner",
+    modelAbsent: "nicht geladen",
+    downloadModel: "{model} von {host} laden",
+    modelQueued: "Der Download von {model} steht in der Liste der Aufträge.",
+    searchLabel: "Transkripte durchsuchen",
+    searchButton: "Suchen",
+    searching: "Die Suche läuft.",
+    noHits: "Kein Transkript enthält diese Wörter.",
+    hitCount: "{count} Transkripte",
+    back: "Zurück zur Liste",
+    loadingTranscript: "Das Transkript wird geladen.",
+    noTranscriptFile: "Diese Datei hat noch kein Transkript.",
+    emptyTranscript:
+      "Das Transkript ist leer: Whisper hat keine Sprache gefunden.",
+    size: "{size} MB",
+  },
+} as const;
+
+export type TextKey = keyof (typeof TEXTS)["en"];
+export type Translate = (
+  key: TextKey,
+  values?: Record<string, string | number>,
+) => string;
+
+export function translator(language: Language): Translate {
+  const texts = TEXTS[language];
+  return (key, values = {}) =>
+    texts[key].replace(/\{(\w+)\}/g, (match, name: string) =>
+      name in values ? String(values[name]) : match,
+    );
+}
+
+export function isLanguage(value: unknown): value is Language {
+  return value === "de" || value === "en";
+}
+
+export function initialLanguage(): Language {
+  const stored = window.localStorage.getItem(STORAGE_KEY);
+  if (isLanguage(stored)) return stored;
+  return window.navigator.language.toLowerCase().startsWith("de") ? "de" : "en";
+}
+
+export function rememberLanguage(language: Language): void {
+  window.localStorage.setItem(STORAGE_KEY, language);
+}
+
+/** Every key of one language is in the other. A test checks it. */
+export function missingKeys(): string[] {
+  const en = Object.keys(TEXTS.en);
+  const de = new Set(Object.keys(TEXTS.de));
+  return en.filter((key) => !de.has(key));
+}

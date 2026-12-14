@@ -1,0 +1,60 @@
+/* The few styles of the reelbox pages. Colours and fonts come from @rbe/orgme-ui. */
+.reelbox-ui {
+  display: grid;
+  gap: 12px;
+}
+.reelbox-languages {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+.reelbox-languages button[aria-pressed="true"] {
+  font-weight: 600;
+  text-decoration: underline;
+}
+.reelbox-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+.reelbox-grow {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.reelbox-row label input,
+.reelbox-grow input {
+  display: block;
+  width: 100%;
+}
+.reelbox-title {
+  overflow-wrap: anywhere;
+}
+.reelbox-list,
+.reelbox-hits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.reelbox-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.reelbox-note {
+  color: var(--ink-2, inherit);
+}
+.reelbox-log {
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.reelbox-text {
+  white-space: pre-wrap;
+}
+progress {
+  width: 100%;
+}

@@ -24,6 +24,11 @@ build
 **/node_modules
 client
 shared
+# The API of pod mode reads these three files of shared/ (ADR-2026-12-14-vyu).
+!shared/__init__.py
+!shared/validate_openapi.py
+!shared/openapi.json
+ui
 apm_modules/
 CLAUDE.md
 data/

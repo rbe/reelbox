@@ -1603,6 +1603,7 @@ cmd_run() {
 transcribe_usage() {
   cat <<EOF
 Usage: ./reelbox transcribe [--model NAME] [--language CODE] [--force] [--no-download] [PATH...]
+      ./reelbox transcribe --fetch-model [--model NAME]
 
 Local files: write a speech transcript next to each downloaded video. PATH is
 a file or folder under $DOWNLOADS. With no PATH, every video and audio file
@@ -1625,6 +1626,8 @@ unless WHISPER_CACHE is set: ~/.cache/huggingface/hub, or
 \$XDG_CACHE_HOME/huggingface/hub when XDG_CACHE_HOME is set, or \$HF_HOME/hub
 when HF_HOME is set. A leading ~ in WHISPER_CACHE is your home directory.
 A model already in that cache is reused and is not downloaded again.
+--fetch-model downloads the --model checkpoint from huggingface.co into that
+cache and transcribes nothing.
 CPU only. No API key.
 EOF
 }
@@ -1736,7 +1739,7 @@ container_media_path() {
 cmd_transcribe() {
   local -a pass
   pass=()
-  local taking_paths=0 arg key val mapped allow_download=1 replacing=0
+  local taking_paths=0 arg key val mapped allow_download=1 replacing=0 fetching=0
   local model="$WHISPER_MODEL"
   while [[ $# -gt 0 ]]; do
     arg="$1"
@@ -1759,6 +1762,12 @@ cmd_transcribe() {
         ;;
       --no-download)
         allow_download=0
+        pass+=("$arg")
+        ;;
+      --fetch-model)
+        # Only the model download: one checkpoint into the cache, no media.
+        allow_download=1
+        fetching=1
         pass+=("$arg")
         ;;
       --model|--language)
@@ -1815,7 +1824,9 @@ cmd_transcribe() {
   )
   set_bind "$WHISPER_CACHE" "$WHISPER_MOUNT"
   EXTRA_VOLUME_ARGS=(--mount "$BIND_SPEC")
-  if [[ "$replacing" == 1 ]]; then
+  if [[ "$fetching" == 1 ]]; then
+    echo "downloading Whisper ${model} from huggingface.co" >&2
+  elif [[ "$replacing" == 1 ]]; then
     echo "re-transcribing with Whisper ${model}" >&2
   else
     echo "transcribing with Whisper ${model}" >&2

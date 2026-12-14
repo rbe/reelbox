@@ -30,6 +30,7 @@ SCHEMA_KEYS = {
     "default",
     "example",
     "format",
+    "nullable",
 }
 
 
@@ -74,6 +75,7 @@ def check_keywords(schema: dict[str, Any]) -> None:
         "array",
         "string",
         "integer",
+        "number",
         "boolean",
     ):
         raise ValueError(f"unsupported type {schema['type']}")
@@ -97,6 +99,8 @@ def check_type(expected: str, value: Any, path: str) -> list[str]:
         ok = isinstance(value, bool)
     elif expected == "integer":
         ok = isinstance(value, int) and not isinstance(value, bool)
+    elif expected == "number":
+        ok = isinstance(value, (int, float)) and not isinstance(value, bool)
     else:
         raise ValueError(f"unsupported type {expected}")
     if ok:
@@ -120,6 +124,8 @@ def validate_instance(
         for sub in schema["allOf"]:
             errors.extend(validate_instance(spec, sub, value, path))
     expected = schema.get("type")
+    if value is None and schema.get("nullable") is True:
+        return errors
     if expected is not None:
         type_errors = check_type(expected, value, path)
         if type_errors:
@@ -132,7 +138,7 @@ def validate_instance(
         and len(value) < schema["minLength"]
     ):
         errors.append(f"{path} is too short")
-    if expected == "integer":
+    if expected in ("integer", "number"):
         if "minimum" in schema and value < schema["minimum"]:
             errors.append(f"{path} is too small")
         if "maximum" in schema and value > schema["maximum"]:

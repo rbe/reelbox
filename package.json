@@ -1,0 +1,23 @@
+{
+  "name": "reelbox",
+  "version": "1.1.0",
+  "description": "The UI package of reelbox for OrgMe (docs/adr/ADR-2026-12-14-vyu.md). The tools of the pages are in ui/package.json.",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "exports": {
+    "./ui": "./ui/src/package.tsx",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "ui/src",
+    "!ui/src/**/*.test.*",
+    "!ui/src/test-setup.ts"
+  ],
+  "peerDependencies": {
+    "@rbe/orgme-contract": "*",
+    "@rbe/orgme-ui": "*",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}

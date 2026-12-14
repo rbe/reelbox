@@ -353,7 +353,7 @@ class OneRunAtATimeTests(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as caught:
                 urllib.request.urlopen(request, timeout=20, context=client)
         self.assertEqual(caught.exception.code, 500)
-        self.assertEqual(json.load(caught.exception)["error"], "internal")
+        self.assertEqual(json.load(caught.exception)["code"], "internal")
 
     def test_a_plain_http_request_gets_no_answer(self):
         """id: ADR-2026-12-13-43x"""
