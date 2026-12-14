@@ -263,6 +263,14 @@ grep -q -- '--no-download' /tmp/reelbox-out
 grep -q 'REELBOX_WHISPER_ALLOW_DOWNLOAD=0' /tmp/reelbox-out
 grep -q '/downloads/a.mp4' /tmp/reelbox-out
 
+# id: ADR-2026-12-14-vyu
+echo "transcribe --fetch-model allows the model download and names the host"
+DOWNLOADS="$TMP/downloads" \
+  "$REELBOX" transcribe --dry-run --fetch-model --model small >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q -- '--fetch-model' /tmp/reelbox-out
+grep -q 'REELBOX_WHISPER_ALLOW_DOWNLOAD=1' /tmp/reelbox-out
+grep -q 'huggingface.co' /tmp/reelbox-err
+
 echo "transcribe rejects a file outside downloads"
 if DOWNLOADS="$TMP/downloads" \
   "$REELBOX" transcribe --dry-run "$TMP/downloads/../passwd" >/tmp/reelbox-out 2>/tmp/reelbox-err; then

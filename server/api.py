@@ -1,7 +1,9 @@
-"""HTTP API for the existing reelbox commands.
+"""HTTP API of reelbox.
 
-Each path runs ./reelbox. The process does not add an authentication scheme:
-the command line has none. Cookie files stay on the machine.
+The command routes run ./reelbox (ADR-0004). The OrgMe routes, GET /health,
+the jobs, the allowed hosts, the media, and the search, follow contract
+version 4 of rbe/orgme-contract (ADR-2026-12-14-vyu). With ORGME_TOKEN_FILE
+every route needs the bearer token. Cookie files stay on the machine.
 """
 
 from __future__ import annotations
@@ -9,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import signal
 import ssl
 import subprocess
@@ -20,6 +23,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from server import allowed_hosts, job_commands, library
+from server.jobs import Job, JobQueue
+from server.subsystem import (
+    HOST_PORT,
+    SUBSYSTEM_HOST,
+    SUBSYSTEM_PORT,
+    Folders,
+    TokenFileRefused,
+    bearer_accepted,
+    folders_from,
+    health_body,
+    token_from,
+)
 from server.tls import (
     CertificateNotReady,
     certificate_files,
@@ -210,52 +226,287 @@ def is_json_content_type(value: str | None) -> bool:
     return media == "application/json"
 
 
+class ApiError(Exception):
+    """An answer with an error body: status, code, and a text for a person."""
+
+    def __init__(self, status: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+
+
+class Service:
+    """What the handler needs: the folders, the token, and the jobs."""
+
+    def __init__(self, folders: Folders, token: str) -> None:
+        self.folders = folders
+        self.token = token
+        self.jobs = JobQueue(timeout=timeout_seconds)
+
+
+def service_from(env: dict[str, str]) -> Service:
+    return Service(folders_from(env), token_from(env))
+
+
+def query_value(query: str, name: str) -> str:
+    values = urllib.parse.parse_qs(query, keep_blank_values=True).get(name)
+    return values[0] if values else ""
+
+
+# GET routes of the OrgMe contract. Each takes the service and the query.
+def get_health(service: Service, query: str) -> dict[str, Any]:
+    return health_body()
+
+
+def get_jobs(service: Service, query: str) -> dict[str, Any]:
+    return {"jobs": service.jobs.bodies()}
+
+
+def get_media(service: Service, query: str) -> dict[str, Any]:
+    return {"items": library.media_list(service.folders.downloads)}
+
+
+def get_transcript(service: Service, query: str) -> dict[str, Any]:
+    path = query_value(query, "path")
+    try:
+        return library.transcript_text(service.folders.downloads, path)
+    except library.PathRefused as exc:
+        raise ApiError(400, "bad_request", str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise ApiError(404, "not_found", "This file has no transcript.") from exc
+
+
+def get_search(service: Service, query: str) -> dict[str, Any]:
+    text = query_value(query, "q")
+    if not text.strip():
+        raise ApiError(400, "bad_request", "Give the words to search in q.")
+    return {"hits": library.search(service.folders.downloads, text)}
+
+
+def get_allowed_hosts(service: Service, query: str) -> dict[str, Any]:
+    try:
+        return {"hosts": allowed_hosts.read_hosts(service.folders.allowed_hosts)}
+    except allowed_hosts.HostListInvalid as exc:
+        raise ApiError(
+            500, "internal", "The list of allowed hosts cannot be read."
+        ) from exc
+
+
+def get_models(service: Service, query: str) -> dict[str, Any]:
+    return {
+        "models": library.model_list(service.folders.models),
+        "host": "huggingface.co",
+    }
+
+
+GET_ROUTES = {
+    "/health": get_health,
+    "/jobs": get_jobs,
+    "/media": get_media,
+    "/transcripts/text": get_transcript,
+    "/search": get_search,
+    "/settings/allowed-hosts": get_allowed_hosts,
+    "/models": get_models,
+}
+JOB_PATH = re.compile(r"^/jobs/([0-9a-f]{32})$")
+
+
+# POST routes that start a job. Each answers the job.
+def start_download(service: Service, body: dict[str, Any]) -> Job:
+    url = body["url"].strip()
+    host = allowed_hosts.url_host(url)
+    if host is None:
+        raise ApiError(
+            400, "bad_request", "The address must start with http:// or https://."
+        )
+    try:
+        hosts = allowed_hosts.read_hosts(service.folders.allowed_hosts)
+    except allowed_hosts.HostListInvalid as exc:
+        raise ApiError(
+            500, "internal", "The list of allowed hosts cannot be read."
+        ) from exc
+    if not allowed_hosts.host_allowed(host, hosts):
+        raise ApiError(
+            403,
+            "host_not_allowed",
+            f"The host {host} is not in the list of allowed hosts. Add it in the settings first.",
+        )
+    if service.folders.pod_mode:
+        command = job_commands.pod_download(service.folders, url)
+    else:
+        command = job_commands.host_download(url)
+    return Job(kind="download", title=url, command=command)
+
+
+def start_transcribe(service: Service, body: dict[str, Any]) -> Job:
+    downloads = service.folders.downloads
+    try:
+        media = library.relative_media(downloads, body["path"])
+    except library.PathRefused as exc:
+        raise ApiError(400, "bad_request", str(exc)) from exc
+    if not media.is_file() or not library.transcriber().is_media(media):
+        raise ApiError(404, "not_found", "No video or audio file has this path.")
+    model, language = body.get("model"), body.get("language")
+    force = body.get("force") is True
+    relative = library.shown(downloads, media)
+    if service.folders.pod_mode:
+        command = job_commands.pod_transcribe(
+            service.folders, media, model, language, force
+        )
+    else:
+        command = job_commands.host_transcribe(relative, model, language, force)
+    return Job(kind="transcribe", title=relative, command=command)
+
+
+def start_model(service: Service, body: dict[str, Any]) -> Job:
+    model = body["model"]
+    if service.folders.pod_mode:
+        command = job_commands.pod_model(service.folders, model)
+    else:
+        command = job_commands.host_model(model)
+    return Job(kind="model", title=model, command=command)
+
+
+JOB_ROUTES = {
+    "/jobs/download": start_download,
+    "/jobs/transcribe": start_transcribe,
+    "/jobs/model": start_model,
+}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt: str, *args: Any) -> None:
         return
 
-    def do_GET(self) -> None:
-        self.fail(405, "method_not_allowed", "POST is the only method.")
+    @property
+    def service(self) -> Service:
+        return self.server.service
 
-    do_PUT = do_GET
-    do_PATCH = do_GET
-    do_DELETE = do_GET
-    do_HEAD = do_GET
+    def do_GET(self) -> None:
+        self.answer(self.handle_get)
 
     def do_POST(self) -> None:
+        self.answer(self.handle_post)
+
+    def do_PUT(self) -> None:
+        self.answer(self.handle_put)
+
+    def do_PATCH(self) -> None:
+        self.answer(self.method_not_allowed)
+
+    do_DELETE = do_PATCH
+    do_HEAD = do_PATCH
+
+    def answer(self, handle: Any) -> None:
+        """Check the token, run handle, and send its answer or its error body."""
+        try:
+            self.check_token()
+            status, payload = handle()
+        except ApiError as exc:
+            self.fail(exc.status, exc.code, exc.message)
+            return
+        self.send_json(status, payload)
+
+    def check_token(self) -> None:
+        token = self.service.token
+        if token and not bearer_accepted(self.headers.get("Authorization"), token):
+            raise ApiError(401, "unauthorized", "This request needs the bearer token.")
+
+    def split_path(self) -> tuple[str, str]:
         parsed = urllib.parse.urlsplit(self.path)
-        if parsed.query:
-            self.fail(400, "bad_request", "This API does not use query strings.")
-            return
-        path = parsed.path
-        spec = cached_spec()
-        if path not in spec["paths"] or "post" not in spec["paths"][path]:
-            self.fail(404, "not_found", "No such API path.")
-            return
+        return parsed.path, parsed.query
+
+    def operation(self, path: str, method: str) -> dict[str, Any]:
+        """The operation of the contract, or 404 and 405 as the contract says."""
+        paths = cached_spec()["paths"]
+        if "{" in path:
+            raise ApiError(404, "not_found", "No such API path.")
+        if JOB_PATH.match(path):
+            path = "/jobs/{id}"
+        if path not in paths:
+            raise ApiError(404, "not_found", "No such API path.")
+        if method not in paths[path]:
+            raise ApiError(
+                405, "method_not_allowed", "This path does not take this method."
+            )
+        if path in PATH_COMMAND and self.service.folders.pod_mode:
+            raise ApiError(
+                404, "not_found", "The command routes need Podman. Pod mode has none."
+            )
+        return paths[path][method]
+
+    def method_not_allowed(self) -> tuple[int, dict[str, Any]]:
+        path, _query = self.split_path()
+        self.operation(path, "patch")
+        raise ApiError(
+            405, "method_not_allowed", "This path does not take this method."
+        )
+
+    def handle_get(self) -> tuple[int, dict[str, Any]]:
+        path, query = self.split_path()
+        self.operation(path, "get")
+        match = JOB_PATH.match(path)
+        if match:
+            job = self.service.jobs.get(match.group(1))
+            if job is None:
+                raise ApiError(404, "not_found", "No job has this id.")
+            return 200, job.body()
+        return 200, GET_ROUTES[path](self.service, query)
+
+    def handle_put(self) -> tuple[int, dict[str, Any]]:
+        path, query = self.split_path()
+        if query:
+            raise ApiError(
+                400, "bad_request", "This API does not use query strings here."
+            )
+        self.operation(path, "put")
+        body = self.valid_body(path, "put")
+        try:
+            hosts = allowed_hosts.write_hosts(
+                self.service.folders.allowed_hosts, body["hosts"]
+            )
+        except allowed_hosts.HostListInvalid as exc:
+            raise ApiError(400, "validation", str(exc)) from exc
+        return 200, {"hosts": hosts}
+
+    def handle_post(self) -> tuple[int, dict[str, Any]]:
+        path, query = self.split_path()
+        if query:
+            raise ApiError(400, "bad_request", "This API does not use query strings.")
+        self.operation(path, "post")
+        body = self.valid_body(path, "post")
+        if path in JOB_ROUTES:
+            job = self.service.jobs.add(JOB_ROUTES[path](self.service, body))
+            return 202, {"id": job.id}
+        return 200, self.run_command_route(path, body)
+
+    def valid_body(self, path: str, method: str) -> dict[str, Any]:
         body, problem = self.read_body()
         if problem:
-            self.fail(400, "bad_request", problem)
-            return
+            raise ApiError(400, "bad_request", problem)
         try:
-            errors = validate_request(spec, path, "post", body)
+            errors = validate_request(cached_spec(), path, method, body)
         except (KeyError, ValueError) as exc:
-            self.fail(500, "internal", f"Could not validate the request: {exc}")
-            return
+            raise ApiError(500, "internal", "Could not validate the request.") from exc
         if errors:
-            self.fail(
+            raise ApiError(
                 400,
                 "validation",
                 "Request does not match the OpenAPI schema: " + "; ".join(errors),
             )
-            return
+        return body
+
+    def run_command_route(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         argv, env, command = build_invocation(path, body)
         try:
             stdout, stderr, code = run_command(argv, env)
         except ValueError as exc:
-            self.fail(500, "internal", f"The server setting is wrong: {exc}")
-            return
+            raise ApiError(
+                500, "internal", f"The server setting is wrong: {exc}"
+            ) from exc
         payload = {
             "command": command,
             "exit_code": code,
@@ -263,19 +514,16 @@ class Handler(BaseHTTPRequestHandler):
             "stderr": stderr,
         }
         try:
-            response_errors = validate_response(spec, path, "post", "200", payload)
-        except (KeyError, ValueError) as exc:
-            self.fail(500, "internal", f"Could not validate the response: {exc}")
-            return
-        if response_errors:
-            self.fail(
-                500,
-                "internal",
-                "Command result does not match the OpenAPI schema: "
-                + "; ".join(response_errors),
+            response_errors = validate_response(
+                cached_spec(), path, "post", "200", payload
             )
-            return
-        self.send_json(200, payload)
+        except (KeyError, ValueError) as exc:
+            raise ApiError(500, "internal", "Could not validate the response.") from exc
+        if response_errors:
+            raise ApiError(
+                500, "internal", "The command result does not match the OpenAPI schema."
+            )
+        return payload
 
     def read_body(self) -> tuple[Any, str | None]:
         raw_length = self.headers.get("Content-Length", "0")
@@ -299,28 +547,38 @@ class Handler(BaseHTTPRequestHandler):
         return parsed, None
 
     def fail(self, status: int, code: str, message: str) -> None:
-        payload = {"error": code, "message": message}
+        payload = {"error": message, "code": code}
         errors = validate_instance(
             cached_spec(), {"$ref": "#/components/schemas/Error"}, payload
         )
         if errors:
             payload = {
-                "error": "internal",
-                "message": "Could not build an error response.",
+                "error": "Could not build an error response.",
+                "code": "internal",
             }
-        self.send_json(status, payload)
+        headers = {"WWW-Authenticate": "Bearer"} if status == 401 else {}
+        self.send_json(status, payload, headers)
 
-    def send_json(self, status: int, payload: dict[str, Any]) -> None:
+    def send_json(
+        self,
+        status: int,
+        payload: dict[str, Any],
+        headers: dict[str, str] | None = None,
+    ) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(raw)
 
 
 class TlsServer(ThreadingHTTPServer):
     """The HTTPS server. A failed handshake prints one line, no traceback."""
+
+    service: Service
 
     def handle_error(self, request, client_address) -> None:
         error = sys.exc_info()[1]
@@ -330,17 +588,31 @@ class TlsServer(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
-def make_server(host: str, port: int, tls_context: ssl.SSLContext) -> TlsServer:
+def make_server(
+    host: str,
+    port: int,
+    tls_context: ssl.SSLContext,
+    service: Service | None = None,
+) -> TlsServer:
     """The listening HTTPS server; there is no plain HTTP (ADR-2026-12-13-43x).
 
     The TLS handshake runs in the thread of the request, so a slow client
-    does not hold the accept loop.
+    does not hold the accept loop. Without a service, the environment of
+    this process gives the folders and the token.
     """
     httpd = TlsServer((host, port), Handler)
+    httpd.service = service or service_from(dict(os.environ))
     httpd.socket = tls_context.wrap_socket(
         httpd.socket, server_side=True, do_handshake_on_connect=False
     )
     return httpd
+
+
+def listen_address(args: argparse.Namespace, folders: Folders) -> tuple[str, int]:
+    """Pod mode listens on the fixed port of contract rule 8, whatever the flags say."""
+    if folders.pod_mode:
+        return SUBSYSTEM_HOST, SUBSYSTEM_PORT
+    return args.host, args.port
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -349,14 +621,17 @@ def main(argv: list[str] | None = None) -> int:
         "--host", default=os.environ.get("REELBOX_HTTP_HOST", "127.0.0.1")
     )
     parser.add_argument(
-        "--port", type=int, default=int(os.environ.get("REELBOX_HTTP_PORT", "8450"))
+        "--port",
+        type=int,
+        default=int(os.environ.get("REELBOX_HTTP_PORT", str(HOST_PORT))),
     )
     parser.add_argument(
         "--tls-dir",
         default=None,
         help=(
             "Folder of cert.pem and key.pem (default REELBOX_TLS_DIR, else "
-            "$XDG_DATA_HOME/reelbox/tls or ~/.local/share/reelbox/tls)"
+            "$XDG_DATA_HOME/reelbox/tls or ~/.local/share/reelbox/tls). "
+            "With ORGME_SUBSYSTEM_DIR it is tls/ of that folder."
         ),
     )
     args = parser.parse_args(argv)
@@ -364,15 +639,23 @@ def main(argv: list[str] | None = None) -> int:
         timeout_seconds()
     except ValueError as exc:
         parser.error(str(exc))
-    folder = Path(args.tls_dir) if args.tls_dir else default_tls_dir()
+    try:
+        service = service_from(dict(os.environ))
+    except (TokenFileRefused, OSError) as exc:
+        parser.error(str(exc))
+    folders = service.folders
+    folder = folders.tls or (Path(args.tls_dir) if args.tls_dir else default_tls_dir())
     try:
         cert, key = certificate_files(folder)
         tls_context = server_context(cert, key)
     except CertificateNotReady as exc:
         parser.error(str(exc))
-    httpd = make_server(args.host, args.port, tls_context)
+    host, port = listen_address(args, folders)
+    httpd = make_server(host, port, tls_context, service)
     host, port = httpd.server_address[:2]
     print(f"reelbox-http certificate {cert}", flush=True)
+    if folders.pod_mode:
+        print(f"reelbox-http data folder {folders.data}", flush=True)
     print(f"reelbox-http listening https://{host}:{port}", flush=True)
     try:
         httpd.serve_forever()

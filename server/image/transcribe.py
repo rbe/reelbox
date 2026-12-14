@@ -797,8 +797,27 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         nargs="*",
         help="Video or audio files, or folders. Default: /downloads.",
     )
+    parser.add_argument(
+        "--fetch-model",
+        action="store_true",
+        help="Download the weights of --model into the model cache, then stop.",
+    )
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     return parser.parse_args(argv)
+
+
+def fetch_model(model_name: str, model_dir: Path, stdout: TextIO | None = None) -> int:
+    """Download one model into the cache, or say that it is already there."""
+    stdout = stdout or sys.stdout
+    if snapshot_directory(validate_model_name(model_name), model_dir) is not None:
+        print(
+            f"Whisper {model_name} is already in {cache_display(model_dir)}",
+            file=stdout,
+        )
+        return 0
+    prepare_model_dir(model_name, model_dir, allow_download=True)
+    print(f"Whisper {model_name} is in {cache_display(model_dir)}", file=stdout)
+    return 0
 
 
 def worker_main(
@@ -1028,6 +1047,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.no_download:
         allow_download = False
     model_dir = Path(os.environ.get("REELBOX_WHISPER_MODEL_DIR", DEFAULT_MODEL_DIR))
+    if args.fetch_model:
+        return fetch_model(args.model, model_dir)
     if args.worker:
         return worker_main(args.model, model_dir, allow_download, language)
     paths = [Path(path) for path in args.paths] or [DOWNLOAD_ROOT]

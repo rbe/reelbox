@@ -11,14 +11,18 @@
       "name": "doctor dry-run",
       "path": "/doctor",
       "method": "post",
-      "body": { "dry_run": true },
+      "body": {
+        "dry_run": true
+      },
       "valid": true
     },
     {
       "name": "doctor dry-run is not a string",
       "path": "/doctor",
       "method": "post",
-      "body": { "dry_run": "true" },
+      "body": {
+        "dry_run": "true"
+      },
       "valid": false
     },
     {
@@ -27,7 +31,11 @@
       "method": "post",
       "body": {
         "url": "https://example.com/video.mp4",
-        "extra": ["-x", "--audio-format", "mp3"],
+        "extra": [
+          "-x",
+          "--audio-format",
+          "mp3"
+        ],
         "dry_run": true
       },
       "valid": true
@@ -43,14 +51,19 @@
       "name": "download empty url",
       "path": "/download",
       "method": "post",
-      "body": { "url": "" },
+      "body": {
+        "url": ""
+      },
       "valid": false
     },
     {
       "name": "download rejects a cookie field",
       "path": "/download",
       "method": "post",
-      "body": { "url": "https://example.com/video.mp4", "cookies": "secret" },
+      "body": {
+        "url": "https://example.com/video.mp4",
+        "cookies": "secret"
+      },
       "valid": false
     },
     {
@@ -61,7 +74,10 @@
         "target": "ada",
         "collection": "My Reels",
         "include": "reels",
-        "extra": ["--playlist-end", "2"],
+        "extra": [
+          "--playlist-end",
+          "2"
+        ],
         "dry_run": true
       },
       "valid": true
@@ -70,49 +86,73 @@
       "name": "instagram saved include",
       "path": "/instagram/saved",
       "method": "post",
-      "body": { "target": "ada", "include": "memes" },
+      "body": {
+        "target": "ada",
+        "include": "memes"
+      },
       "valid": false
     },
     {
       "name": "instagram account",
       "path": "/instagram/account",
       "method": "post",
-      "body": { "username": "nasa", "include": "videos", "dry_run": true },
+      "body": {
+        "username": "nasa",
+        "include": "videos",
+        "dry_run": true
+      },
       "valid": true
     },
     {
       "name": "instagram account missing username",
       "path": "/instagram/account",
       "method": "post",
-      "body": { "dry_run": true },
+      "body": {
+        "dry_run": true
+      },
       "valid": false
     },
     {
       "name": "instagram collections",
       "path": "/instagram/collections",
       "method": "post",
-      "body": { "username": "ada", "dry_run": true },
+      "body": {
+        "username": "ada",
+        "dry_run": true
+      },
       "valid": true
     },
     {
       "name": "youtube saved",
       "path": "/youtube/saved",
       "method": "post",
-      "body": { "playlist": "Road Trips", "extra": ["--playlist-end", "2"], "dry_run": true },
+      "body": {
+        "playlist": "Road Trips",
+        "extra": [
+          "--playlist-end",
+          "2"
+        ],
+        "dry_run": true
+      },
       "valid": true
     },
     {
       "name": "youtube saved watch later",
       "path": "/youtube/saved",
       "method": "post",
-      "body": { "dry_run": true },
+      "body": {
+        "dry_run": true
+      },
       "valid": true
     },
     {
       "name": "youtube account",
       "path": "/youtube/account",
       "method": "post",
-      "body": { "channel": "nasa", "dry_run": true },
+      "body": {
+        "channel": "nasa",
+        "dry_run": true
+      },
       "valid": true
     },
     {
@@ -126,14 +166,23 @@
       "name": "run",
       "path": "/run",
       "method": "post",
-      "body": { "args": ["--help"], "dry_run": true },
+      "body": {
+        "args": [
+          "--help"
+        ],
+        "dry_run": true
+      },
       "valid": true
     },
     {
       "name": "run empty argument",
       "path": "/run",
       "method": "post",
-      "body": { "args": [""] },
+      "body": {
+        "args": [
+          ""
+        ]
+      },
       "valid": false
     },
     {
@@ -145,7 +194,9 @@
         "language": "en",
         "force": false,
         "no_download": true,
-        "paths": ["downloads/a.mp4"],
+        "paths": [
+          "downloads/a.mp4"
+        ],
         "dry_run": true
       },
       "valid": true
@@ -156,6 +207,159 @@
       "method": "post",
       "body": {},
       "valid": true
+    },
+    {
+      "name": "health",
+      "path": "/health",
+      "method": "get",
+      "body": {},
+      "valid": true
+    },
+    {
+      "name": "health takes no body",
+      "path": "/health",
+      "method": "get",
+      "body": {
+        "x": 1
+      },
+      "valid": false
+    },
+    {
+      "name": "jobs",
+      "path": "/jobs",
+      "method": "get",
+      "body": {},
+      "valid": true
+    },
+    {
+      "name": "job state",
+      "path": "/jobs/{id}",
+      "method": "get",
+      "body": {},
+      "valid": true
+    },
+    {
+      "name": "download job",
+      "path": "/jobs/download",
+      "method": "post",
+      "body": {
+        "url": "https://www.youtube.com/watch?v=x"
+      },
+      "valid": true
+    },
+    {
+      "name": "download job needs a url",
+      "path": "/jobs/download",
+      "method": "post",
+      "body": {},
+      "valid": false
+    },
+    {
+      "name": "download job takes no yt-dlp options",
+      "path": "/jobs/download",
+      "method": "post",
+      "body": {
+        "url": "https://a.example/v",
+        "extra": [
+          "--exec",
+          "x"
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "transcribe job",
+      "path": "/jobs/transcribe",
+      "method": "post",
+      "body": {
+        "path": "Youtube/ada/talk [x].mp4",
+        "model": "small",
+        "language": "de",
+        "force": true
+      },
+      "valid": true
+    },
+    {
+      "name": "transcribe job needs a path",
+      "path": "/jobs/transcribe",
+      "method": "post",
+      "body": {
+        "model": "small"
+      },
+      "valid": false
+    },
+    {
+      "name": "model job",
+      "path": "/jobs/model",
+      "method": "post",
+      "body": {
+        "model": "medium"
+      },
+      "valid": true
+    },
+    {
+      "name": "model job knows its models",
+      "path": "/jobs/model",
+      "method": "post",
+      "body": {
+        "model": "../x"
+      },
+      "valid": false
+    },
+    {
+      "name": "media",
+      "path": "/media",
+      "method": "get",
+      "body": {},
+      "valid": true
+    },
+    {
+      "name": "transcript",
+      "path": "/transcripts/text",
+      "method": "get",
+      "body": {},
+      "valid": true
+    },
+    {
+      "name": "search",
+      "path": "/search",
+      "method": "get",
+      "body": {},
+      "valid": true
+    },
+    {
+      "name": "allowed hosts",
+      "path": "/settings/allowed-hosts",
+      "method": "get",
+      "body": {},
+      "valid": true
+    },
+    {
+      "name": "set allowed hosts",
+      "path": "/settings/allowed-hosts",
+      "method": "put",
+      "body": {
+        "hosts": [
+          "youtube.com"
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "set allowed hosts needs a list",
+      "path": "/settings/allowed-hosts",
+      "method": "put",
+      "body": {
+        "hosts": "youtube.com"
+      },
+      "valid": false
+    },
+    {
+      "name": "models",
+      "path": "/models",
+      "method": "get",
+      "body": {},
+      "valid": true
     }
   ],
   "responses": [
@@ -164,7 +368,12 @@
       "path": "/doctor",
       "method": "post",
       "status": "200",
-      "body": { "command": "doctor", "exit_code": 0, "stdout": "", "stderr": "" },
+      "body": {
+        "command": "doctor",
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
       "valid": true
     },
     {
@@ -172,7 +381,12 @@
       "path": "/download",
       "method": "post",
       "status": "200",
-      "body": { "command": "download", "exit_code": 0, "stdout": "dry-run: not executing\n", "stderr": "" },
+      "body": {
+        "command": "download",
+        "exit_code": 0,
+        "stdout": "dry-run: not executing\n",
+        "stderr": ""
+      },
       "valid": true
     },
     {
@@ -180,7 +394,12 @@
       "path": "/download",
       "method": "post",
       "status": "200",
-      "body": { "command": "doctor", "exit_code": 0, "stdout": "", "stderr": "" },
+      "body": {
+        "command": "doctor",
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
       "valid": false
     },
     {
@@ -188,7 +407,11 @@
       "path": "/download",
       "method": "post",
       "status": "200",
-      "body": { "command": "download", "exit_code": 0, "stdout": "" },
+      "body": {
+        "command": "download",
+        "exit_code": 0,
+        "stdout": ""
+      },
       "valid": false
     },
     {
@@ -196,7 +419,12 @@
       "path": "/download",
       "method": "post",
       "status": "200",
-      "body": { "command": "download", "exit_code": true, "stdout": "", "stderr": "" },
+      "body": {
+        "command": "download",
+        "exit_code": true,
+        "stdout": "",
+        "stderr": ""
+      },
       "valid": false
     },
     {
@@ -204,7 +432,12 @@
       "path": "/download",
       "method": "post",
       "status": "200",
-      "body": { "command": "download", "exit_code": -1, "stdout": "", "stderr": "" },
+      "body": {
+        "command": "download",
+        "exit_code": -1,
+        "stdout": "",
+        "stderr": ""
+      },
       "valid": false
     },
     {
@@ -212,7 +445,12 @@
       "path": "/instagram/saved",
       "method": "post",
       "status": "200",
-      "body": { "command": "instagram-saved", "exit_code": 0, "stdout": "", "stderr": "" },
+      "body": {
+        "command": "instagram-saved",
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
       "valid": true
     },
     {
@@ -220,7 +458,12 @@
       "path": "/instagram/account",
       "method": "post",
       "status": "200",
-      "body": { "command": "instagram-account", "exit_code": 2, "stdout": "", "stderr": "missing" },
+      "body": {
+        "command": "instagram-account",
+        "exit_code": 2,
+        "stdout": "",
+        "stderr": "missing"
+      },
       "valid": true
     },
     {
@@ -228,7 +471,12 @@
       "path": "/instagram/collections",
       "method": "post",
       "status": "200",
-      "body": { "command": "instagram-collections", "exit_code": 0, "stdout": "", "stderr": "" },
+      "body": {
+        "command": "instagram-collections",
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
       "valid": true
     },
     {
@@ -236,7 +484,12 @@
       "path": "/youtube/saved",
       "method": "post",
       "status": "200",
-      "body": { "command": "youtube-saved", "exit_code": 0, "stdout": "", "stderr": "" },
+      "body": {
+        "command": "youtube-saved",
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
       "valid": true
     },
     {
@@ -244,7 +497,12 @@
       "path": "/youtube/account",
       "method": "post",
       "status": "200",
-      "body": { "command": "youtube-account", "exit_code": 0, "stdout": "", "stderr": "" },
+      "body": {
+        "command": "youtube-account",
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
       "valid": true
     },
     {
@@ -252,7 +510,12 @@
       "path": "/run",
       "method": "post",
       "status": "200",
-      "body": { "command": "run", "exit_code": 0, "stdout": "", "stderr": "" },
+      "body": {
+        "command": "run",
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
       "valid": true
     },
     {
@@ -260,7 +523,12 @@
       "path": "/transcribe",
       "method": "post",
       "status": "200",
-      "body": { "command": "transcribe", "exit_code": 0, "stdout": "", "stderr": "" },
+      "body": {
+        "command": "transcribe",
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
       "valid": true
     },
     {
@@ -268,7 +536,12 @@
       "path": "/instagram/cookies",
       "method": "post",
       "status": "200",
-      "body": { "command": "instagram-check-cookies", "exit_code": 0, "stdout": "", "stderr": "" },
+      "body": {
+        "command": "instagram-check-cookies",
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
       "valid": true
     },
     {
@@ -276,23 +549,372 @@
       "path": "/download",
       "method": "post",
       "status": "400",
-      "body": { "error": "validation", "message": "Request does not match the OpenAPI schema." },
+      "body": {
+        "error": "Request does not match the OpenAPI schema.",
+        "code": "validation"
+      },
       "valid": true
     },
     {
-      "name": "error needs a message",
+      "name": "error needs a code",
       "path": "/download",
       "method": "post",
       "status": "400",
-      "body": { "error": "validation" },
+      "body": {
+        "error": "Request does not match the OpenAPI schema."
+      },
       "valid": false
+    },
+    {
+      "name": "health",
+      "path": "/health",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "name": "reelbox",
+        "version": "1.1.0",
+        "contract": 4,
+        "search": true
+      },
+      "valid": true
+    },
+    {
+      "name": "health names reelbox",
+      "path": "/health",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "name": "dashboard",
+        "version": "1.1.0",
+        "contract": 4,
+        "search": true
+      },
+      "valid": false
+    },
+    {
+      "name": "health of contract 4",
+      "path": "/health",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "name": "reelbox",
+        "version": "1.1.0",
+        "contract": 3,
+        "search": true
+      },
+      "valid": false
+    },
+    {
+      "name": "unauthorized",
+      "path": "/health",
+      "method": "get",
+      "status": "401",
+      "body": {
+        "error": "This request needs the bearer token.",
+        "code": "unauthorized"
+      },
+      "valid": true
+    },
+    {
+      "name": "jobs",
+      "path": "/jobs",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "jobs": [
+          {
+            "id": "0123456789abcdef0123456789abcdef",
+            "kind": "download",
+            "title": "https://www.youtube.com/watch?v=x",
+            "state": "running",
+            "progress": 0.42,
+            "result": null,
+            "error": null,
+            "created": "2026-12-14T19:30:00+00:00",
+            "log": [
+              "[download]  42.0% of 10.00MiB"
+            ]
+          },
+          {
+            "id": "0123456789abcdef0123456789abcdef",
+            "kind": "download",
+            "title": "https://www.youtube.com/watch?v=x",
+            "state": "done",
+            "progress": 1.0,
+            "result": {
+              "exit_code": 0
+            },
+            "error": null,
+            "created": "2026-12-14T19:30:00+00:00",
+            "log": [
+              "[download]  42.0% of 10.00MiB"
+            ]
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "job state",
+      "path": "/jobs/{id}",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "id": "0123456789abcdef0123456789abcdef",
+        "kind": "download",
+        "title": "https://www.youtube.com/watch?v=x",
+        "state": "running",
+        "progress": 0.42,
+        "result": null,
+        "error": null,
+        "created": "2026-12-14T19:30:00+00:00",
+        "log": [
+          "[download]  42.0% of 10.00MiB"
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "job state done",
+      "path": "/jobs/{id}",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "id": "0123456789abcdef0123456789abcdef",
+        "kind": "download",
+        "title": "https://www.youtube.com/watch?v=x",
+        "state": "done",
+        "progress": 1.0,
+        "result": {
+          "exit_code": 0
+        },
+        "error": null,
+        "created": "2026-12-14T19:30:00+00:00",
+        "log": [
+          "[download]  42.0% of 10.00MiB"
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "job state has a known state",
+      "path": "/jobs/{id}",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "id": "0123456789abcdef0123456789abcdef",
+        "kind": "download",
+        "title": "https://www.youtube.com/watch?v=x",
+        "state": "paused",
+        "progress": 0.42,
+        "result": null,
+        "error": null,
+        "created": "2026-12-14T19:30:00+00:00",
+        "log": [
+          "[download]  42.0% of 10.00MiB"
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "job progress is at most 1",
+      "path": "/jobs/{id}",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "id": "0123456789abcdef0123456789abcdef",
+        "kind": "download",
+        "title": "https://www.youtube.com/watch?v=x",
+        "state": "running",
+        "progress": 42,
+        "result": null,
+        "error": null,
+        "created": "2026-12-14T19:30:00+00:00",
+        "log": [
+          "[download]  42.0% of 10.00MiB"
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "job needs its error field",
+      "path": "/jobs/{id}",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "id": "0123456789abcdef0123456789abcdef",
+        "kind": "download",
+        "title": "https://www.youtube.com/watch?v=x",
+        "state": "running",
+        "progress": 0.42,
+        "result": null,
+        "created": "2026-12-14T19:30:00+00:00",
+        "log": [
+          "[download]  42.0% of 10.00MiB"
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "unknown job",
+      "path": "/jobs/{id}",
+      "method": "get",
+      "status": "404",
+      "body": {
+        "error": "No job has this id.",
+        "code": "not_found"
+      },
+      "valid": true
+    },
+    {
+      "name": "download job queued",
+      "path": "/jobs/download",
+      "method": "post",
+      "status": "202",
+      "body": {
+        "id": "0123456789abcdef0123456789abcdef"
+      },
+      "valid": true
+    },
+    {
+      "name": "host not allowed",
+      "path": "/jobs/download",
+      "method": "post",
+      "status": "403",
+      "body": {
+        "error": "The host a.example is not in the list of allowed hosts.",
+        "code": "host_not_allowed"
+      },
+      "valid": true
+    },
+    {
+      "name": "transcribe job queued",
+      "path": "/jobs/transcribe",
+      "method": "post",
+      "status": "202",
+      "body": {
+        "id": "0123456789abcdef0123456789abcdef"
+      },
+      "valid": true
+    },
+    {
+      "name": "model job queued",
+      "path": "/jobs/model",
+      "method": "post",
+      "status": "202",
+      "body": {
+        "id": "0123456789abcdef0123456789abcdef"
+      },
+      "valid": true
+    },
+    {
+      "name": "media",
+      "path": "/media",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "items": [
+          {
+            "path": "Youtube/ada/talk [x].mp4",
+            "title": "talk",
+            "size": 10,
+            "modified": 1765740000,
+            "transcript": true
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "transcript",
+      "path": "/transcripts/text",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "path": "Youtube/ada/talk [x].mp4",
+        "title": "talk",
+        "text": "Hello."
+      },
+      "valid": true
+    },
+    {
+      "name": "search",
+      "path": "/search",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "hits": [
+          {
+            "title": "talk",
+            "text": "Hello.",
+            "href": "transcripts?path=Youtube/ada/talk%20%5Bx%5D.mp4"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "search hit needs href",
+      "path": "/search",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "hits": [
+          {
+            "title": "talk",
+            "text": "Hello."
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "allowed hosts",
+      "path": "/settings/allowed-hosts",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "hosts": []
+      },
+      "valid": true
+    },
+    {
+      "name": "set allowed hosts",
+      "path": "/settings/allowed-hosts",
+      "method": "put",
+      "status": "200",
+      "body": {
+        "hosts": [
+          "youtube.com"
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "models",
+      "path": "/models",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "models": [
+          {
+            "name": "medium",
+            "present": false
+          }
+        ],
+        "host": "huggingface.co"
+      },
+      "valid": true
     }
   ],
   "live": [
     {
       "name": "download dry-run",
       "path": "/download",
-      "body": { "url": "https://example.com/video.mp4", "dry_run": true },
+      "body": {
+        "url": "https://example.com/video.mp4",
+        "dry_run": true
+      },
       "status": 200,
       "command": "download",
       "exit_code": 2,
@@ -301,7 +923,9 @@
     {
       "name": "transcribe dry-run",
       "path": "/transcribe",
-      "body": { "dry_run": true },
+      "body": {
+        "dry_run": true
+      },
       "status": 200,
       "command": "transcribe",
       "exit_code": 0,
@@ -310,7 +934,10 @@
     {
       "name": "download rejects an unknown field",
       "path": "/download",
-      "body": { "url": "https://example.com/video.mp4", "cookies": "secret" },
+      "body": {
+        "url": "https://example.com/video.mp4",
+        "cookies": "secret"
+      },
       "status": 400
     }
   ]

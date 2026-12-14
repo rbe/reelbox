@@ -82,11 +82,11 @@ class ContractTests(unittest.TestCase):
         response_paths = {
             case["path"]
             for case in self.cases["responses"]
-            if case["valid"] and case["status"] == "200"
+            if case["valid"] and case["status"] in ("200", "202")
         }
         self.assertEqual(request_paths, set(self.spec["paths"]))
         self.assertEqual(response_paths, set(self.spec["paths"]))
-        self.assertEqual(set(PATH_COMMAND), set(self.spec["paths"]))
+        self.assertLessEqual(set(PATH_COMMAND), set(self.spec["paths"]))
 
     def test_request_cases(self) -> None:
         """id: ADR-0004"""
@@ -166,7 +166,7 @@ class ContractTests(unittest.TestCase):
         )
         status, payload = self.request("GET", "/download")
         self.assertEqual(status, 405)
-        self.assertEqual(payload["error"], "method_not_allowed")
+        self.assertEqual(payload["code"], "method_not_allowed")
 
     def test_rejects_a_body_that_is_not_json(self) -> None:
         """id: ADR-0004"""
@@ -177,7 +177,7 @@ class ContractTests(unittest.TestCase):
             headers={"Content-Type": "application/json"},
         )
         self.assertEqual(status, 400)
-        self.assertEqual(payload["error"], "bad_request")
+        self.assertEqual(payload["code"], "bad_request")
         status, payload = self.post(
             "/download",
             None,
@@ -185,7 +185,7 @@ class ContractTests(unittest.TestCase):
             headers={"Content-Type": "text/plain"},
         )
         self.assertEqual(status, 400)
-        self.assertEqual(payload["error"], "bad_request")
+        self.assertEqual(payload["code"], "bad_request")
 
     def test_cookie_values_stay_out_of_the_response(self) -> None:
         """id: ADR-0001"""

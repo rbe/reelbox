@@ -25,29 +25,41 @@ export class ReelboxClientError extends Error {
 export interface ReelboxClientOptions {
   baseUrl: string;
   fetch?: typeof fetch;
+  // The token of ORGME_TOKEN_FILE, when the API has one.
+  token?: string;
 }
 
-async function post<T>(
+interface Call {
+  method: "get" | "post" | "put";
+  path: string;
+  // The path of the contract, such as /jobs/{id}, when it differs from path.
+  specPath?: string;
+  body?: unknown;
+}
+
+async function request<T>(
   baseUrl: string,
   fetchImpl: typeof fetch,
-  path: string,
-  body: unknown,
+  headers: Record<string, string>,
+  call: Call,
 ): Promise<T> {
-  const payload = body ?? {};
-  const requestErrors = validateRequest(path, "post", payload);
+  const specPath = call.specPath ?? call.path.split("?")[0];
+  const payload = call.method === "get" ? undefined : (call.body ?? {});
+  const requestErrors = validateRequest(specPath, call.method, payload ?? {});
   if (requestErrors.length > 0) {
     throw new ReelboxClientError(
       `Request does not match the OpenAPI schema: ${requestErrors.join("; ")}`,
       0,
     );
   }
-  const response = await fetchImpl(`${baseUrl}${path}`, {
-    method: "POST",
+  const response = await fetchImpl(`${baseUrl}${call.path}`, {
+    method: call.method.toUpperCase(),
     headers: {
       accept: "application/json",
-      "content-type": "application/json",
+      ...(payload === undefined ? {} : { "content-type": "application/json" }),
+      ...headers,
     },
-    body: JSON.stringify(payload),
+    body: payload === undefined ? undefined : JSON.stringify(payload),
   });
   const text = await response.text();
   let parsed: unknown;
@@ -56,25 +68,67 @@ async function post<T>(
   } catch {
     throw new ReelboxClientError("Response was not JSON.", response.status);
   }
-  const errors = validateResponse(path, "post", String(response.status), parsed);
+  const errors = validateResponse(specPath, call.method, String(response.status), parsed);
   if (errors.length > 0) {
     throw new ReelboxClientError(
       `Response does not match the OpenAPI schema: ${errors.join("; ")}`,
       response.status,
     );
   }
-  if (response.status === 200) {
+  if (response.status === 200 || response.status === 202) {
     return parsed as T;
   }
   const errorBody = parsed as Schemas["Error"];
-  throw new ReelboxClientError(errorBody.message, response.status, errorBody);
+  throw new ReelboxClientError(errorBody.error, response.status, errorBody);
 }
 
 export function createReelboxClient(options: ReelboxClientOptions) {
   const baseUrl = options.baseUrl.replace(/\/$/, "");
   const fetchImpl = options.fetch ?? fetch;
-  const call = <T>(path: string, body: unknown) => post<T>(baseUrl, fetchImpl, path, body);
+  const headers: Record<string, string> = options.token
+    ? { authorization: `Bearer ${options.token}` }
+    : {};
+  const send = <T>(item: Call) => request<T>(baseUrl, fetchImpl, headers, item);
+  const call = <T>(path: string, body: unknown) => send<T>({ method: "post", path, body });
+  const get = <T>(path: string, specPath?: string) => send<T>({ method: "get", path, specPath });
+  const query = (name: string, value: string) => `?${name}=${encodeURIComponent(value)}`;
   return {
+    health() {
+      return get<Schemas["Health"]>("/health");
+    },
+    jobs() {
+      return get<Schemas["JobList"]>("/jobs");
+    },
+    job(id: string) {
+      return get<Schemas["JobState"]>(`/jobs/${encodeURIComponent(id)}`, "/jobs/{id}");
+    },
+    startDownload(body: Schemas["DownloadJobRequest"]) {
+      return call<Schemas["JobStarted"]>("/jobs/download", body);
+    },
+    startTranscribe(body: Schemas["TranscribeJobRequest"]) {
+      return call<Schemas["JobStarted"]>("/jobs/transcribe", body);
+    },
+    startModel(body: Schemas["ModelJobRequest"]) {
+      return call<Schemas["JobStarted"]>("/jobs/model", body);
+    },
+    media() {
+      return get<Schemas["MediaList"]>("/media");
+    },
+    transcript(mediaPath: string) {
+      return get<Schemas["Transcript"]>(`/transcripts/text${query("path", mediaPath)}`);
+    },
+    search(words: string) {
+      return get<Schemas["SearchHits"]>(`/search${query("q", words)}`);
+    },
+    allowedHosts() {
+      return get<Schemas["AllowedHosts"]>("/settings/allowed-hosts");
+    },
+    setAllowedHosts(body: Schemas["AllowedHosts"]) {
+      return send<Schemas["AllowedHosts"]>({ method: "put", path: "/settings/allowed-hosts", body });
+    },
+    models() {
+      return get<Schemas["ModelList"]>("/models");
+    },
     doctor(body: Schemas["DoctorRequest"] = {}) {
       return call<Schemas["DoctorResult"]>("/doctor", body);
     },

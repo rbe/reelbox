@@ -310,11 +310,21 @@ The CI job `yt-dlp-update` checks PyPI every night. When a stable yt-dlp release
 
 ## HTTP API
 
-`python3 -m server` serves the same commands at `https://127.0.0.1:8450`. The contract is [`shared/openapi.json`](shared/openapi.json). Each path runs one existing `./reelbox` command. Reelbox had no HTTP API before this. There is no authentication, because the command line has none. Cookie files stay on the machine; JSON requests do not carry them.
+`python3 -m server` serves the same commands at `https://127.0.0.1:8450`. The contract is [`shared/openapi.json`](shared/openapi.json). Each command path runs one existing `./reelbox` command. Without `ORGME_TOKEN_FILE` there is no authentication, because the command line has none. Cookie files stay on the machine; JSON requests do not carry them.
 
 The API runs one command at a time. If a second request arrives during a run, it waits until that run ends, and then it runs. A run has a time limit. `REELBOX_HTTP_TIMEOUT` is that limit in seconds. The default is `3600`, and `0` means no limit. A number that is not valid (text or below 0) stops `python3 -m server` at start. If a run passes the limit, the server kills the command and every process it started, and it answers with the normal status 200 body. That body has `exit_code` `124` (the code of the `timeout` command) and a last line in `stderr` that says the run passed the time limit. A client that waits for a long run needs a read timeout above this limit plus the time of the runs ahead of it. The contract `shared/openapi.json` does not change: `exit_code` is an integer of 0 or more. If a container that Podman started keeps running after the kill, list it with `podman ps` and stop it with `podman stop`. `REELBOX_HTTP_HOST` and `REELBOX_HTTP_PORT` (default `127.0.0.1` and `8450`) set the address.
 
 The API speaks HTTPS only ([ADR-2026-12-13-43x](docs/adr/ADR-2026-12-13-43x.md)). It reads `cert.pem` and `key.pem` from `--tls-dir`, else from `REELBOX_TLS_DIR`, else from `~/.local/share/reelbox/tls` (`$XDG_DATA_HOME/reelbox/tls` when that variable is set). When both files are missing or the certificate has expired, the API writes a new self-signed pair with `openssl`. When only one of the two files exists, the API does not start. A client trusts the API with that `cert.pem`, for example `curl --cacert ~/.local/share/reelbox/tls/cert.pem`.
+
+### reelbox in OrgMe
+
+reelbox is the OrgMe subsystem `reelbox` ([ADR-2026-12-14-vyu](docs/adr/ADR-2026-12-14-vyu.md)). The API also answers `GET /health`, the jobs, the list of allowed hosts, the media files, and the transcript search. A download, a transcript, or a model download is a job: `POST /jobs/download`, `POST /jobs/transcribe`, or `POST /jobs/model` answers `202` with an id, and `GET /jobs/{id}` answers its state. One job runs at a time.
+
+A download job starts only for a host in the list of allowed hosts, or a subdomain of one. The list starts empty. `PUT /settings/allowed-hosts` sets it, and the Download page of OrgMe has the form. A transcript job never downloads a Whisper model. The model job is the only download from huggingface.co.
+
+When `ORGME_SUBSYSTEM_DIR` is set, the image starts this API in place of yt-dlp (pod mode). It listens on `https://127.0.0.1:8787` and keeps every file in that folder: `token`, `tls/`, `downloads/`, `models/`, `allowed-hosts.json`, and the jars `instagram/cookies.txt` and `youtube/cookies.txt`. Copy a jar there by hand. A job reads a copy of the jar. In pod mode the command paths answer `404`, because they need Podman. When `ORGME_TOKEN_FILE` is set, every path needs `Authorization: Bearer <token>`. `make image` builds `localhost/reelbox:local`, which the OrgMe pod starts.
+
+The pages for OrgMe are the UI package in `ui/`, exported as `reelbox/ui` by the root `package.json`. `make contract-check` checks `shared/openapi.json` against the contract of `rbe/orgme-contract`.
 
 A depending app uses `@rbe/reelbox-client` after a `client-vMAJOR.MINOR.PATCH` release. The package version is that tag with `client-v` removed. For tag `client-v0.1.0` the dependency line is:
 

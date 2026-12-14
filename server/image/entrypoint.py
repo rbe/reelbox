@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Copy the read-only cookie mount to a writable file, then exec yt-dlp.
 
+With ORGME_SUBSYSTEM_DIR set, the image is the OrgMe subsystem reelbox and
+starts the API instead (ADR-2026-12-14-vyu).
+
 yt-dlp writes the cookie jar back on exit. The mount at /cookies/cookies.txt
 is read-only so that a container cannot rewrite the session on the Mac.
 
@@ -21,6 +24,9 @@ import shutil
 import sys
 
 COOKIE_MOUNT = "/cookies/cookies.txt"
+# In the OrgMe pod the image serves the API from here (ADR-2026-12-14-vyu).
+API_ROOT = "/opt/reelbox"
+SUBSYSTEM_DIR_ENV = "ORGME_SUBSYSTEM_DIR"
 COOKIE_COPY = "/tmp/cookies.txt"
 DEFAULT_CACHE = "/tmp/cache"
 
@@ -79,9 +85,20 @@ def uses_cookie_mount(argv: list[str]) -> bool:
     return False
 
 
+def api_command(env: dict[str, str]) -> list[str] | None:
+    """The API in pod mode, when ORGME_SUBSYSTEM_DIR is set; else None."""
+    if not (env.get(SUBSYSTEM_DIR_ENV) or "").strip():
+        return None
+    return [sys.executable, "-m", "server"]
+
+
 def main() -> None:
     argv = list(sys.argv[1:])
     ensure_cache_directory()
+    api = api_command(dict(os.environ))
+    if api is not None:
+        os.chdir(API_ROOT)
+        os.execv(api[0], api)
     if uses_cookie_mount(argv) and os.path.isfile(COOKIE_MOUNT):
         shutil.copyfile(COOKIE_MOUNT, COOKIE_COPY)
         os.chmod(COOKIE_COPY, 0o600)

@@ -31,6 +31,17 @@ const callers = {
   "/run": (client, body) => client.run(body),
   "/transcribe": (client, body) => client.transcribe(body),
   "/instagram/cookies": (client, body) => client.instagramCookies(body),
+  "/health": (client) => client.health(),
+  "/jobs": (client) => client.jobs(),
+  "/jobs/{id}": (client, body) => client.job(body.id),
+  "/jobs/download": (client, body) => client.startDownload(body),
+  "/jobs/transcribe": (client, body) => client.startTranscribe(body),
+  "/jobs/model": (client, body) => client.startModel(body),
+  "/media": (client) => client.media(),
+  "/transcripts/text": (client, body) => client.transcript(body.path),
+  "/search": (client, body) => client.search(body.q),
+  "/settings/allowed-hosts": (client) => client.allowedHosts(),
+  "/models": (client) => client.models(),
 };
 
 function sorted(values) {
@@ -44,7 +55,7 @@ test("client covers every path", () => {
 test("every path has a valid request and response", () => {
   const requestPaths = cases.requests.filter((item) => item.valid).map((item) => item.path);
   const responsePaths = cases.responses
-    .filter((item) => item.valid && item.status === "200")
+    .filter((item) => item.valid && (item.status === "200" || item.status === "202"))
     .map((item) => item.path);
   assert.deepEqual(sorted(new Set(requestPaths)), sorted(Object.keys(spec.paths)));
   assert.deepEqual(sorted(new Set(responsePaths)), sorted(Object.keys(spec.paths)));
@@ -95,7 +106,7 @@ function startServer() {
     }, 5000);
     child.stdout.on("data", (chunk) => {
       out += chunk;
-      const match = out.match(/reelbox-http listening (http:\/\/\S+)/);
+      const match = out.match(/reelbox-http listening (https:\/\/\S+)/);
       if (match) {
         clearTimeout(timer);
         resolve({ child, baseUrl: match[1] });
