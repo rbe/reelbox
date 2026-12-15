@@ -19,12 +19,14 @@ import sys
 import tempfile
 import threading
 import urllib.parse
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 from server import allowed_hosts, job_commands, library
 from server.jobs import Job, JobQueue
+from server.media_range import ByteRange, RangeNotSatisfiable, requested_range
 from server.subsystem import (
     HOST_PORT,
     SUBSYSTEM_HOST,
@@ -51,6 +53,10 @@ from shared.validate_openapi import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MAX_BODY = 1_048_576
+#: GET /media/file answers the bytes of a file, not JSON.
+MEDIA_FILE_PATH = "/media/file"
+#: The bytes that one write to the socket sends.
+FILE_CHUNK = 1_048_576
 
 # Path to the ./reelbox command name. These are the commands the CLI already has.
 PATH_COMMAND = {
@@ -229,11 +235,18 @@ def is_json_content_type(value: str | None) -> bool:
 class ApiError(Exception):
     """An answer with an error body: status, code, and a text for a person."""
 
-    def __init__(self, status: int, code: str, message: str) -> None:
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        message: str,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
+        self.headers = headers or {}
 
 
 class Service:
@@ -284,6 +297,26 @@ def get_search(service: Service, query: str) -> dict[str, Any]:
     return {"hits": library.search(service.folders.downloads, text)}
 
 
+def query_day(query: str, name: str) -> date:
+    """The date YYYY-MM-DD of the query parameter name, or 400."""
+    text = query_value(query, name)
+    try:
+        if not DAY.fullmatch(text):
+            raise ValueError(text)
+        return date.fromisoformat(text)
+    except ValueError as exc:
+        raise ApiError(
+            400, "bad_request", f"Give {name} as a date YYYY-MM-DD."
+        ) from exc
+
+
+def get_timeline(service: Service, query: str) -> dict[str, Any]:
+    first, last = query_day(query, "from"), query_day(query, "to")
+    if first > last:
+        raise ApiError(400, "bad_request", "from must not be after to.")
+    return {"items": library.timeline(service.folders.downloads, first, last)}
+
+
 def get_allowed_hosts(service: Service, query: str) -> dict[str, Any]:
     try:
         return {"hosts": allowed_hosts.read_hosts(service.folders.allowed_hosts)}
@@ -306,9 +339,11 @@ GET_ROUTES = {
     "/media": get_media,
     "/transcripts/text": get_transcript,
     "/search": get_search,
+    "/timeline": get_timeline,
     "/settings/allowed-hosts": get_allowed_hosts,
     "/models": get_models,
 }
+DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 JOB_PATH = re.compile(r"^/jobs/([0-9a-f]{32})$")
 
 
@@ -386,6 +421,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.server.service
 
     def do_GET(self) -> None:
+        if self.split_path()[0] == MEDIA_FILE_PATH:
+            self.answer_file()
+            return
         self.answer(self.handle_get)
 
     def do_POST(self) -> None:
@@ -406,9 +444,69 @@ class Handler(BaseHTTPRequestHandler):
             self.check_token()
             status, payload = handle()
         except ApiError as exc:
-            self.fail(exc.status, exc.code, exc.message)
+            self.fail(exc.status, exc.code, exc.message, exc.headers)
             return
         self.send_json(status, payload)
+
+    def answer_file(self) -> None:
+        """Check the token, then send the asked bytes of one file or the error body."""
+        try:
+            self.check_token()
+            path, part = self.requested_file()
+        except ApiError as exc:
+            self.fail(exc.status, exc.code, exc.message, exc.headers)
+            return
+        self.send_file(path, part)
+
+    def requested_file(self) -> tuple[Path, ByteRange]:
+        """The file of ?path= and the part that the Range header asks for."""
+        path, query = self.split_path()
+        self.operation(path, "get")
+        try:
+            media = library.downloaded_file(
+                self.service.folders.downloads, query_value(query, "path")
+            )
+        except library.PathRefused as exc:
+            raise ApiError(400, "bad_request", str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise ApiError(404, "not_found", "No such file.") from exc
+        size = media.stat().st_size
+        try:
+            return media, requested_range(self.headers.get("Range"), size)
+        except RangeNotSatisfiable as exc:
+            raise ApiError(
+                416,
+                "range_not_satisfiable",
+                "The range lies outside the file.",
+                {"Content-Range": f"bytes */{size}"},
+            ) from exc
+
+    def send_file(self, path: Path, part: ByteRange) -> None:
+        self.send_response(206 if part.partial else 200)
+        self.send_header("Content-Type", library.content_type(path))
+        self.send_header("Content-Length", str(part.length))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "private, no-cache")
+        if part.partial:
+            self.send_header("Content-Range", part.content_range())
+        self.end_headers()
+        self.copy_part(path, part)
+
+    def copy_part(self, path: Path, part: ByteRange) -> None:
+        """Write the bytes of part to the socket. A player that stops reading ends it."""
+        left = part.length
+        with path.open("rb") as source:
+            source.seek(part.first)
+            while left > 0:
+                chunk = source.read(min(FILE_CHUNK, left))
+                if not chunk:
+                    return
+                try:
+                    self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
+                    self.close_connection = True
+                    return
+                left -= len(chunk)
 
     def check_token(self) -> None:
         token = self.service.token
@@ -546,7 +644,13 @@ class Handler(BaseHTTPRequestHandler):
             return None, "Request body is not JSON."
         return parsed, None
 
-    def fail(self, status: int, code: str, message: str) -> None:
+    def fail(
+        self,
+        status: int,
+        code: str,
+        message: str,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         payload = {"error": message, "code": code}
         errors = validate_instance(
             cached_spec(), {"$ref": "#/components/schemas/Error"}, payload
@@ -557,7 +661,7 @@ class Handler(BaseHTTPRequestHandler):
                 "code": "internal",
             }
         headers = {"WWW-Authenticate": "Bearer"} if status == 401 else {}
-        self.send_json(status, payload, headers)
+        self.send_json(status, payload, {**headers, **(extra_headers or {})})
 
     def send_json(
         self,

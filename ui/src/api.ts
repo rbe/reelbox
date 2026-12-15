@@ -15,9 +15,12 @@ export interface JobState {
   log: string[];
 }
 
+export type MediaKind = "video" | "audio" | "image";
+
 export interface MediaItem {
   path: string;
   title: string;
+  kind: MediaKind;
   size: number;
   modified: number;
   transcript: boolean;
@@ -149,6 +152,18 @@ export function addressHost(text: string): string {
 /** True when host is an entry of hosts or a subdomain of one, as the API checks it. */
 export function hostAllowed(host: string, hosts: string[]): boolean {
   return hosts.some((entry) => host === entry || host.endsWith(`.${entry}`));
+}
+
+// The address of the bytes of one downloaded file, for a player or an image.
+// The browser sends it to the API of the shell, which adds the token.
+export function mediaFileUrl(apiBase: string, path: string): string {
+  return `${apiBase}/media/file?path=${encodeURIComponent(path)}`;
+}
+
+// The page of one downloaded file. The link is relative, like the href of a
+// search hit and of a timeline item.
+export function downloadHref(path: string): string {
+  return `downloads?path=${encodeURIComponent(path)}`;
 }
 
 // The page of one transcript. The link is relative, so it resolves below the

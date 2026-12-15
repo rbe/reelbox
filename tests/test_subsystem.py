@@ -11,6 +11,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from datetime import date, datetime
 from pathlib import Path
 from unittest import mock
 
@@ -145,28 +146,93 @@ class LibraryTests(unittest.TestCase):
         write_media(self.downloads, "Youtube/ada/Silent [def].mp3", None)
         (self.downloads / "Youtube" / "ada" / "photo.jpg").write_bytes(b"\0")
 
-    def test_media_lists_video_and_audio_with_their_transcript_flag(self):
+    def test_media_lists_video_audio_and_images_with_kind_and_transcript_flag(self):
         """id: ADR-2026-12-14-vyu"""
+        (self.downloads / "Youtube" / "ada" / "notes.json").write_text("{}")
         items = {item["path"]: item for item in library.media_list(self.downloads)}
         self.assertEqual(
-            set(items),
-            {"Youtube/ada/Talk one [abc].mp4", "Youtube/ada/Silent [def].mp3"},
+            {path: item["kind"] for path, item in items.items()},
+            {
+                "Youtube/ada/Talk one [abc].mp4": "video",
+                "Youtube/ada/Silent [def].mp3": "audio",
+                "Youtube/ada/photo.jpg": "image",
+            },
         )
         self.assertTrue(items["Youtube/ada/Talk one [abc].mp4"]["transcript"])
         self.assertEqual(items["Youtube/ada/Talk one [abc].mp4"]["title"], "Talk one")
         self.assertFalse(items["Youtube/ada/Silent [def].mp3"]["transcript"])
+        self.assertFalse(items["Youtube/ada/photo.jpg"]["transcript"])
 
-    def test_search_finds_every_word_and_links_the_transcript_page(self):
+    def test_a_transcript_search_skips_images(self):
+        """id: ADR-2026-12-14-vyu"""
+        paths = [path.name for path in library.media_files(self.downloads)]
+        self.assertEqual(sorted(paths), ["Silent [def].mp3", "Talk one [abc].mp4"])
+
+    def test_search_finds_every_word_and_links_the_downloads_page(self):
         """id: ADR-2026-12-14-vyu"""
         hits = library.search(self.downloads, "world HELLO")
         self.assertEqual(len(hits), 1)
         self.assertEqual(hits[0]["title"], "Talk one")
         self.assertIn("Hello brave new World.", hits[0]["text"])
         self.assertEqual(
-            hits[0]["href"], "transcripts?path=Youtube/ada/Talk%20one%20%5Babc%5D.mp4"
+            hits[0]["href"], "downloads?path=Youtube/ada/Talk%20one%20%5Babc%5D.mp4"
         )
         self.assertEqual(library.search(self.downloads, "hello moon"), [])
         self.assertEqual(library.search(self.downloads, "  "), [])
+
+    def test_search_finds_the_title_of_a_file_without_transcript(self):
+        """id: ADR-2026-12-14-vyu"""
+        hits = library.search(self.downloads, "silent")
+        self.assertEqual(
+            hits,
+            [
+                {
+                    "title": "Silent",
+                    "text": "Youtube/ada/Silent [def].mp3",
+                    "href": "downloads?path=Youtube/ada/Silent%20%5Bdef%5D.mp3",
+                }
+            ],
+        )
+        titles = [hit["title"] for hit in library.search(self.downloads, "photo")]
+        self.assertEqual(titles, ["photo"])
+        both = library.search(self.downloads, "talk brave")
+        self.assertEqual([hit["title"] for hit in both], ["Talk one"])
+        self.assertIn("brave", both[0]["text"])
+
+    def test_a_file_route_names_only_a_downloaded_file(self):
+        """id: ADR-2026-12-14-vyu"""
+        self.assertEqual(
+            library.downloaded_file(self.downloads, "Youtube/ada/photo.jpg").name,
+            "photo.jpg",
+        )
+        with self.assertRaises(library.PathRefused):
+            library.downloaded_file(self.downloads, "Youtube/ada/Talk one [abc].txt")
+        with self.assertRaises(FileNotFoundError):
+            library.downloaded_file(self.downloads, "Youtube/ada/gone.mp4")
+        with self.assertRaises(library.PathRefused):
+            library.downloaded_file(self.downloads, "../x.mp4")
+
+    def test_the_timeline_lists_the_files_of_the_days_by_download_day(self):
+        """id: ADR-2026-12-14-vyu"""
+        days = {
+            "Youtube/ada/Talk one [abc].mp4": datetime(2026, 12, 15, 9, 30),
+            "Youtube/ada/Silent [def].mp3": datetime(2026, 12, 14, 23, 59),
+            "Youtube/ada/photo.jpg": datetime(2026, 12, 10, 12, 0),
+        }
+        for relative, moment in days.items():
+            stamp = moment.timestamp()
+            os.utime(self.downloads / relative, (stamp, stamp))
+        items = library.timeline(self.downloads, date(2026, 12, 14), date(2026, 12, 15))
+        self.assertEqual(
+            [(item["date"], item["title"]) for item in items],
+            [("2026-12-15", "Talk one"), ("2026-12-14", "Silent")],
+        )
+        self.assertEqual(
+            items[0]["href"], "downloads?path=Youtube/ada/Talk%20one%20%5Babc%5D.mp4"
+        )
+        self.assertEqual(
+            library.timeline(self.downloads, date(2026, 12, 1), date(2026, 12, 9)), []
+        )
 
     def test_a_path_outside_the_downloads_folder_is_refused(self):
         """id: ADR-2026-12-14-vyu"""
@@ -345,6 +411,7 @@ class PodApiTests(unittest.TestCase):
                 "version": subsystem.program_version(),
                 "contract": 4,
                 "search": True,
+                "timeline": True,
             },
         )
         self.assertNotIn(TOKEN, json.dumps(payload))
@@ -432,6 +499,61 @@ class PodApiTests(unittest.TestCase):
             (job["kind"], job["title"], job["state"]),
             ("transcribe", "a/b [x].mp4", "done"),
         )
+
+    def fetch_bytes(self, path, headers):
+        request = urllib.request.Request(
+            self.base + path,
+            headers={"Authorization": f"Bearer {TOKEN}", **headers},
+        )
+        try:
+            with urllib.request.urlopen(
+                request, context=self.client, timeout=20
+            ) as answer:
+                return answer.status, answer.read(), answer.headers
+        except urllib.error.HTTPError as err:
+            return err.code, err.read(), err.headers
+
+    def test_the_file_route_sends_the_bytes_and_one_asked_range(self):
+        """id: ADR-2026-12-14-vyu"""
+        clip = self.folders.downloads / "a" / "Clip [x].mp4"
+        clip.parent.mkdir(parents=True)
+        clip.write_bytes(bytes(range(10)))
+        path = "/media/file?path=a%2FClip%20%5Bx%5D.mp4"
+        status, body, headers = self.fetch_bytes(path, {})
+        self.assertEqual((status, body), (200, bytes(range(10))))
+        self.assertEqual(headers["Content-Type"], "video/mp4")
+        self.assertEqual(headers["Accept-Ranges"], "bytes")
+        status, body, headers = self.fetch_bytes(path, {"Range": "bytes=2-4"})
+        self.assertEqual((status, body), (206, bytes([2, 3, 4])))
+        self.assertEqual(headers["Content-Range"], "bytes 2-4/10")
+        status, body, headers = self.fetch_bytes(path, {"Range": "bytes=20-"})
+        self.assertEqual(status, 416)
+        self.assertEqual(headers["Content-Range"], "bytes */10")
+        self.assert_contract("/media/file", "get", 416, json.loads(body))
+        status, body, _ = self.fetch_bytes(path, {"Authorization": "Bearer wrong"})
+        self.assertEqual(status, 401)
+        status, _body, _ = self.fetch_bytes("/media/file?path=..%2Fx.mp4", {})
+        self.assertEqual(status, 400)
+        status, _body, _ = self.fetch_bytes("/media/file?path=a%2Fgone.mp4", {})
+        self.assertEqual(status, 404)
+
+    def test_the_timeline_route_takes_two_days(self):
+        """id: ADR-2026-12-14-vyu"""
+        write_media(self.folders.downloads, "a/Talk [x].mp4", None)
+        today = date.today().isoformat()
+        status, payload, _ = self.call("GET", f"/timeline?from={today}&to={today}")
+        self.assertEqual(status, 200)
+        self.assert_contract("/timeline", "get", 200, payload)
+        self.assertEqual([item["title"] for item in payload["items"]], ["Talk"])
+        for query in (
+            f"from={today}",
+            f"from=15.12.2026&to={today}",
+            f"from=20261215&to={today}",
+            "from=2026-12-15&to=2026-12-14",
+        ):
+            status, payload, _ = self.call("GET", f"/timeline?{query}")
+            self.assertEqual(status, 400, query)
+            self.assert_contract("/timeline", "get", 400, payload)
 
     def test_media_transcript_and_search_answer_the_contract(self):
         """id: ADR-2026-12-14-vyu"""

@@ -52,6 +52,11 @@
   overflow: auto;
   white-space: pre-wrap;
 }
+.reelbox-player {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+}
 .reelbox-text {
   white-space: pre-wrap;
 }

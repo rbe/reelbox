@@ -314,6 +314,13 @@
       "valid": true
     },
     {
+      "name": "media file",
+      "path": "/media/file",
+      "method": "get",
+      "body": {},
+      "valid": true
+    },
+    {
       "name": "transcript",
       "path": "/transcripts/text",
       "method": "get",
@@ -323,6 +330,13 @@
     {
       "name": "search",
       "path": "/search",
+      "method": "get",
+      "body": {},
+      "valid": true
+    },
+    {
+      "name": "timeline",
+      "path": "/timeline",
       "method": "get",
       "body": {},
       "valid": true
@@ -574,7 +588,8 @@
         "name": "reelbox",
         "version": "1.1.0",
         "contract": 4,
-        "search": true
+        "search": true,
+        "timeline": true
       },
       "valid": true
     },
@@ -587,7 +602,8 @@
         "name": "dashboard",
         "version": "1.1.0",
         "contract": 4,
-        "search": true
+        "search": true,
+        "timeline": true
       },
       "valid": false
     },
@@ -600,7 +616,8 @@
         "name": "reelbox",
         "version": "1.1.0",
         "contract": 3,
-        "search": true
+        "search": true,
+        "timeline": true
       },
       "valid": false
     },
@@ -819,7 +836,8 @@
             "title": "talk",
             "size": 10,
             "modified": 1765740000,
-            "transcript": true
+            "transcript": true,
+            "kind": "video"
           }
         ]
       },
@@ -847,7 +865,7 @@
           {
             "title": "talk",
             "text": "Hello.",
-            "href": "transcripts?path=Youtube/ada/talk%20%5Bx%5D.mp4"
+            "href": "downloads?path=Youtube/ada/talk%20%5Bx%5D.mp4"
           }
         ]
       },
@@ -867,6 +885,95 @@
         ]
       },
       "valid": false
+    },
+    {
+      "name": "timeline",
+      "path": "/timeline",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "items": [
+          {
+            "date": "2026-12-15",
+            "title": "talk",
+            "text": "Youtube/ada/talk [x].mp4",
+            "href": "downloads?path=Youtube/ada/talk%20%5Bx%5D.mp4"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "timeline item needs a day",
+      "path": "/timeline",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "items": [
+          {
+            "title": "talk",
+            "text": "Youtube/ada/talk [x].mp4",
+            "href": "downloads?path=Youtube/ada/talk%20%5Bx%5D.mp4"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "media item needs a kind",
+      "path": "/media",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "items": [
+          {
+            "path": "a.gif",
+            "title": "a",
+            "kind": "text",
+            "size": 1,
+            "modified": 1,
+            "transcript": false
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "media file",
+      "path": "/media/file",
+      "method": "get",
+      "status": "200",
+      "body": "the bytes of the file",
+      "valid": true
+    },
+    {
+      "name": "media file part",
+      "path": "/media/file",
+      "method": "get",
+      "status": "206",
+      "body": "the asked bytes",
+      "valid": true
+    },
+    {
+      "name": "media file is not JSON",
+      "path": "/media/file",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "items": []
+      },
+      "valid": false
+    },
+    {
+      "name": "media file range outside",
+      "path": "/media/file",
+      "method": "get",
+      "status": "416",
+      "body": {
+        "error": "The range lies outside the file.",
+        "code": "range_not_satisfiable"
+      },
+      "valid": true
     },
     {
       "name": "allowed hosts",

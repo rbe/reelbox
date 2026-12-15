@@ -73,6 +73,7 @@ function TranscriptList({ t }: { t: Translate }) {
   const loadMedia = useCallback(() => listMedia(apiBase), [apiBase]);
   const loadModels = useCallback(() => listModels(apiBase), [apiBase]);
   const media = useLoad(loadMedia);
+  const sounds = media.data?.filter((item) => item.kind !== "image");
   const models = useLoad(loadModels);
   const [model, setModel] = useState(DEFAULT_MODEL);
   const present =
@@ -106,10 +107,10 @@ function TranscriptList({ t }: { t: Translate }) {
         {media.data === undefined && media.error === undefined && (
           <p role="status">{t("loadingMedia")}</p>
         )}
-        {media.data?.length === 0 && <EmptyState>{t("noMedia")}</EmptyState>}
-        {media.data && media.data.length > 0 && (
+        {sounds?.length === 0 && <EmptyState>{t("noMedia")}</EmptyState>}
+        {sounds && sounds.length > 0 && (
           <ul className="reelbox-list">
-            {media.data.map((item) => (
+            {sounds.map((item) => (
               <MediaRow
                 key={item.path}
                 item={item}
