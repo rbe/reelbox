@@ -1,4 +1,4 @@
-"""The media files, the transcripts, and the search over them (ADR-2026-12-14-vyu).
+"""The downloaded files, the transcripts, and the search over them (ADR-2026-12-14-vyu).
 
 A path in a request or an answer is relative to the downloads folder, with
 "/" between its parts. A path that leaves the folder is refused.
@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import re
 import urllib.parse
+from datetime import date, datetime
 from functools import cache
 from pathlib import Path, PurePosixPath
 from types import ModuleType
@@ -16,8 +17,38 @@ from types import ModuleType
 from server.subsystem import REPO_ROOT
 
 MAX_HITS = 20
+#: The most items of GET /timeline (rule 14 of rbe/orgme-contract).
+MAX_TIMELINE_ITEMS = 200
 SNIPPET_CHARS = 160
 MAX_MEDIA = 2000
+#: Suffixes of the video files. Every other suffix of MEDIA_SUFFIXES of the
+#: image program is audio.
+VIDEO_SUFFIXES = frozenset({".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi"})
+#: Suffixes of the images that a download can bring.
+IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif"})
+#: The kinds of file that the Downloads page lists.
+EVERY_KIND = frozenset({"video", "audio", "image"})
+#: The content type of each suffix that GET /media/file sends.
+CONTENT_TYPES = {
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".mov": "video/quicktime",
+    ".mkv": "video/x-matroska",
+    ".webm": "video/webm",
+    ".avi": "video/x-msvideo",
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".wav": "audio/wav",
+    ".flac": "audio/flac",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".aac": "audio/aac",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+}
 #: Whisper models that the page offers, smallest first.
 OFFERED_MODELS = ("tiny", "base", "small", "medium", "large-v3", "turbo")
 
@@ -59,33 +90,70 @@ def media_title(path: Path) -> str:
     return re.sub(r"\s*\[[^\]]+\]$", "", path.stem) or path.stem
 
 
-def media_files(downloads: Path) -> list[Path]:
-    """Video and audio files under downloads, newest first."""
+def media_kind(path: Path) -> str | None:
+    """video, audio, or image by the suffix of path; None for any other file."""
+    suffix = path.suffix.lower()
+    if suffix in VIDEO_SUFFIXES:
+        return "video"
+    if suffix in transcriber().MEDIA_SUFFIXES:
+        return "audio"
+    if suffix in IMAGE_SUFFIXES:
+        return "image"
+    return None
+
+
+def downloaded_files(downloads: Path, kinds: frozenset[str]) -> list[Path]:
+    """The files of kinds under downloads, newest first, at most MAX_MEDIA."""
     if not downloads.is_dir():
         return []
-    is_media = transcriber().is_media
     found = [
         path
         for path in downloads.rglob("*")
-        if path.is_file() and not path.name.startswith(".") and is_media(path)
+        if path.is_file()
+        and not path.name.startswith(".")
+        and media_kind(path) in kinds
     ]
     found.sort(key=lambda path: path.stat().st_mtime, reverse=True)
     return found[:MAX_MEDIA]
 
 
+def media_files(downloads: Path) -> list[Path]:
+    """Video and audio files under downloads, newest first."""
+    return downloaded_files(downloads, frozenset({"video", "audio"}))
+
+
 def media_item(downloads: Path, path: Path) -> dict:
     info = path.stat()
+    kind = media_kind(path)
     return {
         "path": shown(downloads, path),
         "title": media_title(path),
+        "kind": kind,
         "size": info.st_size,
         "modified": int(info.st_mtime),
-        "transcript": path.with_suffix(".txt").is_file(),
+        "transcript": kind != "image" and path.with_suffix(".txt").is_file(),
     }
 
 
 def media_list(downloads: Path) -> list[dict]:
-    return [media_item(downloads, path) for path in media_files(downloads)]
+    """Video, audio, and image files under downloads, newest first."""
+    return [
+        media_item(downloads, path) for path in downloaded_files(downloads, EVERY_KIND)
+    ]
+
+
+def downloaded_file(downloads: Path, raw: str) -> Path:
+    """The video, audio, or image file that raw names, for GET /media/file."""
+    path = relative_media(downloads, raw)
+    if media_kind(path) is None:
+        raise PathRefused("The path must name a video, audio, or image file.")
+    if not path.is_file():
+        raise FileNotFoundError(raw)
+    return path
+
+
+def content_type(path: Path) -> str:
+    return CONTENT_TYPES.get(path.suffix.lower(), "application/octet-stream")
 
 
 def transcript_text(downloads: Path, raw: str) -> dict:
@@ -123,30 +191,75 @@ def transcript_href(media_path: str) -> str:
     return "transcripts?path=" + urllib.parse.quote(media_path, safe="/")
 
 
+def download_href(media_path: str) -> str:
+    """The page of one downloaded file, relative to the mount place of the UI package."""
+    return "downloads?path=" + urllib.parse.quote(media_path, safe="/")
+
+
+def transcript_of(path: Path) -> str:
+    """The transcript text of a video or audio file, or "" when it has none."""
+    text_file = path.with_suffix(".txt")
+    if media_kind(path) == "image" or not text_file.is_file():
+        return ""
+    return text_file.read_text(encoding="utf-8", errors="replace")
+
+
+def search_hit(downloads: Path, path: Path, words: list[str]) -> dict | None:
+    """The hit of one file when its title and transcript hold every word."""
+    title = media_title(path)
+    text = transcript_of(path)
+    searched = f"{title}\n{text}".lower()
+    if not all(word in searched for word in words):
+        return None
+    shown_path = shown(downloads, path)
+    in_text = [word for word in words if word in text.lower()]
+    return {
+        "title": title,
+        "text": snippet(text, in_text[0]) if in_text else shown_path,
+        "href": download_href(shown_path),
+    }
+
+
 def search(downloads: Path, query: str) -> list[dict]:
-    """The transcripts that hold every word of query, at most MAX_HITS."""
+    """The downloaded files whose title and transcript hold every word of query, at most MAX_HITS."""
     words = search_words(query)
     if not words:
         return []
     hits = []
-    for media in media_files(downloads):
-        text_file = media.with_suffix(".txt")
-        if not text_file.is_file():
-            continue
-        text = text_file.read_text(encoding="utf-8", errors="replace")
-        lower = text.lower()
-        if all(word in lower for word in words):
-            path = shown(downloads, media)
-            hits.append(
-                {
-                    "title": media_title(media),
-                    "text": snippet(text, words[0]),
-                    "href": transcript_href(path),
-                }
-            )
+    for path in downloaded_files(downloads, EVERY_KIND):
+        hit = search_hit(downloads, path, words)
+        if hit is not None:
+            hits.append(hit)
             if len(hits) == MAX_HITS:
                 break
     return hits
+
+
+def download_day(path: Path) -> date:
+    """The day on which the file came, in the local time of the machine."""
+    return datetime.fromtimestamp(path.stat().st_mtime).date()
+
+
+def timeline_item(downloads: Path, path: Path, day: date) -> dict:
+    shown_path = shown(downloads, path)
+    return {
+        "date": day.isoformat(),
+        "title": media_title(path),
+        "text": shown_path,
+        "href": download_href(shown_path),
+    }
+
+
+def timeline(downloads: Path, first: date, last: date) -> list[dict]:
+    """The downloaded files of the days first to last, newest first, at most MAX_TIMELINE_ITEMS."""
+    items = []
+    for path in downloaded_files(downloads, EVERY_KIND):
+        day = download_day(path)
+        if first <= day <= last:
+            items.append(timeline_item(downloads, path, day))
+            if len(items) == MAX_TIMELINE_ITEMS:
+                break
+    return items
 
 
 def model_list(models: Path) -> list[dict]:

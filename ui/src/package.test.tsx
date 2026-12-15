@@ -13,11 +13,13 @@ describe("the UI package of reelbox", () => {
     expect(navGroup.id).toBe("reelbox");
     expect(routes.map((route) => route.path)).toEqual([
       "",
+      "downloads",
       "jobs",
       "transcripts",
     ]);
     expect(navGroup.items.map((item) => item.href)).toEqual([
       "",
+      "downloads",
       "jobs",
       "transcripts",
     ]);

@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Reelbox",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "description": "HTTP API of reelbox. The command routes run one ./reelbox command each and answer when it ends. The OrgMe routes follow contract version 4 of rbe/orgme-contract: GET /health, jobs for downloads, transcripts, and models, the list of allowed hosts, the media files, and the transcript search (docs/adr/ADR-2026-12-14-vyu.md). When ORGME_TOKEN_FILE is set, every route needs the bearer token. Requests do not carry cookies."
   },
   "servers": [
@@ -656,7 +656,7 @@
     "/media": {
       "get": {
         "operationId": "listMedia",
-        "summary": "Video and audio files of the downloads folder, newest first.",
+        "summary": "Video, audio, and image files of the downloads folder, newest first.",
         "responses": {
           "200": {
             "description": "The files.",
@@ -672,6 +672,96 @@
             "$ref": "#/components/responses/Error"
           },
           "405": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/media/file": {
+      "get": {
+        "operationId": "mediaFile",
+        "summary": "The bytes of one downloaded video, audio, or image file. A Range header with one range gets that part.",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "description": "The file, relative to the downloads folder.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "required": false,
+            "description": "One range of bytes, as bytes=first-last.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole file.",
+            "content": {
+              "video/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The asked part of the file, named in Content-Range.",
+            "content": {
+              "video/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "416": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -722,7 +812,7 @@
     "/search": {
       "get": {
         "operationId": "search",
-        "summary": "Transcripts that hold every word of q, at most 20. href is relative to the mount place of the UI package.",
+        "summary": "Downloaded files whose title and transcript hold every word of q, at most 20. href is relative to the mount place of the UI package.",
         "parameters": [
           {
             "name": "q",
@@ -742,6 +832,57 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SearchHits"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/timeline": {
+      "get": {
+        "operationId": "timeline",
+        "summary": "Downloaded files of the days from to to, by the day they came, newest first, at most 200 (rule 14 of rbe/orgme-contract).",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "The first day, as YYYY-MM-DD.",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "minLength": 10
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "The last day, as YYYY-MM-DD.",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "minLength": 10
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The items.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelineItems"
                 }
               }
             }
@@ -1324,13 +1465,17 @@
           },
           "search": {
             "type": "boolean"
+          },
+          "timeline": {
+            "type": "boolean"
           }
         },
         "required": [
           "name",
           "version",
           "contract",
-          "search"
+          "search",
+          "timeline"
         ]
       },
       "JobStarted": {
@@ -1507,6 +1652,14 @@
           "title": {
             "type": "string"
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "video",
+              "audio",
+              "image"
+            ]
+          },
           "size": {
             "type": "integer",
             "minimum": 0
@@ -1522,6 +1675,7 @@
         "required": [
           "path",
           "title",
+          "kind",
           "size",
           "modified",
           "transcript"
@@ -1652,6 +1806,48 @@
         "required": [
           "models",
           "host"
+        ]
+      },
+      "TimelineItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "minLength": 10
+          },
+          "title": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "href": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "date",
+          "title",
+          "text",
+          "href"
+        ]
+      },
+      "TimelineItems": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineItem"
+            }
+          }
+        },
+        "required": [
+          "items"
         ]
       }
     },

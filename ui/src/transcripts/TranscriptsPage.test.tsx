@@ -14,6 +14,7 @@ afterEach(() => vi.unstubAllGlobals());
 const item = {
   path: "Youtube/ada/talk [x].mp4",
   title: "talk",
+  kind: "video",
   size: 10,
   modified: 1765740000,
   transcript: true,
@@ -105,7 +106,7 @@ describe("the Transcripts page", () => {
     });
     render(<TranscriptsPackagePage apiBase="/api" />);
     await userEvent.type(
-      await screen.findByLabelText("Search the transcripts"),
+      await screen.findByLabelText("Search titles and transcripts"),
       "hello world",
     );
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
@@ -123,6 +124,20 @@ describe("the Transcripts page", () => {
     });
     render(<TranscriptsPackagePage apiBase="/api" />);
     expect(await screen.findByText(/has no video or audio file/)).toBeVisible();
+  });
+
+  it("lists no image, because Whisper transcribes only video and audio", async () => {
+    fakeApi({
+      "GET /media": {
+        body: {
+          items: [{ ...item, path: "p.jpg", title: "p", kind: "image" }],
+        },
+      },
+      "GET /models": { body: models },
+    });
+    render(<TranscriptsPackagePage apiBase="/api" />);
+    expect(await screen.findByText(/has no video or audio file/)).toBeVisible();
+    expect(screen.queryByText("p")).toBeNull();
   });
 
   it("shows one transcript with ?path=", async () => {

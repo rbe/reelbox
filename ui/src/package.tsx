@@ -12,6 +12,7 @@ import { type ComponentType, useMemo } from "react";
 import "@rbe/orgme-ui/tokens.css";
 import { ApiBase } from "./apiBase";
 import { DownloadPage } from "./download/DownloadPage";
+import { DownloadedPage } from "./downloaded/DownloadedPage";
 import { JobsPage } from "./jobs/JobsPage";
 import { type Translate, translator } from "./language";
 import { LanguageSwitch, useLanguage } from "./LanguageSwitch";
@@ -39,12 +40,14 @@ function packagePage(
 }
 
 export const DownloadPackagePage = packagePage(DownloadPage);
+export const DownloadedPackagePage = packagePage(DownloadedPage);
 export const JobsPackagePage = packagePage(JobsPage);
 export const TranscriptsPackagePage = packagePage(TranscriptsPage);
 
 /** The pages of reelbox. Each path is relative to the mount place. */
 export const routes: SubsystemRoute[] = [
   { path: "", Page: DownloadPackagePage },
+  { path: "downloads", Page: DownloadedPackagePage },
   { path: "jobs", Page: JobsPackagePage },
   { path: "transcripts", Page: TranscriptsPackagePage },
 ];
@@ -55,6 +58,7 @@ export const navGroup: SubsystemNavGroup = {
   title: "Reelbox",
   items: [
     { id: "reelbox-download", label: "Download", href: "" },
+    { id: "reelbox-downloads", label: "Heruntergeladen", href: "downloads" },
     { id: "reelbox-jobs", label: "Aufträge", href: "jobs" },
     { id: "reelbox-transcripts", label: "Transkripte", href: "transcripts" },
   ],

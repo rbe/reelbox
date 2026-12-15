@@ -198,5 +198,9 @@ def validate_response(
     if key not in responses:
         return [f"response status {status} is not in the OpenAPI document"]
     response = follow(spec, responses[key])
-    schema = response["content"]["application/json"]["schema"]
-    return validate_instance(spec, schema, body, "$")
+    content = response["content"]
+    if "application/json" not in content:
+        if isinstance(body, (bytes, str)):
+            return []
+        return [f"{method} {path} {key} answers the bytes of a file, not JSON"]
+    return validate_instance(spec, content["application/json"]["schema"], body, "$")
