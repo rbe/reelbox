@@ -72,11 +72,13 @@ RUN chmod 755 /usr/local/bin/reelbox-entrypoint /usr/local/bin/reelbox-transcrib
 # and reelbox-transcribe in this container, without Podman.
 COPY package.json /opt/reelbox/package.json
 COPY shared/__init__.py shared/validate_openapi.py shared/openapi.json /opt/reelbox/shared/
-COPY server/__init__.py server/__main__.py server/api.py server/tls.py server/subsystem.py \
-    server/allowed_hosts.py server/jobs.py server/job_commands.py server/library.py \
-    /opt/reelbox/server/
+# server/*.py copies every module of the API, so a new module needs no new
+# line here. tests/test_image_files.py checks that each module that the API
+# imports is copied. The import below fails the build if one is missing.
+COPY server/*.py /opt/reelbox/server/
 COPY server/config/yt-dlp.conf /opt/reelbox/server/config/yt-dlp.conf
 COPY server/image/transcribe.py /opt/reelbox/server/image/transcribe.py
+RUN cd /opt/reelbox && python -c 'import server.api; print("server.api")'
 
 WORKDIR /downloads
 VOLUME ["/downloads"]

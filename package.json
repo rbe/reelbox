@@ -1,6 +1,6 @@
 {
   "name": "reelbox",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "The UI package of reelbox for OrgMe (docs/adr/ADR-2026-12-14-vyu.md). The tools of the pages are in ui/package.json.",
   "private": true,
   "type": "module",
