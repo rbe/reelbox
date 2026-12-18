@@ -63,3 +63,8 @@
 progress {
   width: 100%;
 }
+.reelbox-send {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}

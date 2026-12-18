@@ -342,6 +342,13 @@
       "valid": true
     },
     {
+      "name": "export",
+      "path": "/export",
+      "method": "get",
+      "body": {},
+      "valid": true
+    },
+    {
       "name": "allowed hosts",
       "path": "/settings/allowed-hosts",
       "method": "get",
@@ -589,7 +596,8 @@
         "version": "1.1.0",
         "contract": 4,
         "search": true,
-        "timeline": true
+        "timeline": true,
+        "export": true
       },
       "valid": true
     },
@@ -603,7 +611,8 @@
         "version": "1.1.0",
         "contract": 4,
         "search": true,
-        "timeline": true
+        "timeline": true,
+        "export": true
       },
       "valid": false
     },
@@ -617,7 +626,8 @@
         "version": "1.1.0",
         "contract": 3,
         "search": true,
-        "timeline": true
+        "timeline": true,
+        "export": true
       },
       "valid": false
     },
@@ -916,6 +926,58 @@
             "href": "downloads?path=Youtube/ada/talk%20%5Bx%5D.mp4"
           }
         ]
+      },
+      "valid": false
+    },
+    {
+      "name": "export",
+      "path": "/export",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "title": "talk",
+        "files": [
+          {
+            "name": "talk [x].mp4",
+            "href": "/media/file?path=Youtube/ada/talk%20%5Bx%5D.mp4",
+            "size": 2048
+          },
+          {
+            "name": "talk [x].txt",
+            "href": "/media/file?path=Youtube/ada/talk%20%5Bx%5D.txt",
+            "size": 6
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "export file needs href",
+      "path": "/export",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "title": "talk",
+        "files": [
+          {
+            "name": "talk [x].mp4",
+            "size": 2048
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "health needs export",
+      "path": "/health",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "name": "reelbox",
+        "version": "1.1.0",
+        "contract": 4,
+        "search": true,
+        "timeline": true
       },
       "valid": false
     },

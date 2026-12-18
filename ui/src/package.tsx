@@ -16,23 +16,26 @@ import { DownloadedPage } from "./downloaded/DownloadedPage";
 import { JobsPage } from "./jobs/JobsPage";
 import { type Translate, translator } from "./language";
 import { LanguageSwitch, useLanguage } from "./LanguageSwitch";
+import { SendTo } from "./sendTo";
 import { TranscriptsPage } from "./transcripts/TranscriptsPage";
 import "./styles.css";
 
-// One page of the package: the API of the shell, the switch between German
-// and English, and the page. The shell owns the navigation and the body.
+// One page of the package: the API of the shell, the targets to send to, the
+// switch between German and English, and the page. The shell owns the navigation and the body.
 function packagePage(
   Page: ComponentType<{ t: Translate }>,
 ): ComponentType<SubsystemPageProps> {
-  function PackagePage({ apiBase }: SubsystemPageProps) {
+  function PackagePage({ apiBase, sendTo }: SubsystemPageProps) {
     const [language, choose] = useLanguage();
     const t = useMemo(() => translator(language), [language]);
     return (
       <ApiBase.Provider value={apiBase}>
-        <div className="reelbox-ui" lang={language}>
-          <LanguageSwitch language={language} choose={choose} t={t} />
-          <Page t={t} />
-        </div>
+        <SendTo.Provider value={sendTo}>
+          <div className="reelbox-ui" lang={language}>
+            <LanguageSwitch language={language} choose={choose} t={t} />
+            <Page t={t} />
+          </div>
+        </SendTo.Provider>
       </ApiBase.Provider>
     );
   }

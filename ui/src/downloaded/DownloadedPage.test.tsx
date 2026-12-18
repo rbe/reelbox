@@ -1,9 +1,10 @@
 // id: ADR-2026-12-14-vyu
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeApi } from "../fakeApi";
 import { DownloadedPackagePage } from "../package";
-import { megabytes } from "./DownloadedPage";
+import { megabytes, toggled } from "./DownloadedPage";
 
 beforeEach(() => {
   window.localStorage.setItem("reelbox.language", "en");
@@ -116,6 +117,84 @@ describe("the Downloaded page", () => {
     expect(
       await screen.findByText(/has no video, audio, or image file/),
     ).toBeVisible();
+  });
+
+  it("shows no selection when the shell gives no target", async () => {
+    fakeApi({ "GET /media": { body: { items: [video] } } });
+    render(<DownloadedPackagePage apiBase="/api" />);
+    await screen.findByRole("link", { name: "Open talk" });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Send to/ })).toBeNull();
+    const empty = { targets: [], send: vi.fn() };
+    render(<DownloadedPackagePage apiBase="/api" sendTo={empty} />);
+    await screen.findAllByRole("link", { name: "Open talk" });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("sends the selected files only when the owner presses the button", async () => {
+    fakeApi({ "GET /media": { body: { items: [video, song, photo] } } });
+    const send = vi.fn(async () => ({
+      sent: [
+        {
+          path: video.path,
+          title: "talk",
+          href: "/subsystems/emailtodisk/unit?path=t",
+        },
+      ],
+      problems: [{ path: "p.jpg", detail: "The target refused it." }],
+    }));
+    const sendTo = {
+      targets: [{ name: "emailtodisk", title: "emailtodisk" }],
+      send,
+    };
+    render(<DownloadedPackagePage apiBase="/api" sendTo={sendTo} />);
+    const button = await screen.findByRole("button", {
+      name: "Send to emailtodisk",
+    });
+    expect(button).toBeDisabled();
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Select talk" }),
+    );
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select p" }));
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByText("Selected files: 2")).toBeVisible();
+    await userEvent.click(button);
+    expect(send).toHaveBeenCalledWith("emailtodisk", [video.path, "p.jpg"]);
+    expect(await screen.findByText("Sent files: 1")).toBeVisible();
+    expect(screen.getByRole("link", { name: "talk" })).toHaveAttribute(
+      "href",
+      "/subsystems/emailtodisk/unit?path=t",
+    );
+    expect(
+      screen.getByText("p.jpg was not sent: The target refused it."),
+    ).toBeVisible();
+    expect(screen.getByText("Selected files: 0")).toBeVisible();
+  });
+
+  it("shows the text of a failed send", async () => {
+    fakeApi({ "GET /media": { body: { items: [video] } } });
+    const send = vi.fn(async () => {
+      throw new Error("emailtodisk did not answer.");
+    });
+    const sendTo = {
+      targets: [{ name: "emailtodisk", title: "emailtodisk" }],
+      send,
+    };
+    render(<DownloadedPackagePage apiBase="/api" sendTo={sendTo} />);
+    await userEvent.click(
+      await screen.findByRole("checkbox", { name: "Select talk" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Send to emailtodisk" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "OrgMe did not send the files: emailtodisk did not answer.",
+    );
+  });
+
+  it("adds a path once and removes it on the second toggle", () => {
+    expect(toggled([], "a")).toEqual(["a"]);
+    expect(toggled(["a", "b"], "a")).toEqual(["b"]);
   });
 
   it("shows the size in MB with one decimal", () => {

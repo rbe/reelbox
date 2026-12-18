@@ -290,6 +290,16 @@ def get_transcript(service: Service, query: str) -> dict[str, Any]:
         raise ApiError(404, "not_found", "This file has no transcript.") from exc
 
 
+def get_export(service: Service, query: str) -> dict[str, Any]:
+    path = query_value(query, "path")
+    try:
+        return library.export_record(service.folders.downloads, path)
+    except library.PathRefused as exc:
+        raise ApiError(400, "bad_request", str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise ApiError(404, "not_found", "No such file.") from exc
+
+
 def get_search(service: Service, query: str) -> dict[str, Any]:
     text = query_value(query, "q")
     if not text.strip():
@@ -339,6 +349,7 @@ GET_ROUTES = {
     "/media": get_media,
     "/transcripts/text": get_transcript,
     "/search": get_search,
+    "/export": get_export,
     "/timeline": get_timeline,
     "/settings/allowed-hosts": get_allowed_hosts,
     "/models": get_models,

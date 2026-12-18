@@ -1,5 +1,5 @@
 import { Badge, Card, EmptyState, PageHead } from "@rbe/orgme-ui";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import {
   type MediaItem,
   downloadHref,
@@ -10,7 +10,9 @@ import {
 import { useApiBase } from "../apiBase";
 import type { Translate } from "../language";
 import { Problem } from "../Problem";
+import { useSendTo } from "../sendTo";
 import { useLoad } from "../useLoad";
+import { SendBar } from "./SendBar";
 
 function chosenPath(): string {
   return new URLSearchParams(window.location.search).get("path")?.trim() ?? "";
@@ -27,11 +29,14 @@ export function downloadDay(modified: number): string {
 }
 
 // The Downloaded page: every downloaded file, newest first. With ?path= it
-// shows one file with its player and its transcript.
+// shows one file with its player and its transcript. When the shell gives
+// targets, the owner selects files and sends them to another subsystem.
 export function DownloadedPage({ t }: { t: Translate }) {
   const apiBase = useApiBase();
+  const sendTo = useSendTo();
   const load = useCallback(() => listMedia(apiBase), [apiBase]);
   const media = useLoad(load);
+  const [selected, setSelected] = useState<string[]>([]);
   const path = chosenPath();
   if (path) {
     const item = media.data?.find((entry) => entry.path === path);
@@ -64,10 +69,28 @@ export function DownloadedPage({ t }: { t: Translate }) {
         {media.data?.length === 0 && (
           <EmptyState>{t("noDownloads")}</EmptyState>
         )}
+        {media.data && media.data.length > 0 && sendTo && (
+          <SendBar
+            sendTo={sendTo}
+            selected={selected}
+            sent={() => setSelected([])}
+            t={t}
+          />
+        )}
         {media.data && media.data.length > 0 && (
           <ul className="reelbox-list">
             {media.data.map((entry) => (
-              <DownloadRow key={entry.path} item={entry} t={t} />
+              <DownloadRow
+                key={entry.path}
+                item={entry}
+                t={t}
+                selection={
+                  sendTo && {
+                    chosen: selected.includes(entry.path),
+                    toggle: () => setSelected(toggled(selected, entry.path)),
+                  }
+                }
+              />
             ))}
           </ul>
         )}
@@ -76,9 +99,37 @@ export function DownloadedPage({ t }: { t: Translate }) {
   );
 }
 
-function DownloadRow({ item, t }: { item: MediaItem; t: Translate }) {
+/** paths with path added, or without it when it was there. */
+export function toggled(paths: string[], path: string): string[] {
+  return paths.includes(path)
+    ? paths.filter((entry) => entry !== path)
+    : [...paths, path];
+}
+
+interface Selection {
+  chosen: boolean;
+  toggle: () => void;
+}
+
+function DownloadRow({
+  item,
+  t,
+  selection,
+}: {
+  item: MediaItem;
+  t: Translate;
+  selection: Selection | undefined;
+}) {
   return (
     <li>
+      {selection && (
+        <input
+          type="checkbox"
+          checked={selection.chosen}
+          onChange={selection.toggle}
+          aria-label={t("selectDownload", { title: item.title })}
+        />
+      )}
       <span className="reelbox-grow reelbox-title">
         <a
           href={downloadHref(item.path)}
