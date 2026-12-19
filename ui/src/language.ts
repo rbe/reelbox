@@ -98,6 +98,13 @@ const TEXTS = {
     transcriptTitle: "Transcript",
     openTranscriptsPage: "Make a transcript on the Transcripts page.",
     fileGone: "This file is not in the downloads folder.",
+    selectDownload: "Select {title}",
+    selectedCount: "Selected files: {count}",
+    sendTo: "Send to {title}",
+    sending: "Sending the selected files.",
+    sentCount: "Sent files: {count}",
+    sendProblem: "{path} was not sent: {detail}",
+    sendFailed: "OrgMe did not send the files: {detail}",
     size: "{size} MB",
   },
   de: {
@@ -194,6 +201,13 @@ const TEXTS = {
     openTranscriptsPage:
       "Erstellen Sie ein Transkript auf der Seite Transkripte.",
     fileGone: "Diese Datei ist nicht im Download-Ordner.",
+    selectDownload: "{title} auswählen",
+    selectedCount: "Ausgewählte Dateien: {count}",
+    sendTo: "An {title} senden",
+    sending: "Die ausgewählten Dateien werden gesendet.",
+    sentCount: "Gesendete Dateien: {count}",
+    sendProblem: "{path} wurde nicht gesendet: {detail}",
+    sendFailed: "OrgMe hat die Dateien nicht gesendet: {detail}",
     size: "{size} MB",
   },
 } as const;

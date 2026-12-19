@@ -109,6 +109,7 @@ def health_body() -> dict:
         "contract": CONTRACT_VERSION,
         "search": True,
         "timeline": True,
+        "export": True,
     }
 
 

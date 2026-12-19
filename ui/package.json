@@ -7,7 +7,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@rbe/orgme-contract": "github:rbe/orgme-contract#42d1088",
+    "@rbe/orgme-contract": "github:rbe/orgme-contract#0b39016",
     "@rbe/orgme-ui": "github:rbe/orgme-ui#v0.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

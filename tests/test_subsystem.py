@@ -205,8 +205,19 @@ class LibraryTests(unittest.TestCase):
             library.downloaded_file(self.downloads, "Youtube/ada/photo.jpg").name,
             "photo.jpg",
         )
+        self.assertEqual(
+            library.downloaded_file(
+                self.downloads, "Youtube/ada/Talk one [abc].txt"
+            ).name,
+            "Talk one [abc].txt",
+        )
+        (self.downloads / "Youtube" / "ada" / "notes.txt").write_text("x")
         with self.assertRaises(library.PathRefused):
-            library.downloaded_file(self.downloads, "Youtube/ada/Talk one [abc].txt")
+            library.downloaded_file(self.downloads, "Youtube/ada/notes.txt")
+        with self.assertRaises(library.PathRefused):
+            library.downloaded_file(
+                self.downloads, "Youtube/ada/Talk one [abc].info.json"
+            )
         with self.assertRaises(FileNotFoundError):
             library.downloaded_file(self.downloads, "Youtube/ada/gone.mp4")
         with self.assertRaises(library.PathRefused):
@@ -412,6 +423,7 @@ class PodApiTests(unittest.TestCase):
                 "contract": 4,
                 "search": True,
                 "timeline": True,
+                "export": True,
             },
         )
         self.assertNotIn(TOKEN, json.dumps(payload))
@@ -536,6 +548,31 @@ class PodApiTests(unittest.TestCase):
         self.assertEqual(status, 400)
         status, _body, _ = self.fetch_bytes("/media/file?path=a%2Fgone.mp4", {})
         self.assertEqual(status, 404)
+
+    def test_the_export_route_gives_the_file_and_its_transcripts(self):
+        """id: ADR-2026-12-14-vyu"""
+        media = write_media(self.folders.downloads, "a/Talk [x].mp4", "Ein Satz.")
+        media.with_suffix(".vtt").write_text("WEBVTT\n", encoding="utf-8")
+        status, payload, _ = self.call("GET", "/export?path=a%2FTalk%20%5Bx%5D.mp4")
+        self.assertEqual(status, 200)
+        self.assert_contract("/export", "get", 200, payload)
+        self.assertEqual(payload["title"], "Talk")
+        self.assertEqual(
+            [(item["name"], item["size"]) for item in payload["files"]],
+            [("Talk [x].mp4", 1), ("Talk [x].txt", 9), ("Talk [x].vtt", 7)],
+        )
+        status, body, headers = self.fetch_bytes(payload["files"][1]["href"], {})
+        self.assertEqual((status, body), (200, "Ein Satz.".encode()))
+        self.assertEqual(headers["Content-Type"], "text/plain; charset=utf-8")
+        for query, expected in (
+            ("", 400),
+            ("?path=..%2Fx.mp4", 400),
+            ("?path=a%2FTalk%20%5Bx%5D.txt", 400),
+            ("?path=a%2Fgone.mp4", 404),
+        ):
+            status, payload, _ = self.call("GET", f"/export{query}")
+            self.assertEqual(status, expected, query)
+            self.assert_contract("/export", "get", expected, payload)
 
     def test_the_timeline_route_takes_two_days(self):
         """id: ADR-2026-12-14-vyu"""

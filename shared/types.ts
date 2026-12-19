@@ -300,7 +300,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The bytes of one downloaded video, audio, or image file. A Range header with one range gets that part. */
+        /** The bytes of one downloaded video, audio, image, or transcript file. A Range header with one range gets that part. */
         get: operations["mediaFile"];
         put?: never;
         post?: never;
@@ -353,6 +353,23 @@ export interface paths {
         };
         /** Downloaded files of the days from to to, by the day they came, newest first, at most 200 (rule 14 of rbe/orgme-contract). */
         get: operations["timeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The files of one downloaded file for another subsystem: the file and its transcripts (rule 15 of rbe/orgme-contract). */
+        get: operations["exportRecord"];
         put?: never;
         post?: never;
         delete?: never;
@@ -513,6 +530,7 @@ export interface components {
             contract: number;
             search: boolean;
             timeline: boolean;
+            export: boolean;
         };
         JobStarted: {
             id: string;
@@ -595,6 +613,15 @@ export interface components {
         };
         TimelineItems: {
             items: components["schemas"]["TimelineItem"][];
+        };
+        ExportFile: {
+            name: string;
+            href: string;
+            size: number;
+        };
+        ExportRecord: {
+            title: string;
+            files: components["schemas"]["ExportFile"][];
         };
     };
     responses: {
@@ -1106,6 +1133,8 @@ export interface operations {
                     "video/*": string;
                     "audio/*": string;
                     "image/*": string;
+                    /** Format: binary */
+                    "text/*": unknown;
                 };
             };
             /** @description The asked part of the file, named in Content-Range. */
@@ -1117,6 +1146,8 @@ export interface operations {
                     "video/*": string;
                     "audio/*": string;
                     "image/*": string;
+                    /** Format: binary */
+                    "text/*": unknown;
                 };
             };
             400: components["responses"]["Error"];
@@ -1204,6 +1235,33 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            405: components["responses"]["Error"];
+        };
+    };
+    exportRecord: {
+        parameters: {
+            query: {
+                /** @description The video, audio, or image file, relative to the downloads folder. */
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The record. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportRecord"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             405: components["responses"]["Error"];
         };
     };

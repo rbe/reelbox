@@ -48,7 +48,14 @@ CONTENT_TYPES = {
     ".png": "image/png",
     ".webp": "image/webp",
     ".gif": "image/gif",
+    ".txt": "text/plain; charset=utf-8",
+    ".vtt": "text/vtt; charset=utf-8",
 }
+#: Suffixes of the transcript files that server/image/transcribe.py writes
+#: beside a video or audio file.
+TRANSCRIPT_SUFFIXES = (".txt", ".vtt")
+#: The most files of GET /export (rule 15 of rbe/orgme-contract).
+MAX_EXPORT_FILES = 20
 #: Whisper models that the page offers, smallest first.
 OFFERED_MODELS = ("tiny", "base", "small", "medium", "large-v3", "turbo")
 
@@ -143,13 +150,25 @@ def media_list(downloads: Path) -> list[dict]:
 
 
 def downloaded_file(downloads: Path, raw: str) -> Path:
-    """The video, audio, or image file that raw names, for GET /media/file."""
+    """The video, audio, image, or transcript file that raw names, for GET /media/file."""
     path = relative_media(downloads, raw)
-    if media_kind(path) is None:
-        raise PathRefused("The path must name a video, audio, or image file.")
+    if media_kind(path) is None and not is_transcript(path):
+        raise PathRefused(
+            "The path must name a video, audio, image, or transcript file."
+        )
     if not path.is_file():
         raise FileNotFoundError(raw)
     return path
+
+
+def is_transcript(path: Path) -> bool:
+    """True when path is a .txt or .vtt file beside a video or audio file of the same stem."""
+    if path.suffix.lower() not in TRANSCRIPT_SUFFIXES or not path.parent.is_dir():
+        return False
+    return any(
+        sibling.stem == path.stem and media_kind(sibling) in {"video", "audio"}
+        for sibling in path.parent.iterdir()
+    )
 
 
 def content_type(path: Path) -> str:
@@ -260,6 +279,34 @@ def timeline(downloads: Path, first: date, last: date) -> list[dict]:
             if len(items) == MAX_TIMELINE_ITEMS:
                 break
     return items
+
+
+def file_href(downloads: Path, path: Path) -> str:
+    """The route of the API that answers the bytes of path."""
+    return "/media/file?path=" + urllib.parse.quote(shown(downloads, path), safe="/")
+
+
+def export_file(downloads: Path, path: Path) -> dict:
+    return {
+        "name": path.name,
+        "href": file_href(downloads, path),
+        "size": path.stat().st_size,
+    }
+
+
+def export_record(downloads: Path, raw: str) -> dict:
+    """The downloaded file that raw names and its transcripts, for GET /export."""
+    media = relative_media(downloads, raw)
+    if media_kind(media) is None:
+        raise PathRefused("The path must name a video, audio, or image file.")
+    if not media.is_file():
+        raise FileNotFoundError(raw)
+    beside = [media.with_suffix(suffix) for suffix in TRANSCRIPT_SUFFIXES]
+    files = [media] + [path for path in beside if path.is_file()]
+    return {
+        "title": media_title(media),
+        "files": [export_file(downloads, path) for path in files[:MAX_EXPORT_FILES]],
+    }
 
 
 def model_list(models: Path) -> list[dict]:
