@@ -18,7 +18,7 @@ proposals: []
 
 [ADR-2026-12-14-vyu](../adr/ADR-2026-12-14-vyu.md) changed: `GET /export`, transcripts on `GET /media/file`, health `export`, checkboxes and send buttons from the prop `sendTo`. Version 1.3.0.
 
-Temporary (until rbe/orgme-contract#44): `ui/` pins commit 85d3c20 of rules 15 and 16. After tag `v0.7.0`, the pin moves to the tag.
+`ui/` pins commit 0b39016, the merge of rbe/orgme-contract#44 on its main branch. A later change moves the pin to tag `v0.7.0`.
 
 ## Review
 
