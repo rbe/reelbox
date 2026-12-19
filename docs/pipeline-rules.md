@@ -27,6 +27,12 @@ Tag `v1.0.0` on `main` only after this workflow is the workflow on `main`. Then 
 
 Each entry names the shared rule, what differs, and why.
 
+### The host port of the HTTP API
+
+- Shared rule: `make run` and the launcher bind `HOST_PORT`, which the project sets in its `Makefile` (R-115 of RalfSkills).
+- Difference: the `Makefile` sets no `HOST_PORT`. The HTTP API `python3 -m server` runs on the host and binds `127.0.0.1:8450`. `HOST_PORT` in `server/subsystem.py` holds 8450, and `REELBOX_HTTP_PORT` changes it.
+- Why: the API runs `./reelbox` commands on the host, and each command starts its own container with Podman. No other project uses host port 8450.
+
 ### The job `yt-dlp-update`
 
 - Shared rule: the jobs of `r-github-pipeline` are `setup`, `build`, `test`, `publish-container`, `skills-update`, and `report`.
