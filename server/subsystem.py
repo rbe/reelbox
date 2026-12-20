@@ -110,6 +110,7 @@ def health_body() -> dict:
         "search": True,
         "timeline": True,
         "export": True,
+        "tools": True,
     }
 
 

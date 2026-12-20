@@ -18,7 +18,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from server import api, job_commands, library, subsystem  # noqa: E402
+from server import api, job_commands, library, subsystem, tools  # noqa: E402
 from server.allowed_hosts import (  # noqa: E402
     HostListInvalid,
     host_allowed,
@@ -424,9 +424,57 @@ class PodApiTests(unittest.TestCase):
                 "search": True,
                 "timeline": True,
                 "export": True,
+                "tools": True,
             },
         )
         self.assertNotIn(TOKEN, json.dumps(payload))
+
+    def test_the_tools_answer_the_contract(self):
+        """id: ADR-2026-12-14-vyu"""
+        status, payload, _ = self.call("GET", "/tools")
+        self.assertEqual(status, 200)
+        self.assert_contract("/tools", "get", 200, payload)
+        names = [tool["name"] for tool in payload["tools"]]
+        self.assertEqual(len(names), len(set(names)))
+        external = [tool["name"] for tool in payload["tools"] if tool["external"]]
+        self.assertEqual(external, ["download"])
+        status, _payload, _ = self.call("GET", "/tools", token=None)
+        self.assertEqual(status, 401)
+
+    def test_each_tool_names_a_route_and_its_arguments(self):
+        """id: ADR-2026-12-14-vyu"""
+        for tool in tools.TOOLS:
+            with self.subTest(tool=tool["name"]):
+                operation = self.spec["paths"][tool["path"]][tool["method"].lower()]
+                accepted = self.accepted_arguments(tool, operation)
+                given = set(tool["input"]["properties"])
+                self.assertLessEqual(given, accepted)
+                required = set(tool["input"].get("required", []))
+                self.assertLessEqual(required, given)
+                for part in tool["path"].split("/"):
+                    if part.startswith("{"):
+                        self.assertIn(part.strip("{}"), required)
+
+    def accepted_arguments(self, tool, operation):
+        """The names a route takes: path and query parameters, or the body."""
+        names = {p["name"] for p in operation.get("parameters", [])}
+        names |= {
+            part.strip("{}") for part in tool["path"].split("/") if part.startswith("{")
+        }
+        body = operation.get("requestBody")
+        if body:
+            ref = body["content"]["application/json"]["schema"]["$ref"]
+            schema = self.spec["components"]["schemas"][ref.rsplit("/", 1)[1]]
+            names |= set(schema["properties"])
+        return names
+
+    def test_a_tool_of_kind_read_does_not_post(self):
+        """id: ADR-2026-12-14-vyu"""
+        for tool in tools.TOOLS:
+            if tool["kind"] == "read":
+                self.assertEqual(tool["method"], "GET", tool["name"])
+            else:
+                self.assertNotEqual(tool["method"], "GET", tool["name"])
 
     def test_the_command_routes_are_not_served_in_pod_mode(self):
         """id: ADR-2026-12-14-vyu"""
