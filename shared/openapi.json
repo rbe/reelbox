@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Reelbox",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "description": "HTTP API of reelbox. The command routes run one ./reelbox command each and answer when it ends. The OrgMe routes follow contract version 4 of rbe/orgme-contract: GET /health, jobs for downloads, transcripts, and models, the list of allowed hosts, the media files, and the transcript search (docs/adr/ADR-2026-12-14-vyu.md). When ORGME_TOKEN_FILE is set, every route needs the bearer token. Requests do not carry cookies."
   },
   "servers": [
@@ -1011,6 +1011,30 @@
         }
       }
     },
+    "/tools": {
+      "get": {
+        "operationId": "listTools",
+        "summary": "The tools that the OrgMe assistant and /mcp may call (rule 17 of rbe/orgme-contract). A download is external.",
+        "responses": {
+          "200": {
+            "description": "The tools.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/models": {
       "get": {
         "operationId": "listModels",
@@ -1521,6 +1545,9 @@
           },
           "export": {
             "type": "boolean"
+          },
+          "tools": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -1529,7 +1556,79 @@
           "contract",
           "search",
           "timeline",
-          "export"
+          "export",
+          "tools"
+        ]
+      },
+      "Tool": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "One tool for the OrgMe assistant and /mcp (rule 17 of rbe/orgme-contract).",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Matches ^[a-z][a-z0-9_]{0,39}$."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "At most 1000 characters."
+          },
+          "input": {
+            "type": "object",
+            "description": "A JSON Schema of type object for the arguments."
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "POST",
+              "PUT",
+              "DELETE"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A route of this file, starting with /."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write",
+              "delete"
+            ]
+          },
+          "external": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "input",
+          "method",
+          "path",
+          "kind",
+          "external"
+        ]
+      },
+      "ToolList": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tools": {
+            "type": "array",
+            "description": "At most 30 tools.",
+            "items": {
+              "$ref": "#/components/schemas/Tool"
+            }
+          }
+        },
+        "required": [
+          "tools"
         ]
       },
       "JobStarted": {

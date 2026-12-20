@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from server import allowed_hosts, job_commands, library
+from server import allowed_hosts, job_commands, library, tools
 from server.jobs import Job, JobQueue
 from server.media_range import ByteRange, RangeNotSatisfiable, requested_range
 from server.subsystem import (
@@ -343,8 +343,13 @@ def get_models(service: Service, query: str) -> dict[str, Any]:
     }
 
 
+def get_tools(service: Service, query: str) -> dict[str, Any]:
+    return tools.tool_list()
+
+
 GET_ROUTES = {
     "/health": get_health,
+    "/tools": get_tools,
     "/jobs": get_jobs,
     "/media": get_media,
     "/transcripts/text": get_transcript,

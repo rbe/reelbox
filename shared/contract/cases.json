@@ -381,6 +381,13 @@
       "method": "get",
       "body": {},
       "valid": true
+    },
+    {
+      "name": "tools",
+      "path": "/tools",
+      "method": "get",
+      "body": {},
+      "valid": true
     }
   ],
   "responses": [
@@ -597,7 +604,8 @@
         "contract": 4,
         "search": true,
         "timeline": true,
-        "export": true
+        "export": true,
+        "tools": true
       },
       "valid": true
     },
@@ -612,7 +620,8 @@
         "contract": 4,
         "search": true,
         "timeline": true,
-        "export": true
+        "export": true,
+        "tools": true
       },
       "valid": false
     },
@@ -627,7 +636,8 @@
         "contract": 3,
         "search": true,
         "timeline": true,
-        "export": true
+        "export": true,
+        "tools": true
       },
       "valid": false
     },
@@ -1074,6 +1084,55 @@
         "host": "huggingface.co"
       },
       "valid": true
+    },
+    {
+      "name": "tools",
+      "path": "/tools",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "tools": [
+          {
+            "name": "download",
+            "description": "Starts a download job.",
+            "input": {
+              "type": "object",
+              "required": ["url"],
+              "properties": {
+                "url": {
+                  "type": "string"
+                }
+              }
+            },
+            "method": "POST",
+            "path": "/jobs/download",
+            "kind": "write",
+            "external": true
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "a tool needs its external flag",
+      "path": "/tools",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "tools": [
+          {
+            "name": "list_media",
+            "description": "Lists the files.",
+            "input": {
+              "type": "object"
+            },
+            "method": "GET",
+            "path": "/media",
+            "kind": "read"
+          }
+        ]
+      },
+      "valid": false
     }
   ],
   "live": [

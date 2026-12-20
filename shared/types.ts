@@ -396,6 +396,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tools that the OrgMe assistant and /mcp may call (rule 17 of rbe/orgme-contract). A download is external. */
+        get: operations["listTools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/models": {
         parameters: {
             query?: never;
@@ -531,6 +548,27 @@ export interface components {
             search: boolean;
             timeline: boolean;
             export: boolean;
+            tools: boolean;
+        };
+        /** @description One tool for the OrgMe assistant and /mcp (rule 17 of rbe/orgme-contract). */
+        Tool: {
+            /** @description Matches ^[a-z][a-z0-9_]{0,39}$. */
+            name: string;
+            /** @description At most 1000 characters. */
+            description: string;
+            /** @description A JSON Schema of type object for the arguments. */
+            input: Record<string, never>;
+            /** @enum {string} */
+            method: "GET" | "POST" | "PUT" | "DELETE";
+            /** @description A route of this file, starting with /. */
+            path: string;
+            /** @enum {string} */
+            kind: "read" | "write" | "delete";
+            external: boolean;
+        };
+        ToolList: {
+            /** @description At most 30 tools. */
+            tools: components["schemas"]["Tool"][];
         };
         JobStarted: {
             id: string;
@@ -1311,6 +1349,28 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            405: components["responses"]["Error"];
+        };
+    };
+    listTools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tools. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolList"];
+                };
+            };
             401: components["responses"]["Error"];
             405: components["responses"]["Error"];
         };
