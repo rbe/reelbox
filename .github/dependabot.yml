@@ -1,0 +1,8 @@
+version: 2
+updates:
+  # The only ecosystem: the yt-dlp pin of the image (docs/adr/ADR-0006.md).
+  - package-ecosystem: pip
+    directory: /server/image
+    schedule:
+      interval: daily
+    open-pull-requests-limit: 1

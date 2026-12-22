@@ -7,13 +7,14 @@
 # executable. They are not an image you run to download anything. There is
 # no official yt-dlp download image.
 #
-# Pinned to a stable yt-dlp release so a rebuild is repeatable. Instagram
+# server/image/requirements.txt pins a stable yt-dlp release so a rebuild is
+# repeatable, and Dependabot moves that pin. Instagram
 # changes often; use `make build CHANNEL=nightly` when a reel that you can
 # open in a browser fails in this image.
 #
 #   make build
 #   make build CHANNEL=nightly
-#   make build ARGS="--build-arg YT_DLP_VERSION=2026.12.12"
+#   make build ARGS="--build-arg YT_DLP_VERSION=<version>"
 
 # ffmpeg and ffprobe come as static binaries from mwader/static-ffmpeg, one
 # image for linux/amd64 and linux/arm64. The Debian package ffmpeg pulled
@@ -41,11 +42,16 @@ RUN ln -s certs/ca-certificates.crt /etc/ssl/cert.pem \
 # yt-dlp changes most often, so it has the last install layer. A new pin or
 # channel rebuilds only this layer.
 ARG YT_DLP_CHANNEL=stable
-ARG YT_DLP_VERSION=2026.12.12
+# The stable channel installs the pin of the requirements file. A value of
+# YT_DLP_VERSION replaces that pin for one build.
+ARG YT_DLP_VERSION=
+COPY server/image/requirements.txt /tmp/yt-dlp-requirements.txt
 RUN if [ "$YT_DLP_CHANNEL" = "nightly" ]; then \
         pip install -q --no-cache-dir --pre "yt-dlp[default,curl-cffi,deno]"; \
-    else \
+    elif [ -n "$YT_DLP_VERSION" ]; then \
         pip install -q --no-cache-dir "yt-dlp[default,curl-cffi,deno]==${YT_DLP_VERSION}"; \
+    else \
+        pip install -q --no-cache-dir -r /tmp/yt-dlp-requirements.txt; \
     fi
 
 COPY server/plugins/instagram-saved/yt_dlp_plugins /etc/yt-dlp/plugins/instagram-saved/yt_dlp_plugins

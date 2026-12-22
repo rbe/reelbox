@@ -292,6 +292,13 @@ if grep -q 'cookies.txt' /tmp/reelbox-out; then
   fail "transcribe --force should not mount cookies"
 fi
 
+echo "make setup installs the yt-dlp pin of the requirements file"
+# id: ADR-0006
+pin=$(sed -n 's/^yt-dlp\[[^]]*\]==//p' "$ROOT/server/image/requirements.txt")
+[ -n "$pin" ] || fail "server/image/requirements.txt has no yt-dlp pin"
+( cd "$ROOT" && make -n _setup ) >/tmp/reelbox-out
+grep -qF "\"yt-dlp==$pin\"" /tmp/reelbox-out
+
 echo "make build runs podman build"
 ( cd "$ROOT" && make -n image && make -n image CHANNEL=nightly && make -n _setup ) >/tmp/reelbox-out
 grep -q 'podman build' /tmp/reelbox-out

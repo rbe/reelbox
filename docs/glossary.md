@@ -34,4 +34,4 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | transcribe | The command that writes a `.txt` file and a `.vtt` file beside each video or audio file, using faster-whisper on the CPU. | `server/image/transcribe.py` |
 | UI package | The pages of reelbox for OrgMe, exported as `reelbox/ui` by the root `package.json`. | `ui/src/package.tsx` |
 | XDG directories | The three directories for config, data with the cookie jars, and the yt-dlp cache, each named `reelbox`. | `server/reelbox` |
-| yt-dlp | The download program that the image pins in `Containerfile` and that never updates itself in the image. | `Containerfile` |
+| yt-dlp | The download program that the image pins in `server/image/requirements.txt` and that never updates itself in the image. | `server/image/requirements.txt` |
