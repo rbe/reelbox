@@ -268,6 +268,70 @@
       "valid": false
     },
     {
+      "name": "instagram sync job",
+      "path": "/jobs/sync",
+      "method": "post",
+      "body": {
+        "source": "instagram",
+        "username": "ada",
+        "collection": "My Reels",
+        "include": "all",
+        "limit": 50
+      },
+      "valid": true
+    },
+    {
+      "name": "youtube sync job",
+      "path": "/jobs/sync",
+      "method": "post",
+      "body": {
+        "source": "youtube",
+        "playlist": "liked"
+      },
+      "valid": true
+    },
+    {
+      "name": "sync job needs a source",
+      "path": "/jobs/sync",
+      "method": "post",
+      "body": {
+        "username": "ada"
+      },
+      "valid": false
+    },
+    {
+      "name": "sync job knows its sources",
+      "path": "/jobs/sync",
+      "method": "post",
+      "body": {
+        "source": "vimeo"
+      },
+      "valid": false
+    },
+    {
+      "name": "sync job has a limit of 500",
+      "path": "/jobs/sync",
+      "method": "post",
+      "body": {
+        "source": "youtube",
+        "limit": 501
+      },
+      "valid": false
+    },
+    {
+      "name": "sync job takes no yt-dlp options",
+      "path": "/jobs/sync",
+      "method": "post",
+      "body": {
+        "source": "youtube",
+        "extra": [
+          "--exec",
+          "x"
+        ]
+      },
+      "valid": false
+    },
+    {
       "name": "transcribe job",
       "path": "/jobs/transcribe",
       "method": "post",
@@ -712,6 +776,32 @@
       "valid": true
     },
     {
+      "name": "sync job state",
+      "path": "/jobs/{id}",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "id": "0123456789abcdef0123456789abcdef",
+        "kind": "sync",
+        "title": "Instagram: ada",
+        "state": "done",
+        "progress": 1.0,
+        "result": {
+          "exit_code": 101,
+          "new": 50,
+          "skipped": 12,
+          "failed": 1,
+          "limit_reached": true
+        },
+        "error": null,
+        "created": "2026-12-14T19:30:00+00:00",
+        "log": [
+          "[download]  42.0% of 10.00MiB"
+        ]
+      },
+      "valid": true
+    },
+    {
       "name": "job state done",
       "path": "/jobs/{id}",
       "method": "get",
@@ -821,6 +911,27 @@
       "body": {
         "error": "The host a.example is not in the list of allowed hosts.",
         "code": "host_not_allowed"
+      },
+      "valid": true
+    },
+    {
+      "name": "sync job queued",
+      "path": "/jobs/sync",
+      "method": "post",
+      "status": "202",
+      "body": {
+        "id": "0123456789abcdef0123456789abcdef"
+      },
+      "valid": true
+    },
+    {
+      "name": "sync without a login",
+      "path": "/jobs/sync",
+      "method": "post",
+      "status": "409",
+      "body": {
+        "error": "The Instagram login is missing.",
+        "code": "login_missing"
       },
       "valid": true
     },
@@ -1097,7 +1208,9 @@
             "description": "Starts a download job.",
             "input": {
               "type": "object",
-              "required": ["url"],
+              "required": [
+                "url"
+              ],
               "properties": {
                 "url": {
                   "type": "string"

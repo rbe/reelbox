@@ -24,13 +24,14 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | INCLUDE | The environment variable that selects Instagram media: `reels` (the default), `videos`, or `all`. | `server/reelbox` |
 | instagram-saved | The command that downloads the saved feed of the account that owns the Instagram cookie jar. | `server/plugins/instagram-saved/yt_dlp_plugins/extractor` |
 | installed command | The copy of `server/reelbox` that `make install` writes to `~/.local/bin/reelbox`, which runs the published image and needs no checkout. | `server/reelbox` |
-| job | One download, transcript, or model download that the API runs in the background, one at a time. | `server/jobs.py` |
+| job | One download, sync, transcript, or model download that the API runs in the background, one at a time. | `server/jobs.py` |
 | pod mode | The image serves the API itself, because `ORGME_SUBSYSTEM_DIR` names its data folder in the OrgMe pod. | `server/subsystem.py` |
 | Podman | The only container engine of this project; every Make target and every download runs in a Podman container. | `Containerfile` |
 | provider | A site with its own cookie jar, either `instagram` or `youtube`. | `server/reelbox` |
 | reelbox | The name of this project and of its command, which runs yt-dlp inside Podman. | `server/reelbox` |
 | roadmap row | One file of `docs/roadmap/`: a feature, a defect, or a question that is not done. | `docs/roadmap/` |
 | saved plugin | The yt-dlp plugin that adds the extractor `instagram:saved`, which stock yt-dlp does not have. | `server/plugins/instagram-saved/yt_dlp_plugins/extractor` |
+| sync | A job that downloads the new posts of one saved list of Instagram or YouTube and skips the files of the download archive. | `server/saved_posts.py` |
 | transcribe | The command that writes a `.txt` file and a `.vtt` file beside each video or audio file, using faster-whisper on the CPU. | `server/image/transcribe.py` |
 | UI package | The pages of reelbox for OrgMe, exported as `reelbox/ui` by the root `package.json`. | `ui/src/package.tsx` |
 | XDG directories | The three directories for config, data with the cookie jars, and the yt-dlp cache, each named `reelbox`. | `server/reelbox` |

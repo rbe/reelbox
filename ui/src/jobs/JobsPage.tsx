@@ -6,7 +6,7 @@ import {
   PageHead,
 } from "@rbe/orgme-ui";
 import { useCallback, useEffect } from "react";
-import { type JobState, listJobs } from "../api";
+import { type JobResult, type JobState, listJobs } from "../api";
 import { useApiBase } from "../apiBase";
 import type { Translate } from "../language";
 import { Problem } from "../Problem";
@@ -71,6 +71,9 @@ function JobCard({ job, t }: { job: JobState; t: Translate }) {
           {t("progress", { percent })}
         </progress>
       )}
+      {job.result?.new !== undefined && (
+        <SyncCounts result={job.result} t={t} />
+      )}
       {job.error && <p role="alert">{job.error}</p>}
       {job.log.length > 0 && (
         <details>
@@ -79,5 +82,19 @@ function JobCard({ job, t }: { job: JobState; t: Translate }) {
         </details>
       )}
     </Card>
+  );
+}
+
+// What a sync did: its new, skipped, and failed files.
+function SyncCounts({ result, t }: { result: JobResult; t: Translate }) {
+  return (
+    <p>
+      {t("syncCounts", {
+        new: result.new ?? 0,
+        skipped: result.skipped ?? 0,
+        failed: result.failed ?? 0,
+      })}{" "}
+      {result.limit_reached && t("syncLimitReached")}
+    </p>
   );
 }

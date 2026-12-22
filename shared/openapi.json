@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Reelbox",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "description": "HTTP API of reelbox. The command routes run one ./reelbox command each and answer when it ends. The OrgMe routes follow contract version 4 of rbe/orgme-contract: GET /health, jobs for downloads, transcripts, and models, the list of allowed hosts, the media files, and the transcript search (docs/adr/ADR-2026-12-14-vyu.md). When ORGME_TOKEN_FILE is set, every route needs the bearer token. Requests do not carry cookies."
   },
   "servers": [
@@ -565,6 +565,55 @@
             "$ref": "#/components/responses/Error"
           },
           "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/jobs/sync": {
+      "post": {
+        "operationId": "startSync",
+        "summary": "Downloads the new posts of one saved list of the logged-in account as a job: the Instagram saved feed or one collection, or a YouTube playlist. A post in the download archive is skipped. instagram.com or youtube.com must be in the list of allowed hosts.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncJobRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The job is queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -1603,6 +1652,14 @@
           },
           "external": {
             "type": "boolean"
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Only of an external tool: the hosts that it connects to, when no argument holds their address."
           }
         },
         "required": [
@@ -1652,6 +1709,25 @@
           "exit_code": {
             "type": "integer",
             "minimum": 0
+          },
+          "new": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only of a sync: the files that this job downloaded."
+          },
+          "skipped": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only of a sync: the files that an earlier job downloaded."
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only of a sync: the errors for single posts, such as a private video."
+          },
+          "limit_reached": {
+            "type": "boolean",
+            "description": "Only of a sync: true when it stopped at its limit. A new start continues."
           }
         },
         "required": [
@@ -1670,6 +1746,7 @@
             "type": "string",
             "enum": [
               "download",
+              "sync",
               "transcribe",
               "model"
             ]
@@ -1748,6 +1825,52 @@
         },
         "required": [
           "url"
+        ]
+      },
+      "SyncJobRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "instagram",
+              "youtube"
+            ]
+          },
+          "username": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Required for instagram: the account that owns the cookie jar."
+          },
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Only for instagram: the name of one collection. Without it, the whole saved feed."
+          },
+          "include": {
+            "type": "string",
+            "enum": [
+              "reels",
+              "videos",
+              "all"
+            ],
+            "description": "Only for instagram: which posts to download. The default is all."
+          },
+          "playlist": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Only for youtube: watch-later, liked, or the address or the id of a playlist. The default is watch-later."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "description": "The most new files of this job. A known file does not count. The default is 50."
+          }
+        },
+        "required": [
+          "source"
         ]
       },
       "TranscribeJobRequest": {

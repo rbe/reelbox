@@ -60,7 +60,10 @@ def write_hosts(path: Path, hosts: list[str]) -> list[str]:
 
 def url_host(url: str) -> str | None:
     """The lower-case host of an http or https URL, or None."""
-    parts = urllib.parse.urlsplit(url.strip())
+    try:
+        parts = urllib.parse.urlsplit(url.strip())
+    except ValueError:
+        return None
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return None
     return parts.hostname.lower()

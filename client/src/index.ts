@@ -105,6 +105,9 @@ export function createReelboxClient(options: ReelboxClientOptions) {
     startDownload(body: Schemas["DownloadJobRequest"]) {
       return call<Schemas["JobStarted"]>("/jobs/download", body);
     },
+    startSync(body: Schemas["SyncJobRequest"]) {
+      return call<Schemas["JobStarted"]>("/jobs/sync", body);
+    },
     startTranscribe(body: Schemas["TranscribeJobRequest"]) {
       return call<Schemas["JobStarted"]>("/jobs/transcribe", body);
     },

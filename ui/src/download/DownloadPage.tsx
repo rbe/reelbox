@@ -11,9 +11,10 @@ import { useApiBase } from "../apiBase";
 import type { Translate } from "../language";
 import { Problem, problemText } from "../Problem";
 import { useLoad } from "../useLoad";
+import { SyncForm } from "./SyncForm";
 
-// The Download page: one address, one button that names its host, and the
-// list of allowed hosts (decision 12 of ADR-0025 of rbe/finanzdesk).
+// The Download page: one address with one button that names its host, the sync
+// of saved posts, and the list of allowed hosts (decision 12 of ADR-0025 of rbe/finanzdesk).
 export function DownloadPage({ t }: { t: Translate }) {
   const apiBase = useApiBase();
   const load = useCallback(() => readAllowedHosts(apiBase), [apiBase]);
@@ -95,6 +96,7 @@ function DownloadForms({
         )}
         {problem && <p role="alert">{problem}</p>}
       </Card>
+      <SyncForm t={t} hosts={hosts} />
       <AllowedHosts t={t} hosts={hosts} saved={setHosts} />
     </>
   );
