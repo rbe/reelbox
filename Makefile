@@ -10,7 +10,6 @@ IMAGE ?= ghcr.io/rbe/reelbox
 PACKAGE ?= rbe/reelbox
 KEEP_VERSIONS ?= 2
 PUBLISH_IMAGE = 1
-SDLC_JOBS = setup build test publish-container
 
 # ./reelbox runs localhost/reelbox:local, the LOCAL_IMAGE default of container.mk.
 # make build CHANNEL=nightly builds the newest yt-dlp.
@@ -49,30 +48,16 @@ endif
 # The UI package of OrgMe is in ui/ (docs/adr/ADR-2026-12-14-vyu.md). Node and
 # npm run through $(NODE) of r-node, which is Podman with ui/ as the working
 # directory. Prettier, ESLint, the TypeScript compiler, and Vitest come from
-# ui/package.json. Its private git dependencies @rbe/orgme-contract and
-# @rbe/orgme-ui are read with DEPS_TOKEN (deps-token.mk of r-project-setup),
-# so the Node container runs as root and gets git and ca-certificates.
-DEPS_REPOS = rbe/orgme-contract rbe/orgme-ui
+# ui/package.json. NODE_SETUP and NODE_DEPS of r-node install its packages.
 NODE_WORKDIR = /work/ui
-NODE_USER =
-NODE_RUN_ARGS = $(DEPS_TOKEN_ENV)
-NODE_GIT = apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null && git config --global --add safe.directory /work
-NPM_CI = $(NODE) sh -c '$(NODE_GIT) && $(DEPS_GIT_AUTH); npm ci'
-# Host mode (TOOLS=host of r-project-setup): npm runs from PATH. The host has git.
-ifeq ($(value TOOLS),host)
-NPM_CI = $(NODE) npm ci
-endif
-# CI hands ui/node_modules from setup to the other jobs in build/deps/.
-NODE_MODULES_TAR = $(PYDEPS)/node_modules.tar
-NODE_DEPS = if [ ! -d ui/node_modules ]; then if [ -f $(NODE_MODULES_TAR) ]; then tar -xf $(NODE_MODULES_TAR) -C ui; else $(NPM_CI); fi; fi
 # The check of @rbe/orgme-contract reads shared/openapi.json (contract rule 10).
 CONTRACT_CHECK_CMD = $(NODE) npm exec -- orgme-contract-check ../shared/openapi.json
 TYPECHECK_PROJECTS = tsconfig.json
 UI_TEST = $(NODE_DEPS) && $(NODE) npm exec -- vitest run && $(CONTRACT_CHECK_CMD)
 
-SETUP_CMD = @$(call SDLC_LOG,setup,_setup)
+SETUP_CMD = $(THIS_MAKE) --no-print-directory _setup
 BUILD_CMD = true && $(MAKE) --no-print-directory image-ci
-TEST_CMD = @$(call SDLC_LOG,test,_test)
+TEST_CMD = $(THIS_MAKE) --no-print-directory _test
 INTEGRATION_CMD = true
 RUFF_EXCLUDES = --exclude .claude --exclude apm_modules --exclude build --exclude docs --exclude .git --exclude .venv --exclude $(PYDEPS) --exclude client
 FORMAT_CMD = $(RUFF) format --check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- prettier --check .
@@ -87,14 +72,11 @@ COVERAGE_CMD = set -eu; \
 		[ -n "$$(find server tests shared Makefile .coveragerc -type f -newer build/coverage/coverage.xml 2>/dev/null)" ]; then \
 		$(COVERAGE_PYTHON) $(COVER_TESTS); \
 	fi; \
-	REPORT=build/coverage/coverage.xml $(DIFF_COVER); \
-	mv build/coverage/diff.md build/coverage/diff-python.md; \
 	$(NODE_DEPS); \
 	$(NODE) npm exec -- vitest run --coverage; \
-	sed 's|^SF:|SF:ui/|' ui/coverage/lcov.info > build/coverage/lcov.info; \
-	REPORT=build/coverage/lcov.info $(DIFF_COVER); \
-	mv build/coverage/diff.md build/coverage/diff-ui.md; \
-	cat build/coverage/diff-python.md build/coverage/diff-ui.md > build/coverage/diff.md
+	$(DIFF_COVER_ALL)
+# diff-cover reads both reports. The paths in the lcov file are relative to ui/.
+COVERAGE_REPORTS = build/coverage/coverage.xml ui/coverage/lcov.info@ui
 
 include .claude/skills/r-github-pipeline/sdlc.mk
 include .claude/skills/r-python/python.mk
@@ -143,14 +125,12 @@ _setup:
 		echo "$(YT_DLP_REQUIREMENTS) is missing the yt-dlp pin." >&2; \
 		exit 1; \
 	fi; \
-	mkdir -p "$(PYDEPS)" build/summaries; \
+	mkdir -p "$(PYDEPS)"; \
 	$(PYTHON) -m \
 		pip install --disable-pip-version-check --root-user-action=ignore --target "$(PYDEPS)" --upgrade \
 		"yt-dlp==$(YT_DLP_VERSION)" "coverage==$(COVERAGE_VERSION)"; \
 	printf '%s\n' "$(YT_DLP_VERSION)" > "$(PYDEPS)/installed.stamp"; \
-	$(NPM_CI); \
-	if [ -n "$${CI:-}" ]; then tar -cf $(NODE_MODULES_TAR) -C ui node_modules; fi; \
-	printf '# setup\n\n%s. yt-dlp %s.\n' "$(PYTHON_IMAGE)" "$(YT_DLP_VERSION)" > build/summaries/setup.md
+	$(NODE_SETUP)
 
 # Unittest under coverage, then the shell tests. A failed command does
 # not stop the others, so every log exists. The target then fails.
@@ -158,7 +138,7 @@ _test:
 	@if [ ! -f "$(PYDEPS)/installed.stamp" ] || ! grep -qxF "$(YT_DLP_VERSION)" "$(PYDEPS)/installed.stamp"; then \
 		$(THIS_MAKE) --no-print-directory _setup; \
 	fi
-	@mkdir -p build/test-results build/coverage build/summaries
+	@mkdir -p build/test-results build/coverage
 	@status=0; \
 	$(PYTHON_TEST) $(COVER_TESTS) > build/test-results/unittest.txt 2>&1 || status=$$?; \
 	cat build/test-results/unittest.txt; \
@@ -171,6 +151,4 @@ _test:
 		$(SHELL_TEST) "$$script" > "build/test-results/$$name.txt" 2>&1 || status=$$?; \
 		cat "build/test-results/$$name.txt"; \
 	done; \
-	if [ "$$status" -eq 0 ]; then word=passed; else word=failed; fi; \
-	printf '# test\n\nStatus: %s\n\nUnittest, coverage, the UI tests, the contract check, and the shell tests.\n' "$$word" > build/summaries/test.md; \
 	exit $$status
