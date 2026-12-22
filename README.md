@@ -318,9 +318,11 @@ The API speaks HTTPS only ([ADR-2026-12-13-43x](docs/adr/ADR-2026-12-13-43x.md))
 
 ### reelbox in OrgMe
 
-reelbox is the OrgMe subsystem `reelbox` ([ADR-2026-12-14-vyu](docs/adr/ADR-2026-12-14-vyu.md)). The API also answers `GET /health`, the jobs, the list of allowed hosts, the media files, and the transcript search. A download, a transcript, or a model download is a job: `POST /jobs/download`, `POST /jobs/transcribe`, or `POST /jobs/model` answers `202` with an id, and `GET /jobs/{id}` answers its state. One job runs at a time.
+reelbox is the OrgMe subsystem `reelbox` ([ADR-2026-12-14-vyu](docs/adr/ADR-2026-12-14-vyu.md)). The API also answers `GET /health`, the jobs, the list of allowed hosts, the media files, and the transcript search. A download, a sync, a transcript, or a model download is a job: `POST /jobs/download`, `POST /jobs/sync`, `POST /jobs/transcribe`, or `POST /jobs/model` answers `202` with an id, and `GET /jobs/{id}` answers its state. One job runs at a time.
 
 A download job starts only for a host in the list of allowed hosts, or a subdomain of one. The list starts empty. `PUT /settings/allowed-hosts` sets it, and the Download page of OrgMe has the form. A transcript job never downloads a Whisper model. The model job is the only download from huggingface.co.
+
+A sync job downloads the new posts of one saved list. The Download page of OrgMe has the form. `{ "source": "instagram", "username": "YOUR_USERNAME" }` reads your saved feed, and `collection` names one collection. `{ "source": "youtube", "playlist": "watch-later" }` reads Watch Later, and `playlist` also takes `liked` or the address of a playlist. A job stops after `limit` new files (50 when it is missing), and the next one continues. It skips every file that a sync, `./reelbox instagram-saved`, or `./reelbox youtube-saved` already downloaded into the same downloads folder. The sync reads the jar of the site, so copy it first.
 
 When `ORGME_SUBSYSTEM_DIR` is set, the image starts this API in place of yt-dlp (pod mode). It listens on `https://127.0.0.1:8787` and keeps every file in that folder: `token`, `tls/`, `downloads/`, `models/`, `allowed-hosts.json`, and the jars `instagram/cookies.txt` and `youtube/cookies.txt`. Copy a jar there by hand. A job reads a copy of the jar. In pod mode the command paths answer `404`, because they need Podman. When `ORGME_TOKEN_FILE` is set, every path needs `Authorization: Bearer <token>`. `make image` builds `localhost/reelbox:local`, which the OrgMe pod starts.
 

@@ -288,6 +288,15 @@ class JobCommandTests(unittest.TestCase):
         self.assertFalse(copy.exists())
         self.assertTrue(jar.exists())
 
+    def test_a_pod_download_from_youtube_uses_the_youtube_archive(self):
+        """id: ADR-2026-12-14-vyu"""
+        folders = subsystem.pod_folders(temporary_folder(self))
+        command = job_commands.pod_download(folders, "https://youtu.be/aaaaaaaaaaa")
+        archive = folders.downloads / "youtube" / ".archive.txt"
+        self.assertIn(str(archive), command.argv)
+        other = job_commands.pod_download(folders, "https://vimeo.com/1")
+        self.assertNotIn("--download-archive", other.argv)
+
     def test_a_pod_transcript_never_downloads_a_model(self):
         """id: ADR-0005"""
         folders = subsystem.pod_folders(Path("/data"))
@@ -437,7 +446,7 @@ class PodApiTests(unittest.TestCase):
         names = [tool["name"] for tool in payload["tools"]]
         self.assertEqual(len(names), len(set(names)))
         external = [tool["name"] for tool in payload["tools"] if tool["external"]]
-        self.assertEqual(external, ["download"])
+        self.assertEqual(external, ["download", "sync_instagram", "sync_youtube"])
         status, _payload, _ = self.call("GET", "/tools", token=None)
         self.assertEqual(status, 401)
 
@@ -467,6 +476,14 @@ class PodApiTests(unittest.TestCase):
             schema = self.spec["components"]["schemas"][ref.rsplit("/", 1)[1]]
             names |= set(schema["properties"])
         return names
+
+    def test_a_sync_tool_names_its_host_because_no_argument_does(self):
+        """id: ADR-2026-12-14-vyu"""
+        hosts = {tool["name"]: tool["hosts"] for tool in tools.TOOLS if "hosts" in tool}
+        self.assertEqual(
+            hosts,
+            {"sync_instagram": ["instagram.com"], "sync_youtube": ["youtube.com"]},
+        )
 
     def test_a_tool_of_kind_read_does_not_post(self):
         """id: ADR-2026-12-14-vyu"""

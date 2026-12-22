@@ -3,8 +3,10 @@
 GET /tools answers this list. Each tool names one route of
 shared/openapi.json. OrgMe calls the route with the arguments of the model:
 path arguments in the path, query parameters for GET, the JSON body for POST.
-A download reaches a host outside the machine, so it is external: OrgMe runs
-it only after the owner confirms it, and /mcp of OrgMe does not offer it.
+A download and a sync reach a host outside the machine, so they are external:
+OrgMe runs them only after the owner confirms, and /mcp of OrgMe does not
+offer them. A sync has no address among its arguments, so each source is its
+own tool, whose hosts name the site for the dialog of OrgMe.
 """
 
 from __future__ import annotations
@@ -15,6 +17,13 @@ _MEDIA_PATH = {
     "type": "string",
     "minLength": 1,
     "description": "The media file, relative to the downloads folder, as list_media answers it.",
+}
+
+_LIMIT = {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 500,
+    "description": "The most new files of this run. Leave out for 50.",
 }
 
 TOOLS: list[dict[str, Any]] = [
@@ -153,6 +162,71 @@ TOOLS: list[dict[str, Any]] = [
         "path": "/jobs/download",
         "kind": "write",
         "external": True,
+    },
+    {
+        "name": "sync_instagram",
+        "description": (
+            "Starts a job that downloads the new saved posts of the owner's Instagram "
+            "account. Skips each post that is already downloaded. Ask the owner for the "
+            "username when you do not know it. Answers the job id."
+        ),
+        "input": {
+            "type": "object",
+            "required": ["source", "username"],
+            "properties": {
+                "source": {"type": "string", "enum": ["instagram"]},
+                "username": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The Instagram username of the owner.",
+                },
+                "collection": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The name of one saved collection. Leave out for all saved posts.",
+                },
+                "include": {
+                    "type": "string",
+                    "enum": ["reels", "videos", "all"],
+                    "description": "Which posts to download. Leave out for videos and photos.",
+                },
+                "limit": _LIMIT,
+            },
+        },
+        "method": "POST",
+        "path": "/jobs/sync",
+        "kind": "write",
+        "external": True,
+        "hosts": ["instagram.com"],
+    },
+    {
+        "name": "sync_youtube",
+        "description": (
+            "Starts a job that downloads the new videos of a YouTube playlist of the "
+            "owner, such as Watch Later. Skips each video that is already downloaded. "
+            "Answers the job id."
+        ),
+        "input": {
+            "type": "object",
+            "required": ["source"],
+            "properties": {
+                "source": {"type": "string", "enum": ["youtube"]},
+                "playlist": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": (
+                        "watch-later, liked, or the web address of a playlist. "
+                        "Leave out for watch-later."
+                    ),
+                },
+                "limit": _LIMIT,
+            },
+        },
+        "method": "POST",
+        "path": "/jobs/sync",
+        "kind": "write",
+        "external": True,
+        "hosts": ["youtube.com"],
     },
 ]
 

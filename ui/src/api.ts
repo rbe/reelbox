@@ -1,7 +1,16 @@
 // The calls of the pages to the reelbox API (shared/openapi.json).
 
-export type JobKind = "download" | "transcribe" | "model";
+export type JobKind = "download" | "sync" | "transcribe" | "model";
 export type JobStatus = "queued" | "running" | "done" | "failed";
+
+/** The result of a job that is done. Only a sync counts its files. */
+export interface JobResult {
+  exit_code: number;
+  new?: number;
+  skipped?: number;
+  failed?: number;
+  limit_reached?: boolean;
+}
 
 export interface JobState {
   id: string;
@@ -9,7 +18,7 @@ export interface JobState {
   title: string;
   state: JobStatus;
   progress: number | null;
-  result: { exit_code: number } | null;
+  result: JobResult | null;
   error: string | null;
   created: string;
   log: string[];
@@ -130,6 +139,22 @@ export const listModels = (apiBase: string) =>
 
 export const startDownload = (apiBase: string, url: string) =>
   send<{ id: string }>(apiBase, "POST", "/jobs/download", { url });
+
+export type SyncSource = "instagram" | "youtube";
+export type IncludeMode = "reels" | "videos" | "all";
+
+export type SyncRequest =
+  | {
+      source: "instagram";
+      username: string;
+      collection?: string;
+      include: IncludeMode;
+      limit: number;
+    }
+  | { source: "youtube"; playlist: string; limit: number };
+
+export const startSync = (apiBase: string, request: SyncRequest) =>
+  send<{ id: string }>(apiBase, "POST", "/jobs/sync", request);
 
 export const startTranscribe = (apiBase: string, path: string, model: string) =>
   send<{ id: string }>(apiBase, "POST", "/jobs/transcribe", { path, model });

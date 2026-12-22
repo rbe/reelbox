@@ -24,7 +24,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from server import allowed_hosts, job_commands, library, tools
+from server import allowed_hosts, job_commands, library, saved_posts, tools
+from server.cookie_jar import JarRefused, check_login
 from server.jobs import Job, JobQueue
 from server.media_range import ByteRange, RangeNotSatisfiable, requested_range
 from server.subsystem import (
@@ -38,6 +39,7 @@ from server.subsystem import (
     health_body,
     token_from,
 )
+from server.sync_job import SyncJob
 from server.tls import (
     CertificateNotReady,
     certificate_files,
@@ -364,8 +366,8 @@ JOB_PATH = re.compile(r"^/jobs/([0-9a-f]{32})$")
 
 
 # POST routes that start a job. Each answers the job.
-def start_download(service: Service, body: dict[str, Any]) -> Job:
-    url = body["url"].strip()
+def require_allowed_host(service: Service, url: str) -> None:
+    """400 when url is no web address, 403 when the owner did not allow its host."""
     host = allowed_hosts.url_host(url)
     if host is None:
         raise ApiError(
@@ -383,11 +385,40 @@ def start_download(service: Service, body: dict[str, Any]) -> Job:
             "host_not_allowed",
             f"The host {host} is not in the list of allowed hosts. Add it in the settings first.",
         )
+
+
+def start_download(service: Service, body: dict[str, Any]) -> Job:
+    url = body["url"].strip()
+    require_allowed_host(service, url)
     if service.folders.pod_mode:
         command = job_commands.pod_download(service.folders, url)
     else:
-        command = job_commands.host_download(url)
+        command = job_commands.host_download(service.folders, url)
     return Job(kind="download", title=url, command=command)
+
+
+def start_sync(service: Service, body: dict[str, Any]) -> Job:
+    try:
+        saved = saved_posts.saved_list(body)
+    except saved_posts.SyncRefused as exc:
+        raise ApiError(400, "bad_request", str(exc)) from exc
+    require_allowed_host(service, saved.url)
+    if service.folders.pod_mode:
+        require_login(service, saved)
+        command = saved_posts.pod_sync(service.folders, saved)
+    else:
+        command = saved_posts.host_sync(service.folders, saved)
+    return SyncJob(kind="sync", title=saved.title, command=command, limit=saved.limit)
+
+
+def require_login(service: Service, saved: saved_posts.SavedList) -> None:
+    """409 when the list needs a login and the jar holds none."""
+    if not saved.needs_login:
+        return
+    try:
+        check_login(service.folders.jar(saved.provider), saved.provider)
+    except JarRefused as exc:
+        raise ApiError(409, "login_missing", str(exc)) from exc
 
 
 def start_transcribe(service: Service, body: dict[str, Any]) -> Job:
@@ -421,6 +452,7 @@ def start_model(service: Service, body: dict[str, Any]) -> Job:
 
 JOB_ROUTES = {
     "/jobs/download": start_download,
+    "/jobs/sync": start_sync,
     "/jobs/transcribe": start_transcribe,
     "/jobs/model": start_model,
 }

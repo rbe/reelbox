@@ -68,15 +68,19 @@ def jar_copy(jar: Path) -> tuple[list[str], list[Path]]:
     return ["--cookies", str(copy)], [folder]
 
 
+def download_archive(folders: Folders, provider: str) -> Path:
+    """The file with the ids that a later run skips. Its folder exists after this."""
+    archive = folders.downloads / provider / ".archive.txt"
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    return archive
+
+
 def pod_download(folders: Folders, url: str) -> Command:
     argv = ["yt-dlp", "--output", output_template(folders.downloads)]
     cleanup: list[Path] = []
     provider = provider_of(url)
-    if provider == "instagram":
-        archive = folders.downloads / "instagram" / ".archive.txt"
-        archive.parent.mkdir(parents=True, exist_ok=True)
-        argv += ["--download-archive", str(archive)]
     if provider is not None:
+        argv += ["--download-archive", str(download_archive(folders, provider))]
         cookies, cleanup = jar_copy(folders.jar(provider))
         argv += cookies
     folders.downloads.mkdir(parents=True, exist_ok=True)
@@ -119,8 +123,13 @@ def pod_model(folders: Folders, model: str) -> Command:
     return Command(argv=argv, env=transcriber_env(folders, True))
 
 
-def host_download(url: str) -> Command:
-    return Command(argv=[str(REPO_ROOT / "reelbox"), "download", url])
+def host_download(folders: Folders, url: str) -> Command:
+    """./reelbox adds only the Instagram archive itself, so YouTube is named here."""
+    argv = [str(REPO_ROOT / "reelbox"), "download"]
+    if provider_of(url) == "youtube":
+        archive = download_archive(folders, "youtube").relative_to(folders.downloads)
+        argv += ["--download-archive", f"{CONTAINER_DOWNLOADS}/{archive}"]
+    return Command(argv=[*argv, url])
 
 
 def host_transcribe(

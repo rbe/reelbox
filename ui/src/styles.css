@@ -63,6 +63,19 @@
 progress {
   width: 100%;
 }
+.reelbox-sync {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.reelbox-sync label {
+  width: min(100%, 24rem);
+}
+.reelbox-sync input,
+.reelbox-sync select {
+  display: block;
+  width: 100%;
+}
 .reelbox-send {
   display: grid;
   gap: 8px;

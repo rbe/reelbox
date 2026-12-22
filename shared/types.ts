@@ -242,6 +242,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Downloads the new posts of one saved list of the logged-in account as a job: the Instagram saved feed or one collection, or a YouTube playlist. A post in the download archive is skipped. instagram.com or youtube.com must be in the list of allowed hosts. */
+        post: operations["startSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/transcribe": {
         parameters: {
             query?: never;
@@ -565,6 +582,8 @@ export interface components {
             /** @enum {string} */
             kind: "read" | "write" | "delete";
             external: boolean;
+            /** @description Only of an external tool: the hosts that it connects to, when no argument holds their address. */
+            hosts?: string[];
         };
         ToolList: {
             /** @description At most 30 tools. */
@@ -575,11 +594,19 @@ export interface components {
         };
         JobResult: {
             exit_code: number;
+            /** @description Only of a sync: the files that this job downloaded. */
+            new?: number;
+            /** @description Only of a sync: the files that an earlier job downloaded. */
+            skipped?: number;
+            /** @description Only of a sync: the errors for single posts, such as a private video. */
+            failed?: number;
+            /** @description Only of a sync: true when it stopped at its limit. A new start continues. */
+            limit_reached?: boolean;
         } | null;
         JobState: {
             id: string;
             /** @enum {string} */
-            kind: "download" | "transcribe" | "model";
+            kind: "download" | "sync" | "transcribe" | "model";
             title: string;
             /** @enum {string} */
             state: "queued" | "running" | "done" | "failed";
@@ -594,6 +621,23 @@ export interface components {
         };
         DownloadJobRequest: {
             url: string;
+        };
+        SyncJobRequest: {
+            /** @enum {string} */
+            source: "instagram" | "youtube";
+            /** @description Required for instagram: the account that owns the cookie jar. */
+            username?: string;
+            /** @description Only for instagram: the name of one collection. Without it, the whole saved feed. */
+            collection?: string;
+            /**
+             * @description Only for instagram: which posts to download. The default is all.
+             * @enum {string}
+             */
+            include?: "reels" | "videos" | "all";
+            /** @description Only for youtube: watch-later, liked, or the address or the id of a playlist. The default is watch-later. */
+            playlist?: string;
+            /** @description The most new files of this job. A known file does not count. The default is 50. */
+            limit?: number;
         };
         TranscribeJobRequest: {
             path: string;
@@ -1066,6 +1110,37 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             405: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    startSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncJobRequest"];
+            };
+        };
+        responses: {
+            /** @description The job is queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            405: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };

@@ -56,6 +56,29 @@ describe("the Jobs page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("exit code 1");
   });
 
+  it("shows what a sync did and that it stopped at its limit", async () => {
+    const result = {
+      exit_code: 101,
+      new: 50,
+      skipped: 12,
+      failed: 1,
+      limit_reached: true,
+    };
+    const sync: JobState = {
+      ...running,
+      kind: "sync",
+      title: "Instagram: ada",
+      state: "done",
+      progress: 1,
+      result,
+    };
+    fakeApi({ "GET /jobs": { body: { jobs: [sync] } } });
+    render(<JobsPackagePage apiBase="/api" />);
+    expect(
+      await screen.findByText(/New files: 50. Skipped: 12. Failed: 1./),
+    ).toHaveTextContent("Start it again to get more.");
+  });
+
   it("asks again while a job runs, and stops when it is done", async () => {
     let answers = [
       [running],
