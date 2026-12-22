@@ -24,10 +24,7 @@ FORMAT_CMD = $(RUFF) format --check --exclude .claude --exclude apm_modules --ex
 FORMAT_FIX_CMD = $(RUFF) format --exclude .claude --exclude apm_modules --exclude build --exclude docs --exclude .git --exclude .venv
 LINT_CMD = $(RUFF) check --exclude .claude --exclude apm_modules --exclude build --exclude docs --exclude .git --exclude .venv
 TEST_CHANGED_CMD = $(PYTHON) .claude/skills/r-project-report/scripts/changed_tests.py
-COVERAGE_CMD = set -eu; \
-	$(COVERAGE_PYTHON) .claude/skills/r-project-report/scripts/cover_tests.py $(UNIT_TESTS); \
-	REPORT=build/coverage/coverage.xml $(DIFF_COVER)
-
+COVERAGE_CMD = $(PYTHON_COVERAGE)
 include .claude/skills/r-project-setup/project.mk
 include .claude/skills/r-python/python.mk
 
