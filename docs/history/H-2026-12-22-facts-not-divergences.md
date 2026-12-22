@@ -1,7 +1,7 @@
 ---
 id: H-2026-12-22-facts-not-divergences
 title: Allowed cases are facts, not divergences
-status: open
+status: closed
 adrs: []
 skills: [r-develop, r-github-pipeline, r-review, r-record]
 roadmap: []
