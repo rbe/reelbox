@@ -15,10 +15,12 @@
 # the same way, in any language: setup builds it and saves its tar, and
 # build and test load that tar. Those steps are plain steps, outside the
 # optional blocks.
-# A Gradle project that publishes a GitHub release with the
-# JAR keeps the Release blocks, and the JAR blocks if the image is built
-# from the tested JAR. With the JAR blocks deleted, build hands the image
-# tar to publish-container.
+# The image holds the tested build output, not a second build of the
+# source. A project whose make build writes that output to build/dist, such
+# as a JAR or a binary for each platform, keeps the JAR blocks: build
+# uploads build/dist, and publish-container builds the image from it. With
+# the JAR blocks deleted, build hands the image tar to publish-container.
+# There is no release job: delivery is the container image.
 # A repository that renders docs keeps the Docs blocks: the docs job runs
 # `make docs` beside build and test and uploads build/docs. Without them
 # there is no docs job.
@@ -26,11 +28,6 @@
 # workflow_dispatch with the job skills-update. It keeps the pin of
 # rbe/ralfskills in apm.yml on the newest tag. references/workflow.md of
 # r-github-pipeline states its rules, SKILLS_TOKEN, and CHECKS_TOKEN.
-# yt-dlp-update stands apart in the same way. It is a divergence of this
-# repository: it runs make yt-dlp-update-ci every night and on
-# workflow_dispatch with the job yt-dlp-update. It opens or updates a pull
-# request that moves YT_DLP_VERSION of the Containerfile to the newest
-# stable release on PyPI. docs/pipeline-rules.md states it.
 # publish-container runs when workflow_dispatch selects it: a human
 # starts it, so a large image stays inside the GitHub quotas. It runs on
 # a push to the default branch only when the repository variable
@@ -78,13 +75,12 @@ on:
           - publish-container
           - report
           - skills-update
-          - yt-dlp-update
 
 # The update of the skills has its own group, so a scheduled run on the
 # default branch and a push run on the default branch never wait for or
 # replace each other.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ (github.event_name == 'schedule' || inputs.job == 'skills-update' || inputs.job == 'yt-dlp-update') && 'skills-update' || 'ci' }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ (github.event_name == 'schedule' || inputs.job == 'skills-update') && 'skills-update' || 'ci' }}
   cancel-in-progress: ${{ github.event_name == 'push' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 permissions:
@@ -101,7 +97,7 @@ env:
 
 jobs:
   setup:
-    if: github.event_name != 'schedule' && inputs.job != 'skills-update' && inputs.job != 'yt-dlp-update'
+    if: github.event_name != 'schedule' && inputs.job != 'skills-update'
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -261,6 +257,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
+
   publish-container:
     needs: [build, test]
     if: >-
@@ -302,6 +299,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
+
   # The nightly update of the skills. It needs no other job, and report
   # does not wait for it. make skills-update-ci reads the pull requests
   # and pushes a branch, so it needs the permissions below.
@@ -325,35 +323,13 @@ jobs:
           CHECKS_TOKEN: ${{ github.token }}
           SKILLS_AUTO_MERGE: ${{ vars.SKILLS_AUTO_MERGE }}
 
-  # The nightly check of the yt-dlp pin. It needs no other job, and report
-  # does not wait for it. make yt-dlp-update-ci reads PyPI, pushes the
-  # branch yt-dlp-update, and opens or updates a pull request. It has the
-  # permissions and the token of skills-update. docs/pipeline-rules.md
-  # lists it as a divergence.
-  yt-dlp-update:
-    if: github.event_name == 'schedule' || inputs.job == 'yt-dlp-update'
-    runs-on: ubuntu-26.04
-    permissions:
-      contents: write
-      pull-requests: write
-      actions: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          token: ${{ secrets.SKILLS_TOKEN || github.token }}
-      - run: make yt-dlp-update-ci
-        env:
-          GH_TOKEN: ${{ secrets.SKILLS_TOKEN || github.token }}
-          SKILLS_TOKEN_SET: ${{ secrets.SKILLS_TOKEN != '' }}
-
   report:
     needs:
       - setup
       - build
       - test
       - publish-container
-    if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.job != 'skills-update' && inputs.job != 'yt-dlp-update' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.job != 'skills-update' }}
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7

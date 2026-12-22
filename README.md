@@ -27,7 +27,7 @@ make install
 podman pull ghcr.io/rbe/reelbox
 ```
 
-`make setup` runs `make doctor`, then installs the yt-dlp version pinned in the `Containerfile`, and coverage, into `build/deps/` for the tests. pip runs in a Podman Python image. On macOS, when the Podman machine is stopped, `make doctor` fails and names `make podman-start`. `make build` builds the image with Podman, tags `localhost/reelbox:local` and `localhost/reelbox:VERSION`, runs it once with `--help`, and saves `build/image/reelbox-image.tar`. Podman is the only engine.
+`make setup` runs `make doctor`, then installs the yt-dlp version of `server/image/requirements.txt`, and coverage, into `build/deps/` for the tests. pip runs in a Podman Python image. On macOS, when the Podman machine is stopped, `make doctor` fails and names `make podman-start`. `make build` builds the image with Podman, tags `localhost/reelbox:local` and `localhost/reelbox:VERSION`, runs it once with `--help`, and saves `build/image/reelbox-image.tar`. Podman is the only engine.
 
 `make install` copies `server/reelbox` to `~/.local/bin/reelbox` (`$PREFIX/bin/reelbox` when `PREFIX` is set). The copy does not read this checkout for plugins, config, or the script. Config, cookies, and the yt-dlp cache stay in the XDG `reelbox` directories. Downloads follow `DOWNLOADS`. When that is unset, the installed command uses `~/downloads`. Pull `ghcr.io/rbe/reelbox` once; the command uses `--pull=never`, so the image has to already be in the local Podman store.
 
@@ -285,7 +285,7 @@ Those host paths follow the XDG base directories. `XDG_CONFIG_HOME`, `XDG_DATA_H
 
 ## When Instagram or YouTube breaks
 
-Stable yt-dlp (pinned at **2026.12.12** in the `Containerfile`) goes stale. The project tells regular users to prefer the nightly channel when a site changes. Rebuild against nightly:
+Stable yt-dlp, pinned in `server/image/requirements.txt`, goes stale. The project tells regular users to prefer the nightly channel when a site changes. Rebuild against nightly:
 
 ```bash
 make build CHANNEL=nightly
@@ -294,10 +294,10 @@ make build CHANNEL=nightly
 Or pin another release:
 
 ```bash
-make build ARGS="--build-arg YT_DLP_VERSION=2026.12.12"
+make build ARGS="--build-arg YT_DLP_VERSION=<version>"
 ```
 
-The CI job `yt-dlp-update` checks PyPI every night. When a stable yt-dlp release is newer than the pin, it opens the pull request `Update yt-dlp to <version>` on the branch `yt-dlp-update`, or updates the open one. It merges nothing: you read the yt-dlp release notes and merge it. The PyPI address (`YT_DLP_PYPI_URL`) and the branch name (`YT_DLP_UPDATE_BRANCH`) are Make variables. `make yt-dlp-update-ci` runs the same step by hand, on the default branch, with `GH_TOKEN` set.
+`<version>` is a release of yt-dlp on PyPI. Dependabot of GitHub reads `server/image/requirements.txt` once a day. When a newer yt-dlp release exists, it opens one pull request that moves the pin. It merges nothing: you read the yt-dlp release notes and merge it. `.github/dependabot.yml` holds these settings. The CI run of that pull request reads only Dependabot secrets, so `DEPS_TOKEN` must also exist under Settings, Secrets and variables, Dependabot. Without it, `setup` stops.
 
 ## Account, copyright, and what this will not do
 
@@ -397,6 +397,7 @@ Makefile                       includes .claude/skills/r-github-pipeline/sdlc.mk
 reelbox                        checkout command; runs server/reelbox
 server/reelbox                 host-side Podman wrapper; make install copies this file
 server/image/transcribe.py     speech-to-text, CPU only
+server/image/requirements.txt  yt-dlp pin of the image; Dependabot moves it (.github/dependabot.yml)
 server/config/yt-dlp.conf      shipped yt-dlp defaults, copied into the config directory
 server/plugins/instagram-saved/
                                yt-dlp plugins for /saved/ and one account's posts
