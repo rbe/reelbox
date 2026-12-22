@@ -27,7 +27,7 @@ make install
 podman pull ghcr.io/rbe/reelbox
 ```
 
-`make setup` runs `make doctor`, then installs the yt-dlp version of `server/image/requirements.txt`, and coverage, into `build/deps/` for the tests. pip runs in a Podman Python image. On macOS, when the Podman machine is stopped, `make doctor` fails and names `make podman-start`. `make build` builds the image with Podman, tags `localhost/reelbox:local` and `localhost/reelbox:VERSION`, runs it once with `--help`, and saves `build/image/reelbox-image.tar`. Podman is the only engine.
+`make setup` runs `make doctor`, then installs the yt-dlp version of `server/image/requirements.txt`, and coverage, into `build/deps/` for the tests. pip runs in a Podman Python image. On macOS, when the Podman machine is stopped, `make doctor` fails and names `make podman-start`. `make build` builds the image with Podman, tags `localhost/reelbox:local` and `localhost/reelbox:VERSION`, and runs it once with `--help`. Podman is the only engine.
 
 `make install` copies `server/reelbox` to `~/.local/bin/reelbox` (`$PREFIX/bin/reelbox` when `PREFIX` is set). The copy does not read this checkout for plugins, config, or the script. Config, cookies, and the yt-dlp cache stay in the XDG `reelbox` directories. Downloads follow `DOWNLOADS`. When that is unset, the installed command uses `~/downloads`. Pull `ghcr.io/rbe/reelbox` once; the command uses `--pull=never`, so the image has to already be in the local Podman store.
 
@@ -247,7 +247,7 @@ WHISPER_MODEL=medium ./reelbox transcribe
 
 ## What the wrapper runs
 
-`make build` builds from the `Containerfile` with Podman. The tags are `localhost/reelbox:local` and `localhost/reelbox:VERSION`, never the registry name. The target writes `build/image/reelbox-image.tar`. That archive name is not published, and it holds one architecture. `make publish-container` builds the image again for `linux/amd64` and `linux/arm64` and pushes the manifest list as `MAJOR.MINOR.PATCH-<run>`. It also pushes `latest` on the default branch.
+`make build` builds from the `Containerfile` with Podman. The tags are `localhost/reelbox:local` and `localhost/reelbox:VERSION`, never the registry name. That image holds one architecture. `make publish-container` builds the image again for `linux/amd64` and `linux/arm64` and pushes the manifest list as `MAJOR.MINOR.PATCH-<run>`. It also pushes `latest` on the default branch.
 
 `$DOWNLOADS` is the host downloads directory. Unset, it is the `downloads` folder next to `reelbox`.
 
@@ -297,7 +297,7 @@ Or pin another release:
 make build ARGS="--build-arg YT_DLP_VERSION=<version>"
 ```
 
-`<version>` is a release of yt-dlp on PyPI. Dependabot of GitHub reads `server/image/requirements.txt` once a day. When a newer yt-dlp release exists, it opens one pull request that moves the pin. It merges nothing: you read the yt-dlp release notes and merge it. `.github/dependabot.yml` holds these settings. The CI run of that pull request reads only Dependabot secrets, so `DEPS_TOKEN` must also exist under Settings, Secrets and variables, Dependabot. Without it, `setup` stops.
+`<version>` is a release of yt-dlp on PyPI. Dependabot of GitHub reads `server/image/requirements.txt` once a day. When a newer yt-dlp release exists, it opens one pull request that moves the pin. It merges nothing: you read the yt-dlp release notes and merge it. `.github/dependabot.yml` holds these settings.
 
 ## Account, copyright, and what this will not do
 
@@ -359,7 +359,7 @@ flowchart LR
 ```text
 make                                 list the targets
 make setup                           install the test dependencies into build/deps
-make build                           build localhost/reelbox:local and save build/image/reelbox-image.tar
+make build                           build localhost/reelbox:local and run it once with --help
 make install                         copy reelbox to ~/.local/bin (PREFIX overrides). The copy does not need this checkout
 make test                            unit tests and coverage in Podman, then the shell tests, no model download
 make lint                            ruff check
