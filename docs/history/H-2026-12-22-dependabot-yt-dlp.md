@@ -1,7 +1,7 @@
 ---
 id: H-2026-12-22-dependabot-yt-dlp
 title: Dependabot watches the yt-dlp pin
-status: started
+status: closed
 adrs: [ADR-0006]
 skills: [r-develop, r-review, r-python, r-shell, r-github-pipeline, r-record]
 roadmap: [W-2026-12-22-dt3]
@@ -24,4 +24,4 @@ The pin moved to `server/image/requirements.txt`. `.github/dependabot.yml` names
 
 ## Release
 
-Not invoked yet.
+The merge of the branch `claude/project-thread-4ocdh8` into `main` ships this slice.
