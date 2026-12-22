@@ -1,4 +1,4 @@
-# The Python tooling target of a project: python-tooling. A project
+# The Python coverage recipe and the target python-tooling. A project
 # includes this file after project.mk or sdlc.mk, from the installed
 # skill, and does not keep a copy of the target in its Makefile.
 #
@@ -6,8 +6,8 @@
 #     include .claude/skills/r-python/python.mk
 #
 # Python runs through $(PYTHON), which is Podman on this machine, from
-# podman-python.mk of r-project-setup. This file needs no variable of
-# its own.
+# podman-python.mk of r-project-setup. UNIT_TESTS of the project names the
+# test files of PYTHON_COVERAGE.
 #
 # A new project, or a project with no .coveragerc yet, runs
 #   make python-tooling
@@ -17,6 +17,13 @@
 
 ifndef PYTHON_MK
 PYTHON_MK := 1
+
+# The recipe of COVERAGE_CMD for the unittest files of UNIT_TESTS. It
+# writes the Cobertura file and the coverage map. A project that runs
+# pytest sets COVERAGE_CMD as references/makefile.md of this skill says.
+PYTHON_COVERAGE ?= set -eu; \
+	$(COVERAGE_PYTHON) .claude/skills/r-project-report/scripts/cover_tests.py $(UNIT_TESTS); \
+	REPORT=build/coverage/coverage.xml $(DIFF_COVER)
 
 .PHONY: python-tooling
 
