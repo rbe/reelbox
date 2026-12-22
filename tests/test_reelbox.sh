@@ -1438,10 +1438,11 @@ test ! -L "$TMP/tilde-home/from-tilde/bin/reelbox"
 
 echo "the installed command runs after the checkout is gone"
 tree="$TMP/install-tree"
-mkdir -p "$tree/server" "$tree/.claude"
+mkdir -p "$tree/server/image" "$tree/.claude"
 cp "$ROOT/Makefile" "$ROOT/Containerfile" "$tree/"
 cp -R "$ROOT/.claude/skills" "$tree/.claude/skills"
 cp "$REELBOX_SRC" "$tree/server/reelbox"
+cp "$ROOT/server/image/requirements.txt" "$tree/server/image/"
 ( cd "$tree" && make install PREFIX="$TMP/from-tree" HOME="$TMP/tree-home" )
 rm -rf "$tree"
 inst_home="$TMP/inst-home"

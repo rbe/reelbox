@@ -297,7 +297,7 @@ Or pin another release:
 make build ARGS="--build-arg YT_DLP_VERSION=<version>"
 ```
 
-`<version>` is a release of yt-dlp on PyPI. Dependabot of GitHub reads `server/image/requirements.txt` once a day. When a newer yt-dlp release exists, it opens one pull request that moves the pin. It merges nothing: you read the yt-dlp release notes and merge it. `.github/dependabot.yml` holds these settings.
+`<version>` is a release of yt-dlp on PyPI. Dependabot of GitHub reads `server/image/requirements.txt` once a day. When a newer yt-dlp release exists, it opens one pull request that moves the pin. It merges nothing: you read the yt-dlp release notes and merge it. `.github/dependabot.yml` holds these settings. The CI run of that pull request reads only Dependabot secrets, so `DEPS_TOKEN` must also exist under Settings, Secrets and variables, Dependabot. Without it, `setup` stops.
 
 ## Account, copyright, and what this will not do
 
