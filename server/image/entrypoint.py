@@ -2,7 +2,8 @@
 """Copy the read-only cookie mount to a writable file, then exec yt-dlp.
 
 With ORGME_SUBSYSTEM_DIR set, the image is the OrgMe subsystem reelbox and
-starts the API instead (ADR-2026-12-14-vyu).
+starts the API instead (ADR-2026-12-14-vyu). With PORT set, as make run does,
+it starts the API on that port of the container (ADR-2026-12-23-8ka).
 
 yt-dlp writes the cookie jar back on exit. The mount at /cookies/cookies.txt
 is read-only so that a container cannot rewrite the session on the Mac.
@@ -27,6 +28,9 @@ COOKIE_MOUNT = "/cookies/cookies.txt"
 # In the OrgMe pod the image serves the API from here (ADR-2026-12-14-vyu).
 API_ROOT = "/opt/reelbox"
 SUBSYSTEM_DIR_ENV = "ORGME_SUBSYSTEM_DIR"
+PORT_ENV = "PORT"
+# Only the published port of the container reaches this address.
+CONTAINER_HOST = "0.0.0.0"
 COOKIE_COPY = "/tmp/cookies.txt"
 DEFAULT_CACHE = "/tmp/cache"
 
@@ -86,10 +90,12 @@ def uses_cookie_mount(argv: list[str]) -> bool:
 
 
 def api_command(env: dict[str, str]) -> list[str] | None:
-    """The API in pod mode, when ORGME_SUBSYSTEM_DIR is set; else None."""
-    if not (env.get(SUBSYSTEM_DIR_ENV) or "").strip():
-        return None
-    return [sys.executable, "-m", "server"]
+    """The API in pod mode or on PORT; None when neither variable is set."""
+    api = [sys.executable, "-m", "server"]
+    if (env.get(SUBSYSTEM_DIR_ENV) or "").strip():
+        return api
+    port = (env.get(PORT_ENV) or "").strip()
+    return [*api, "--host", CONTAINER_HOST, "--port", port] if port else None
 
 
 def main() -> None:

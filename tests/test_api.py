@@ -276,6 +276,14 @@ class OneRunAtATimeTests(unittest.TestCase):
                 api.main(["--port", "0"])
         self.assertEqual(stop.exception.code, 2)
 
+    def test_check_reads_the_settings_and_does_not_listen(self):
+        """id: ADR-2026-12-23-8ka"""
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(api.main(["--check", "--tls-dir", tmp]), 0)
+            (Path(tmp) / "key.pem").unlink()
+            with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                api.main(["--check", "--tls-dir", tmp])
+
     def test_a_run_that_passes_the_limit_is_killed_with_exit_code_124(self):
         """id: ADR-0004"""
         tmp = self.stub_command("echo started\nsleep 30 &\nwait\n")
@@ -293,6 +301,18 @@ class OneRunAtATimeTests(unittest.TestCase):
         child = int(marker.read_text())
         time.sleep(0.2)
         self.assertFalse(process_is_running(child))
+
+    def test_the_scratch_folder_of_a_killed_run_is_removed(self):
+        """id: ADR-2026-12-23-8ka"""
+        tmp = self.stub_command("")
+        (tmp / "reelbox").write_text(
+            f'#!/bin/sh\ntouch "$TMPDIR/jar"\necho "$TMPDIR" > {tmp}/scratch\nsleep 30\n'
+        )
+        with mock.patch.dict(os.environ, {"REELBOX_HTTP_TIMEOUT": "1"}):
+            self.assertEqual(api.run_command([], {})[2], 124)
+        scratch = Path((tmp / "scratch").read_text().strip())
+        self.assertIn("reelbox-run-", scratch.name)
+        self.assertFalse(scratch.exists())
 
     def test_a_run_with_limit_0_is_not_stopped(self):
         """id: ADR-0004"""

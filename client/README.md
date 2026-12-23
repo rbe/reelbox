@@ -28,4 +28,4 @@ const result = await reelbox.download({
 
 The API speaks HTTPS only, with a self-signed certificate. Node trusts it when `NODE_EXTRA_CA_CERTS` names `~/.local/share/reelbox/tls/cert.pem`, or when `fetch` gets a dispatcher with that `ca`.
 
-`result.exit_code` is the `./reelbox` status. `dry_run: true` prints the Podman command and does not run it.
+`result.exit_code` is the `./reelbox` status. `dry_run: true` prints the yt-dlp command and does not run it.

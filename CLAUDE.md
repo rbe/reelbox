@@ -14,7 +14,7 @@ The general rules, the Agents section, and the communication contract stand once
 
 ## Constraints
 
-- The HTTP API is `python3 -m server`. The contract is `shared/openapi.json`. The API has no authentication.
+- The HTTP API runs from the image with `make run`, on `https://127.0.0.1:8450`. The program is `python3 -m server`. The contract is `shared/openapi.json`. The API has no authentication.
 - Building `@rbe/reelbox-client` needs Node. `.github/workflows/publish-client.yml` publishes that package. It is not an image job.
 - Cookie files stay on the machine, in `$XDG_DATA_HOME/reelbox` or `~/.local/share/reelbox`. Config is `$XDG_CONFIG_HOME/reelbox` or `~/.config/reelbox`. The yt-dlp cache is `$XDG_CACHE_HOME/reelbox` or `~/.cache/reelbox`.
 - `make install` copies `server/reelbox` to `~/.local/bin/reelbox`, or to `$PREFIX/bin/reelbox` when `PREFIX` is set. That copy does not need the checkout. `./reelbox` stays the checkout command.

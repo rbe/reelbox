@@ -1,6 +1,7 @@
 """The image copies every module that the API of pod mode imports."""
 
 import ast
+import json
 import re
 import sys
 import unittest
@@ -91,6 +92,18 @@ class ImageFilesTests(unittest.TestCase):
         missing = sorted(modules_of_api(ROOT) - copied)
         self.assertEqual(missing, [])
         self.assertIn("server/media_range.py", copied)
+
+    def test_image_holds_the_command_that_the_routes_run(self):
+        """id: ADR-2026-12-23-8ka"""
+        copied = files_in_api_root((ROOT / "Containerfile").read_text(), ROOT)
+        self.assertLessEqual({"reelbox", "server/reelbox"}, copied)
+
+    def test_make_run_publishes_the_port_of_the_contract(self):
+        """id: ADR-2026-12-23-8ka"""
+        makefile = (ROOT / "Makefile").read_text()
+        host_port = re.search(r"^HOST_PORT = (\d+)$", makefile, re.MULTILINE)
+        url = json.loads((ROOT / "shared/openapi.json").read_text())["servers"][0]
+        self.assertEqual(url["url"], f"https://127.0.0.1:{host_port.group(1)}")
 
     def test_a_fixed_copy_list_misses_a_new_module(self):
         """id: ADR-2026-12-14-vyu"""

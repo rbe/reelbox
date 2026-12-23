@@ -1,6 +1,8 @@
 """HTTP API of reelbox.
 
-The command routes run ./reelbox (ADR-0004). The OrgMe routes, GET /health,
+The command routes run ./reelbox (ADR-0004). In the image that script runs the
+command in the same container, without Podman (ADR-2026-12-23-8ka).
+The OrgMe routes, GET /health,
 the jobs, the allowed hosts, the media, and the search, follow contract
 version 4 of rbe/orgme-contract (ADR-2026-12-14-vyu). With ORGME_TOKEN_FILE
 every route needs the bearer token. Cookie files stay on the machine.
@@ -26,7 +28,7 @@ from typing import Any
 
 from server import allowed_hosts, job_commands, library, saved_posts, tools
 from server.cookie_jar import JarRefused, check_login
-from server.jobs import Job, JobQueue
+from server.jobs import Job, JobQueue, scratch_folder
 from server.media_range import ByteRange, RangeNotSatisfiable, requested_range
 from server.subsystem import (
     HOST_PORT,
@@ -199,7 +201,12 @@ def run_command(argv: list[str], env_overrides: dict[str, str]) -> tuple[str, st
     run_env = os.environ.copy()
     run_env.update(env_overrides)
     limit = timeout_seconds()
-    with RUN_LOCK, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+    with (
+        RUN_LOCK,
+        scratch_folder(run_env),
+        tempfile.TemporaryFile() as out,
+        tempfile.TemporaryFile() as err,
+    ):
         proc = subprocess.Popen(
             [str(REPO_ROOT / "reelbox"), *argv],
             cwd=str(REPO_ROOT),
@@ -580,7 +587,7 @@ class Handler(BaseHTTPRequestHandler):
             )
         if path in PATH_COMMAND and self.service.folders.pod_mode:
             raise ApiError(
-                404, "not_found", "The command routes need Podman. Pod mode has none."
+                404, "not_found", "Pod mode does not serve the command routes."
             )
         return paths[path][method]
 
@@ -786,6 +793,11 @@ def main(argv: list[str] | None = None) -> int:
             "With ORGME_SUBSYSTEM_DIR it is tls/ of that folder."
         ),
     )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Check the settings, the token file, and the certificate, then stop.",
+    )
     args = parser.parse_args(argv)
     try:
         timeout_seconds()
@@ -802,12 +814,17 @@ def main(argv: list[str] | None = None) -> int:
         tls_context = server_context(cert, key)
     except CertificateNotReady as exc:
         parser.error(str(exc))
+    if args.check:
+        return 0
     host, port = listen_address(args, folders)
     httpd = make_server(host, port, tls_context, service)
     host, port = httpd.server_address[:2]
     print(f"reelbox-http certificate {cert}", flush=True)
     if folders.pod_mode:
         print(f"reelbox-http data folder {folders.data}", flush=True)
+    else:
+        print(f"reelbox-http downloads folder {folders.downloads}", flush=True)
+        print(f"reelbox-http config {folders.allowed_hosts.parent}", flush=True)
     print(f"reelbox-http listening https://{host}:{port}", flush=True)
     try:
         httpd.serve_forever()

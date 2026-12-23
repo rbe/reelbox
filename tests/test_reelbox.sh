@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # id: ADR-0001
 # id: ADR-0002
-# Host-side checks for the wrapper. No Podman and no network.
+# id: ADR-2026-12-23-8ka
+# Checks for the wrapper, on the host and as in the image. No Podman and no network.
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -1716,5 +1717,103 @@ grep -q 'dry-run: not executing' /tmp/reelbox-out
 PATH="$TMP/darwin-bin:$PATH" DOWNLOADS="$TMP/downloads" COOKIES="$OUTSIDE/cookies.txt" \
   "$REELBOX" --dry-run doctor >/tmp/reelbox-out 2>/tmp/reelbox-err
 grep -q "warning: cookies ($OUTSIDE/cookies.txt) is outside the folders" /tmp/reelbox-err
+
+echo "in the image a command runs yt-dlp itself and names the folders of the host"
+image_run() {
+  env REELBOX_IN_IMAGE=1 REELBOX_CHECKOUT="$TMP/host-checkout" DOWNLOADS="$TMP/downloads" COOKIES="$file" \
+    "$REELBOX" "$@" >/tmp/reelbox-out 2>/tmp/reelbox-err
+}
+image_run --dry-run instagram-saved ada
+grep -q 'dry-run: not executing' /tmp/reelbox-out
+grep -q -- "yt-dlp --cookies $file --extractor-args instagramsaved:include=reels" /tmp/reelbox-out
+if grep -q 'podman\|super-secret-session' /tmp/reelbox-out /tmp/reelbox-err; then
+  fail "a command in the image should name no Podman and print no cookie value"
+fi
+
+echo "in the image a --cookies argument of the caller that names the mount gets the jar"
+image_run --dry-run run instagram --cookies=/cookies/cookies.txt
+grep -q -- "yt-dlp --cookies=$file" /tmp/reelbox-out
+
+echo "in the image a transcript takes a host path and a path relative to the checkout"
+image_run --dry-run transcribe "$TMP/downloads/clip.mp4"
+grep -q -- '/usr/local/bin/reelbox-transcribe /downloads/clip.mp4' /tmp/reelbox-out
+env REELBOX_IN_IMAGE=1 REELBOX_CHECKOUT="$TMP/host-checkout" DOWNLOADS="$TMP/host-checkout/downloads" \
+  "$REELBOX" --dry-run transcribe downloads/clip.mp4 >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -q -- '/usr/local/bin/reelbox-transcribe /downloads/clip.mp4' /tmp/reelbox-out
+
+# Prints the arguments of the API container, one on each line.
+api_arguments() {
+  local line
+  line=$(env "$@" "$REELBOX" api-run-args) || return $?
+  eval "set -- $line"
+  printf '%s\n' "$@"
+}
+
+echo "the API container gets the folders of the host at their host paths"
+api_arguments DOWNLOADS="$TMP/my videos" INCLUDE=all REELBOX_HTTP_TIMEOUT=60 >/tmp/reelbox-out
+data="$HOME/.local/share/reelbox"
+for want in \
+  "type=bind,src=$TMP/my videos,dst=$TMP/my videos" \
+  "type=bind,src=$TMP/my videos,dst=/downloads" \
+  "type=bind,src=$HOME/.config/reelbox,dst=$HOME/.config/reelbox,ro" \
+  "type=bind,src=$HOME/.config/reelbox/allowed-hosts.json,dst=$HOME/.config/reelbox/allowed-hosts.json" \
+  "type=bind,src=$data,dst=$data,ro" \
+  "type=bind,src=$data/tls,dst=$data/tls" \
+  "type=bind,src=$HOME/.cache/reelbox,dst=/tmp/cache" \
+  "HOME=$HOME" "DOWNLOADS=$TMP/my videos" "INCLUDE=all" "REELBOX_HTTP_TIMEOUT=60"; do
+  grep -qxF -- "$want" /tmp/reelbox-out || fail "the API container lacks $want"
+done
+test -d "$TMP/my videos"
+if grep -q 'podman.sock\|INSTAGRAM_USERNAME=\|COOKIES=' /tmp/reelbox-out; then
+  fail "the API container should get no Podman socket and no setting that is not set"
+fi
+
+echo "COOKIES and the token file reach the API container read-only, by path"
+printf 'made-up-token\n' > "$TMP/token"
+api_arguments DOWNLOADS="$TMP/downloads" COOKIES="$file" ORGME_TOKEN_FILE="$TMP/token" >/tmp/reelbox-out
+grep -qxF -- "type=bind,src=$file,dst=$file,ro" /tmp/reelbox-out
+grep -qxF -- "COOKIES=$file" /tmp/reelbox-out
+grep -qxF -- "type=bind,src=$TMP/token,dst=$TMP/token,ro" /tmp/reelbox-out
+if grep -q 'made-up-token\|super-secret-session' /tmp/reelbox-out; then
+  fail "the arguments of the API container should hold no secret"
+fi
+
+echo "the arguments of the API container survive a quote, a space, and an umlaut in any sh"
+odd="$TMP/it's für mich"
+line=$(env LC_ALL=C DOWNLOADS="$odd" "$REELBOX" api-run-args)
+sh -c 'eval "set -- $1"; printf "%s\n" "$@"' sh "$line" >/tmp/reelbox-out
+grep -qxF -- "DOWNLOADS=$odd" /tmp/reelbox-out
+
+echo "a jar that is a link brings its target into the API container"
+mkdir -p "$TMP/linked/reelbox/instagram"
+ln -s "$file" "$TMP/linked/reelbox/instagram/cookies.txt"
+api_arguments DOWNLOADS="$TMP/downloads" XDG_DATA_HOME="$TMP/linked" >/tmp/reelbox-out
+grep -qxF -- "type=bind,src=$file,dst=$file,ro" /tmp/reelbox-out
+
+echo "the container test gets no .env and no secrets folder of the checkout"
+mkdir -p "$TMP/checkout/server/config" "$TMP/checkout/secrets"
+cp "$REELBOX" "$TMP/checkout/reelbox"
+cp "$REELBOX_SRC" "$TMP/checkout/server/reelbox"
+cp "$ROOT/server/config/yt-dlp.conf" "$TMP/checkout/server/config/"
+cp "$file" "$TMP/checkout/secrets/cookies.txt"
+printf 'COOKIES=%s\n' "$file" > "$TMP/checkout/.env"
+sh "$ROOT/tests/container/with_test_home.sh" "$TMP/test-home" "$TMP/checkout/reelbox" api-run-args >/tmp/reelbox-out
+if grep -q "$TMP/checkout/.env\|$TMP/checkout/secrets\|$file" /tmp/reelbox-out; then
+  fail "the container test should not mount a file of the owner"
+fi
+env HOME="$TMP/legacy-home" "$TMP/checkout/reelbox" api-run-args >/tmp/reelbox-out 2>/tmp/reelbox-err
+grep -qF "src=$TMP/checkout/.env" /tmp/reelbox-out
+
+echo "a token file that is missing stops the API container"
+if api_arguments ORGME_TOKEN_FILE="$TMP/no-token" >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "a missing token file should stop the start"
+fi
+grep -q 'does not exist' /tmp/reelbox-err
+
+echo "macOS: the API container does not start with an unshared DOWNLOADS"
+if api_arguments PATH="$TMP/darwin-bin:$PATH" DOWNLOADS="$OUTSIDE/downloads" >/tmp/reelbox-out 2>/tmp/reelbox-err; then
+  fail "an unshared DOWNLOADS should stop the start on macOS"
+fi
+grep -q 'outside the folders' /tmp/reelbox-err
 
 echo "reelbox script tests passed"

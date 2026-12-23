@@ -7,8 +7,8 @@ the list starts empty, so nothing is downloaded until the owner adds a host.
 from __future__ import annotations
 
 import json
-import os
 import re
+import threading
 import urllib.parse
 from pathlib import Path
 
@@ -17,6 +17,10 @@ _HOST = re.compile(
     r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"
 )
 MAX_HOSTS = 50
+
+
+# A request that reads the list never sees a file that is half written.
+_FILE_LOCK = threading.Lock()
 
 
 class HostListInvalid(ValueError):
@@ -39,7 +43,8 @@ def normalized_hosts(hosts: list[str]) -> list[str]:
 def read_hosts(path: Path) -> list[str]:
     """The saved list. A missing file is the empty list."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        with _FILE_LOCK:
+            data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return []
     hosts = data.get("hosts") if isinstance(data, dict) else None
@@ -49,12 +54,16 @@ def read_hosts(path: Path) -> list[str]:
 
 
 def write_hosts(path: Path, hosts: list[str]) -> list[str]:
-    """Save the list and answer it as it is stored."""
+    """Save the list and answer it as it is stored.
+
+    The file is written in place. In the API container it is the one writable
+    file of a read-only folder, so no other file can replace it.
+    """
     clean = normalized_hosts(hosts)
     path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(path.name + ".partial")
-    partial.write_text(json.dumps({"hosts": clean}, indent=2) + "\n", encoding="utf-8")
-    os.replace(partial, path)
+    text = json.dumps({"hosts": clean}, indent=2) + "\n"
+    with _FILE_LOCK:
+        path.write_text(text, encoding="utf-8")
     return clean
 
 
