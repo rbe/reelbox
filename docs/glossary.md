@@ -16,10 +16,10 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | doctor | The command `./reelbox doctor`, which checks Podman, the cookie jars, ffmpeg, deno, and the plugins on this machine. | `server/reelbox` |
 | download archive | The file `.archive.txt` under `downloads/instagram/` or `downloads/youtube/` that lists downloaded ids so that a later run skips them. | `server/reelbox` |
 | DOWNLOADS | The environment variable that selects the download directory; unset, it is `downloads/` in the checkout or `~/downloads` for the installed command. | `server/reelbox` |
-| entrypoint | The script that runs inside the container, copies the cookie jar to `/tmp`, and starts yt-dlp or the transcription. | `server/image/entrypoint.py` |
+| entrypoint | The script that runs inside the container and starts yt-dlp with a copy of the cookie jar, or the HTTP API when `PORT` or `ORGME_SUBSYSTEM_DIR` is set. | `server/image/entrypoint.py` |
 | gate | One of the six checks `make editorconfig`, `make format`, `make lint`, `make test`, `make integration`, and `make coverage`. | `Makefile` |
 | history file | The record of one closed task: what each stage did and what each gate returned. | `docs/history/` |
-| HTTP API | The server that `python3 -m server` starts; the contract file describes it and it has no authentication. | `server/api.py` |
+| HTTP API | The server that `make run` starts from the image; the contract file describes it, and it has no authentication without `ORGME_TOKEN_FILE`. | `server/api.py` |
 | image | The container image `ghcr.io/rbe/reelbox`, which holds yt-dlp, ffmpeg, ffprobe, deno, the plugins, and the default config. | `Containerfile` |
 | INCLUDE | The environment variable that selects Instagram media: `reels` (the default), `videos`, or `all`. | `server/reelbox` |
 | instagram-saved | The command that downloads the saved feed of the account that owns the Instagram cookie jar. | `server/plugins/instagram-saved/yt_dlp_plugins/extractor` |

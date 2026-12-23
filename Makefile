@@ -21,6 +21,27 @@ IMAGE_BUILD_ARGS = --build-arg YT_DLP_CHANNEL=$(CHANNEL) $(ARGS)
 YT_DLP_REQUIREMENTS = server/image/requirements.txt
 YT_DLP_VERSION := $(shell sed -n 's/^yt-dlp\[[^]]*\]==//p' $(YT_DLP_REQUIREMENTS))
 
+# make run serves the HTTP API from the image on https://127.0.0.1:8450
+# (docs/adr/ADR-2026-12-23-8ka.md). PORT is the port in the container.
+# ./reelbox api-run-args prints the mounts and the settings of the API container,
+# quoted for the shell. RUN_PREPARE makes them the arguments "$@" of the recipe.
+RUN_IMAGE = 1
+HOST_PORT = 8450
+PORT = 8080
+RUN_PREPARE = api_args=$$($(API_ENV) ./reelbox api-run-args); eval "set -- $$api_args"
+RUN_ARGS = "$$@"
+
+# make integration calls each command route against the running container.
+# API_ENV gives that container a home of its own, so a test never reads the jars
+# or the downloads of the owner. The proxy is a stub in the test, so no request
+# leaves the pod.
+POD_TEST_HOME = $(CURDIR)/build/pod-test/home
+POD_TEST_IMAGE = $(PYTHON_IMAGE)
+POD_TEST_ARGS = -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/work -e HOST_DOWNLOADS="$(POD_TEST_HOME)/downloads"
+POD_TEST_CMD = python3 -m unittest -v tests/container/api_routes.py
+_container-pod-test: API_ENV = sh tests/container/with_test_home.sh "$(POD_TEST_HOME)"
+_container-pod-test: RUN_ARGS += -e https_proxy=http://127.0.0.1:9001
+
 # make install copies server/reelbox. Unset, the binary is ~/.local/bin/reelbox.
 PREFIX ?= $(HOME)/.local
 

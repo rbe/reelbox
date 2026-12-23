@@ -72,7 +72,8 @@ RUN chmod 755 /usr/local/bin/reelbox-entrypoint /usr/local/bin/reelbox-transcrib
     && python -c 'from yt_dlp import YoutubeDL; ydl = YoutubeDL({"quiet": True, "no_warnings": True}); names = {ie.IE_NAME for ie in ydl._ies.values()}; missing = [name for name in ("instagram:saved", "instagram:account") if name not in names]; assert not missing, missing; print("instagram:saved"); print("instagram:account")' \
     && python -c 'import inspect, faster_whisper, huggingface_hub; assert hasattr(faster_whisper, "WhisperModel"); needed={"local_files_only", "cache_dir", "allow_patterns"}; missing=needed.difference(inspect.signature(huggingface_hub.snapshot_download).parameters); assert not missing, missing; print("faster-whisper")'
 
-# The API of the OrgMe subsystem reelbox. The entrypoint starts it when
+# The API. The entrypoint starts it when PORT is set, as make run does
+# (docs/adr/ADR-2026-12-23-8ka.md), and as the OrgMe subsystem reelbox when
 # ORGME_SUBSYSTEM_DIR is set (docs/adr/ADR-2026-12-14-vyu.md). It runs yt-dlp
 # and reelbox-transcribe in this container, without Podman.
 COPY package.json /opt/reelbox/package.json
@@ -83,6 +84,10 @@ COPY shared/__init__.py shared/validate_openapi.py shared/openapi.json /opt/reel
 COPY server/*.py /opt/reelbox/server/
 COPY server/config/yt-dlp.conf /opt/reelbox/server/config/yt-dlp.conf
 COPY server/image/transcribe.py /opt/reelbox/server/image/transcribe.py
+# The command routes run this script. REELBOX_IN_IMAGE makes it start yt-dlp and
+# the transcriber itself, in place of a container.
+COPY reelbox /opt/reelbox/reelbox
+COPY server/reelbox /opt/reelbox/server/reelbox
 RUN cd /opt/reelbox && python -c 'import server.api; print("server.api")'
 
 WORKDIR /downloads
@@ -90,7 +95,8 @@ VOLUME ["/downloads"]
 
 # XDG_CACHE_HOME is the mount of the host reelbox cache
 # ($XDG_CACHE_HOME/reelbox or ~/.cache/reelbox). The entrypoint creates it.
-ENV HOME=/tmp \
+ENV REELBOX_IN_IMAGE=1 \
+    HOME=/tmp \
     XDG_CACHE_HOME=/tmp/cache \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1

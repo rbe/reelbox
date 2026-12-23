@@ -11,10 +11,12 @@ import queue
 import re
 import signal
 import subprocess
+import tempfile
 import threading
 import uuid
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -93,9 +95,27 @@ def failure_text(exit_code: int, lines: list[str]) -> str:
     return f"The command ended with exit code {exit_code}.{reason}"
 
 
+@contextmanager
+def scratch_folder(env: dict[str, str]) -> Iterator[None]:
+    """Point TMPDIR of env to a new folder, and remove that folder at the end.
+
+    A command that is killed at its time limit cannot remove its copy of the
+    cookie jar itself.
+    """
+    with tempfile.TemporaryDirectory(prefix="reelbox-run-") as folder:
+        env["TMPDIR"] = folder
+        yield
+
+
 def run_job(job: Job, timeout: float | None, env: dict[str, str]) -> int:
-    """Run the command of job, line by line. Answer the exit code."""
+    """Run the command of job in its own scratch folder. Answer the exit code."""
     run_env = {**env, **job.command.env}
+    with scratch_folder(run_env):
+        return read_command(job, timeout, run_env)
+
+
+def read_command(job: Job, timeout: float | None, run_env: dict[str, str]) -> int:
+    """Start the command of job and read it line by line. Answer the exit code."""
     proc = subprocess.Popen(
         job.command.argv,
         stdout=subprocess.PIPE,

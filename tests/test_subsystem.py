@@ -497,7 +497,7 @@ class PodApiTests(unittest.TestCase):
         """id: ADR-2026-12-14-vyu"""
         status, payload, _ = self.call("POST", "/doctor", {})
         self.assertEqual(status, 404)
-        self.assertIn("Podman", payload["error"])
+        self.assertIn("Pod mode does not serve", payload["error"])
 
     def test_a_download_needs_an_allowed_host(self):
         """id: ADR-2026-12-14-vyu"""
@@ -679,18 +679,30 @@ class PodApiTests(unittest.TestCase):
 
 
 class EntrypointTests(unittest.TestCase):
-    def test_the_image_serves_the_api_only_with_orgme_subsystem_dir(self):
-        """id: ADR-2026-12-14-vyu"""
+    def entrypoint(self):
         import importlib.util
 
         path = ROOT / "server" / "image" / "entrypoint.py"
         spec = importlib.util.spec_from_file_location("reelbox_entrypoint_api", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        return module
+
+    def test_the_image_serves_the_api_on_port(self):
+        """id: ADR-2026-12-23-8ka"""
+        self.assertEqual(
+            self.entrypoint().api_command({"PORT": "8080"})[1:],
+            ["-m", "server", "--host", "0.0.0.0", "--port", "8080"],
+        )
+
+    def test_the_image_serves_the_api_in_pod_mode_with_orgme_subsystem_dir(self):
+        """id: ADR-2026-12-14-vyu"""
+        module = self.entrypoint()
         self.assertIsNone(module.api_command({}))
         self.assertIsNone(module.api_command({"ORGME_SUBSYSTEM_DIR": " "}))
         self.assertEqual(
-            module.api_command({"ORGME_SUBSYSTEM_DIR": "/data"})[1:], ["-m", "server"]
+            module.api_command({"ORGME_SUBSYSTEM_DIR": "/data", "PORT": "8080"})[1:],
+            ["-m", "server"],
         )
 
 

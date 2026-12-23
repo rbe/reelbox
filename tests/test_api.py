@@ -294,6 +294,18 @@ class OneRunAtATimeTests(unittest.TestCase):
         time.sleep(0.2)
         self.assertFalse(process_is_running(child))
 
+    def test_the_scratch_folder_of_a_killed_run_is_removed(self):
+        """id: ADR-2026-12-23-8ka"""
+        tmp = self.stub_command("")
+        (tmp / "reelbox").write_text(
+            f'#!/bin/sh\ntouch "$TMPDIR/jar"\necho "$TMPDIR" > {tmp}/scratch\nsleep 30\n'
+        )
+        with mock.patch.dict(os.environ, {"REELBOX_HTTP_TIMEOUT": "1"}):
+            self.assertEqual(api.run_command([], {})[2], 124)
+        scratch = Path((tmp / "scratch").read_text().strip())
+        self.assertIn("reelbox-run-", scratch.name)
+        self.assertFalse(scratch.exists())
+
     def test_a_run_with_limit_0_is_not_stopped(self):
         """id: ADR-0004"""
         self.stub_command("sleep 1\necho done\n")

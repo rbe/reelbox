@@ -310,11 +310,13 @@ make build ARGS="--build-arg YT_DLP_VERSION=<version>"
 
 ## HTTP API
 
-`python3 -m server` serves the same commands at `https://127.0.0.1:8450`. The contract is [`shared/openapi.json`](shared/openapi.json). Each command path runs one existing `./reelbox` command. Without `ORGME_TOKEN_FILE` there is no authentication, because the command line has none. Cookie files stay on the machine; JSON requests do not carry them.
+`make run` serves the same commands from the image `localhost/reelbox:local` at `https://127.0.0.1:8450`, and `make stop` ends it. Only `127.0.0.1` reaches the port. The contract is [`shared/openapi.json`](shared/openapi.json). Each command path runs one existing `./reelbox` command inside the API container. It starts no other container. Without `ORGME_TOKEN_FILE` there is no authentication, because the command line has none. Cookie files stay on the machine; JSON requests do not carry them.
 
-The API runs one command at a time. If a second request arrives during a run, it waits until that run ends, and then it runs. A run has a time limit. `REELBOX_HTTP_TIMEOUT` is that limit in seconds. The default is `3600`, and `0` means no limit. A number that is not valid (text or below 0) stops `python3 -m server` at start. If a run passes the limit, the server kills the command and every process it started, and it answers with the normal status 200 body. That body has `exit_code` `124` (the code of the `timeout` command) and a last line in `stderr` that says the run passed the time limit. A client that waits for a long run needs a read timeout above this limit plus the time of the runs ahead of it. The contract `shared/openapi.json` does not change: `exit_code` is an integer of 0 or more. If a container that Podman started keeps running after the kill, list it with `podman ps` and stop it with `podman stop`. `REELBOX_HTTP_HOST` and `REELBOX_HTTP_PORT` (default `127.0.0.1` and `8450`) set the address.
+The container gets the same folders as `./reelbox`: `DOWNLOADS`, the config, the cache, the Whisper cache, and the data directory with the cookie jars, which is read-only. Each folder has the same path in the container as on your machine, so a path in a request stays valid. `./reelbox api-run-args` prints the mounts. A new cookie file and a change of `~/.config/reelbox/env` apply to the next command. After a change of `DOWNLOADS`, `COOKIES`, `WHISPER_CACHE`, or an environment variable, run `make run` again. The container sees the jars of both providers, so a `/run` request with the yt-dlp option `--exec` can read both. Let only programs that you trust call the API ([ADR-2026-12-23-8ka](docs/adr/ADR-2026-12-23-8ka.md)).
 
-The API speaks HTTPS only ([ADR-2026-12-13-43x](docs/adr/ADR-2026-12-13-43x.md)). It reads `cert.pem` and `key.pem` from `--tls-dir`, else from `REELBOX_TLS_DIR`, else from `~/.local/share/reelbox/tls` (`$XDG_DATA_HOME/reelbox/tls` when that variable is set). When both files are missing or the certificate has expired, the API writes a new self-signed pair with `openssl`. When only one of the two files exists, the API does not start. A client trusts the API with that `cert.pem`, for example `curl --cacert ~/.local/share/reelbox/tls/cert.pem`.
+The API runs one command at a time. If a second request arrives during a run, it waits until that run ends, and then it runs. A run has a time limit. `REELBOX_HTTP_TIMEOUT` is that limit in seconds. The default is `3600`, and `0` means no limit. A number that is not valid (text or below 0) stops the API at start. Set it for `make run`, such as `REELBOX_HTTP_TIMEOUT=600 make run`. If a run passes the limit, the server kills the command and every process it started, and it answers with the normal status 200 body. That body has `exit_code` `124` (the code of the `timeout` command) and a last line in `stderr` that says the run passed the time limit. A client that waits for a long run needs a read timeout above this limit plus the time of the runs ahead of it. The contract `shared/openapi.json` does not change: `exit_code` is an integer of 0 or more. `podman logs reelbox` shows the start lines and an unexpected failure.
+
+The API speaks HTTPS only ([ADR-2026-12-13-43x](docs/adr/ADR-2026-12-13-43x.md)). It reads `cert.pem` and `key.pem` from `REELBOX_TLS_DIR`, else from `~/.local/share/reelbox/tls` (`$XDG_DATA_HOME/reelbox/tls` when that variable is set). When both files are missing or the certificate has expired, the API writes a new self-signed pair with `openssl`. When only one of the two files exists, the API does not start. A client trusts the API with that `cert.pem`, for example `curl --cacert ~/.local/share/reelbox/tls/cert.pem`.
 
 ### reelbox in OrgMe
 
@@ -324,7 +326,7 @@ A download job starts only for a host in the list of allowed hosts, or a subdoma
 
 A sync job downloads the new posts of one saved list. The Download page of OrgMe has the form. `{ "source": "instagram", "username": "YOUR_USERNAME" }` reads your saved feed, and `collection` names one collection. `{ "source": "youtube", "playlist": "watch-later" }` reads Watch Later, and `playlist` also takes `liked` or the address of a playlist. A job stops after `limit` new files (50 when it is missing), and the next one continues. It skips every file that a sync, `./reelbox instagram-saved`, or `./reelbox youtube-saved` already downloaded into the same downloads folder. The sync reads the jar of the site, so copy it first.
 
-When `ORGME_SUBSYSTEM_DIR` is set, the image starts this API in place of yt-dlp (pod mode). It listens on `https://127.0.0.1:8787` and keeps every file in that folder: `token`, `tls/`, `downloads/`, `models/`, `allowed-hosts.json`, and the jars `instagram/cookies.txt` and `youtube/cookies.txt`. Copy a jar there by hand. A job reads a copy of the jar. In pod mode the command paths answer `404`, because they need Podman. When `ORGME_TOKEN_FILE` is set, every path needs `Authorization: Bearer <token>`. `make image` builds `localhost/reelbox:local`, which the OrgMe pod starts.
+When `ORGME_SUBSYSTEM_DIR` is set, the image starts this API in place of yt-dlp (pod mode). It listens on `https://127.0.0.1:8787` and keeps every file in that folder: `token`, `tls/`, `downloads/`, `models/`, `allowed-hosts.json`, and the jars `instagram/cookies.txt` and `youtube/cookies.txt`. Copy a jar there by hand. A job reads a copy of the jar. In pod mode the command paths answer `404`, because `/run` does not read the list of allowed hosts. When `ORGME_TOKEN_FILE` is set, every path needs `Authorization: Bearer <token>`. `make run` needs that file to exist. `make image` builds `localhost/reelbox:local`, which the OrgMe pod starts.
 
 The pages for OrgMe are the UI package in `ui/`, exported as `reelbox/ui` by the root `package.json`. `make contract-check` checks `shared/openapi.json` against the contract of `rbe/orgme-contract`.
 
@@ -360,6 +362,9 @@ flowchart LR
 make                                 list the targets
 make setup                           install the test dependencies into build/deps
 make build                           build localhost/reelbox:local and run it once with --help
+make run                             serve the HTTP API from the image on https://127.0.0.1:8450
+make stop                            stop that API
+make integration                     call each command path of the API in a test pod
 make install                         copy reelbox to ~/.local/bin (PREFIX overrides). The copy does not need this checkout
 make test                            unit tests and coverage in Podman, then the shell tests, no model download
 make lint                            ruff check
@@ -397,13 +402,13 @@ CLAUDE.md                      the entry file for an agent
 Containerfile                  Python 3.13, ffmpeg, yt-dlp, deno, faster-whisper
 Makefile                       includes .claude/skills/r-github-pipeline/sdlc.mk; adds install
 reelbox                        checkout command; runs server/reelbox
-server/reelbox                 host-side Podman wrapper; make install copies this file
+server/reelbox                 Podman wrapper; in the image it runs yt-dlp itself; make install copies this file
 server/image/transcribe.py     speech-to-text, CPU only
 server/image/requirements.txt  yt-dlp pin of the image; Dependabot moves it (.github/dependabot.yml)
 server/config/yt-dlp.conf      shipped yt-dlp defaults, copied into the config directory
 server/plugins/instagram-saved/
                                yt-dlp plugins for /saved/ and one account's posts
-server/api.py                  HTTP API. python3 -m server
+server/api.py                  HTTP API. make run starts it from the image
 shared/openapi.json            HTTP contract
 client/                        @rbe/reelbox-client
 secrets/cookies.txt.example    shape of a jar, not a session

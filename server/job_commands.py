@@ -1,8 +1,8 @@
 """The command line of each kind of job (ADR-2026-12-14-vyu).
 
-On the Mac a job runs ./reelbox, which starts the image with Podman. In pod
-mode the API runs inside the image, so a job runs yt-dlp and the transcriber
-of the image directly.
+A job runs ./reelbox. In the API container of make run, that script runs yt-dlp
+and the transcriber in the same container. In pod mode the data folder has
+another layout, so a job runs yt-dlp and the transcriber directly.
 """
 
 from __future__ import annotations

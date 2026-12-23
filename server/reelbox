@@ -49,6 +49,17 @@ case "$SCRIPT_DIR" in
     ;;
 esac
 
+# The Containerfile sets REELBOX_IN_IMAGE. Inside the image this script runs
+# yt-dlp and the transcriber itself, with no Podman. make run mounts the folders
+# of the host at their host paths, so ROOT is the checkout path of the host
+# there, and a relative path in a request means the same file.
+IN_IMAGE="${REELBOX_IN_IMAGE:-0}"
+if [[ "$IN_IMAGE" == 1 && -n "${REELBOX_CHECKOUT:-}" ]]; then
+  ROOT="$REELBOX_CHECKOUT"
+  mkdir -p "$ROOT"
+  cd "$ROOT"
+fi
+
 # --- path settings (tested) ---
 # Unquoted values drop a trailing # comment. Quoted values keep it.
 dotenv_value() {
@@ -486,7 +497,7 @@ ensure_ytdlp_config() {
   if [[ "$REELBOX_MODE" != checkout ]]; then
     return 0
   fi
-  template="$ROOT/server/config/yt-dlp.conf"
+  template="$SCRIPT_DIR/config/yt-dlp.conf"
   if [[ ! -f "$template" ]]; then
     echo "Missing the shipped yt-dlp defaults ($template)." >&2
     return 1
@@ -495,6 +506,16 @@ ensure_ytdlp_config() {
   cp "$template" "$file"
   printf '%s\n' "$file"
 }
+
+# The settings that the environment itself names. api-run-args hands these to the
+# API container. A setting of the env file is read there on each run.
+ENVIRONMENT_SETTINGS=""
+for _reelbox_key in INSTAGRAM_USERNAME INCLUDE COOKIE_WARN_DAYS TZ WHISPER_MODEL; do
+  if [[ -n "${!_reelbox_key+x}" ]]; then
+    ENVIRONMENT_SETTINGS="$ENVIRONMENT_SETTINGS $_reelbox_key"
+  fi
+done
+unset _reelbox_key
 
 load_dotenv
 REELBOX_CONFIG=$(reelbox_config_dir)
@@ -550,6 +571,9 @@ if [[ -n "${WHISPER_CACHE:-}" ]]; then
   WHISPER_CACHE=$(expand_user_path "$WHISPER_CACHE")
 else
   WHISPER_CACHE=$(default_whisper_cache)
+fi
+if [[ "$IN_IMAGE" == 1 ]]; then
+  WHISPER_MOUNT="$WHISPER_CACHE"
 fi
 DRY_RUN=0
 EXTRA_ENV_ARGS=()
@@ -911,6 +935,7 @@ PODMAN_CHECKED=0
 IMAGE_CHECKED=0
 
 need_podman() {
+  [[ "$IN_IMAGE" == 1 ]] && return 0
   [[ "$PODMAN_CHECKED" == 1 ]] && return 0
   PODMAN_CHECKED=1
   if ! command -v podman >/dev/null 2>&1; then
@@ -929,13 +954,22 @@ EOF
 need_image() {
   [[ "$IMAGE_CHECKED" == 1 ]] && return 0
   IMAGE_CHECKED=1
-  if ! podman image exists "$IMAGE" >/dev/null 2>&1; then
-    if [[ "$REELBOX_MODE" == checkout ]]; then
-      echo "Image $IMAGE is not built yet. Run: make build" >&2
-    else
-      echo "Image $IMAGE is not in the local store. Pull it with: podman pull $IMAGE" >&2
-    fi
+  if ! image_present; then
+    report_missing_image
     exit 2
+  fi
+}
+
+# Inside the image, the image is there by definition.
+image_present() {
+  [[ "$IN_IMAGE" == 1 ]] || podman image exists "$IMAGE" >/dev/null 2>&1
+}
+
+report_missing_image() {
+  if [[ "$REELBOX_MODE" == checkout ]]; then
+    echo "Image $IMAGE is not built yet. Run: make build" >&2
+  else
+    echo "Image $IMAGE is not in the local store. Pull it with: podman pull $IMAGE" >&2
   fi
 }
 
@@ -1035,8 +1069,77 @@ set_bind() {
 # Where the jar sits in the container. server/image/entrypoint.py reads it.
 COOKIE_MOUNT_PATH=/cookies/cookies.txt
 
+# Sets IMAGE_CMD, the command that run_in_image starts. The arguments are those of
+# run_podman after its mounts: an optional --entrypoint PROGRAM, the image name,
+# and the arguments of the program. $1 is the path that replaces the mounted
+# jar. The environment is the one that a container of run_podman gets.
+set_image_command() {
+  local jar="$1" program=yt-dlp word
+  shift
+  if [[ "$1" == --entrypoint ]]; then
+    program="$2"
+    shift 2
+  fi
+  shift
+  IMAGE_CMD=(env -u XDG_CONFIG_HOME -u XDG_DATA_HOME)
+  IMAGE_CMD+=(HOME=/tmp XDG_CACHE_HOME=/tmp/cache PYTHONUNBUFFERED=1)
+  if [[ -n "$TZ" ]]; then
+    IMAGE_CMD+=("TZ=$TZ")
+  fi
+  if [[ ${#EXTRA_ENV_ARGS[@]} -gt 0 ]]; then
+    for word in "${EXTRA_ENV_ARGS[@]}"; do
+      [[ "$word" == -e ]] || IMAGE_CMD+=("$word")
+    done
+  fi
+  IMAGE_CMD+=("$program")
+  for word in "$@"; do
+    case "$word" in
+      "$COOKIE_MOUNT_PATH") word="$jar" ;;
+      "--cookies=$COOKIE_MOUNT_PATH") word="--cookies=$jar" ;;
+    esac
+    IMAGE_CMD+=("$word")
+  done
+}
+
+# yt-dlp in the image reads /etc/yt-dlp/config. A link makes it read the file of
+# the config directory, as the mount of run_podman does.
+link_ytdlp_config() {
+  [[ "$(readlink /etc/yt-dlp/config || true)" == "$1" ]] || ln -sfn "$1" /etc/yt-dlp/config
+}
+
+# Runs the program of one command inside this container, with no Podman. yt-dlp
+# gets a copy of the jar, because it rewrites the jar on exit.
+run_in_image() {
+  local config_file jar="$COOKIES" status=0
+  if [[ "$DRY_RUN" == 1 ]]; then
+    set_image_command "$jar" "$@"
+    echo "dry-run: not executing"
+    printf '%q ' "${IMAGE_CMD[@]}"
+    printf '\n'
+    return 0
+  fi
+  config_file=$(ensure_ytdlp_config) || return $?
+  link_ytdlp_config "$config_file"
+  mkdir -p "$DOWNLOADS" "$REELBOX_CACHE" "$WHISPER_CACHE"
+  if [[ "${MOUNT_COOKIES:-0}" == 1 ]]; then
+    jar=$(mktemp "${TMPDIR:-/tmp}/reelbox-jar.XXXXXX")
+    cat "$COOKIES" > "$jar"
+  fi
+  set_image_command "$jar" "$@"
+  cd /downloads
+  shorten_podman_output "${IMAGE_CMD[@]}" || status=$?
+  if [[ "${MOUNT_COOKIES:-0}" == 1 ]]; then
+    rm -f "$jar"
+  fi
+  return "$status"
+}
+
 run_podman() {
   local cmd config_file
+  if [[ "$IN_IMAGE" == 1 ]]; then
+    run_in_image "$@"
+    return
+  fi
   config_file=$(ensure_ytdlp_config) || return $?
   cmd=(podman run --rm --pull=never --userns=keep-id)
   cmd+=(-e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache -e PYTHONUNBUFFERED=1)
@@ -1332,12 +1435,8 @@ cmd_doctor() {
     return "$status"
   fi
   need_podman || status=$?
-  if ! podman image exists "$IMAGE" >/dev/null 2>&1; then
-    if [[ "$REELBOX_MODE" == checkout ]]; then
-      echo "Image $IMAGE is not built yet. Run: make build" >&2
-    else
-      echo "Image $IMAGE is not in the local store. Pull it with: podman pull $IMAGE" >&2
-    fi
+  if ! image_present; then
+    report_missing_image
     return 2
   fi
   mkdir -p "$DOWNLOADS"
@@ -2451,6 +2550,93 @@ cmd_youtube_account() {
   cmd_youtube_fetch "$YOUTUBE_ACCOUNT" "$YOUTUBE_URL" "$@"
 }
 
+# Adds one mount to API_RUN_ARGS. $1 is the folder or file of the host, $2 the
+# path in the container, and $3 is ro or empty.
+add_api_mount() {
+  set_bind "$1" "$2" "${3:-}"
+  API_RUN_ARGS+=(--mount "$BIND_SPEC")
+}
+
+# Mounts one folder or file of the host at its own path.
+add_api_folder() { add_api_mount "$1" "$1" "${2:-}"; }
+
+# Sets API_RUN_ARGS, the podman arguments that give the API container the folders
+# and the credentials of the commands. The jars, the token, and a checkout .env
+# are read-only. The TLS folder is the one writable part of the data directory.
+set_api_run_args() {
+  local tls="$1" key
+  API_RUN_ARGS=(--init)
+  add_api_folder "$DOWNLOADS"
+  if [[ "$DOWNLOADS" != /downloads ]]; then
+    add_api_mount "$DOWNLOADS" /downloads
+  fi
+  add_api_folder "$REELBOX_CONFIG"
+  add_api_folder "$REELBOX_DATA" ro
+  add_api_folder "$tls"
+  add_api_folder "$REELBOX_CACHE"
+  add_api_mount "$REELBOX_CACHE" /tmp/cache
+  add_api_folder "$WHISPER_CACHE"
+  if [[ -d "$ROOT/secrets" ]]; then
+    add_api_folder "$ROOT/secrets" ro
+  fi
+  if [[ -f "$ROOT/.env" ]]; then
+    add_api_folder "$ROOT/.env" ro
+  fi
+  if [[ "$COOKIES_FROM_ENV" == 1 ]]; then
+    API_RUN_ARGS+=(-e "COOKIES=$COOKIES")
+    if [[ -f "$COOKIES" ]]; then
+      add_api_folder "$COOKIES" ro
+    fi
+  fi
+  if [[ -n "${ORGME_TOKEN_FILE:-}" ]]; then
+    API_RUN_ARGS+=(-e "ORGME_TOKEN_FILE=$ORGME_TOKEN_FILE")
+    add_api_folder "$ORGME_TOKEN_FILE" ro
+  fi
+  API_RUN_ARGS+=(-e "HOME=$HOME" -e "REELBOX_CHECKOUT=$ROOT" -e "DOWNLOADS=$DOWNLOADS")
+  API_RUN_ARGS+=(-e "XDG_CONFIG_HOME=${REELBOX_CONFIG%/reelbox}")
+  API_RUN_ARGS+=(-e "XDG_DATA_HOME=${REELBOX_DATA%/reelbox}")
+  API_RUN_ARGS+=(-e "XDG_CACHE_HOME=${REELBOX_CACHE%/reelbox}")
+  API_RUN_ARGS+=(-e "WHISPER_CACHE=$WHISPER_CACHE" -e "REELBOX_TLS_DIR=$tls")
+  if [[ -n "${REELBOX_HTTP_TIMEOUT:-}" ]]; then
+    API_RUN_ARGS+=(-e "REELBOX_HTTP_TIMEOUT=$REELBOX_HTTP_TIMEOUT")
+  fi
+  for key in $ENVIRONMENT_SETTINGS; do
+    API_RUN_ARGS+=(-e "$key=${!key}")
+  done
+}
+
+# For make run: prints the podman arguments of the API container, quoted for the
+# shell. It creates each missing folder, because a bind mount needs its source.
+cmd_api_run_args() {
+  local tls
+  if [[ "$REELBOX_MODE" != checkout ]]; then
+    echo "api-run-args needs the checkout. Start the API there with: make run" >&2
+    return 2
+  fi
+  require_shared_downloads || return $?
+  tls=$(normalize_path "$(expand_user_path "${REELBOX_TLS_DIR:-$REELBOX_DATA/tls}")")
+  DOWNLOADS=$(normalize_path "$DOWNLOADS")
+  WHISPER_CACHE=$(normalize_path "$WHISPER_CACHE")
+  if [[ "$COOKIES_FROM_ENV" == 1 ]]; then
+    COOKIES=$(normalize_path "$COOKIES")
+    warn_shared_path "$COOKIES" "cookies"
+  fi
+  warn_shared_path "$WHISPER_CACHE" "whisper model cache"
+  if [[ -n "${ORGME_TOKEN_FILE:-}" ]]; then
+    ORGME_TOKEN_FILE=$(normalize_path "$ORGME_TOKEN_FILE")
+    if [[ ! -f "$ORGME_TOKEN_FILE" ]]; then
+      echo "ORGME_TOKEN_FILE names $ORGME_TOKEN_FILE, and that file does not exist." >&2
+      echo "Write the token of the API into it, with mode 600, and start again." >&2
+      return 2
+    fi
+  fi
+  mkdir -p "$DOWNLOADS" "$REELBOX_CONFIG" "$REELBOX_DATA" "$tls" "$REELBOX_CACHE" "$WHISPER_CACHE"
+  ensure_ytdlp_config >/dev/null || return $?
+  set_api_run_args "$tls"
+  printf '%q ' "${API_RUN_ARGS[@]}"
+  printf '\n'
+}
+
 main() {
   strip_dry_run "$@"
   if [[ ${#STRIPPED[@]} -eq 0 ]]; then
@@ -2495,6 +2681,7 @@ main() {
     run) cmd_run "$@" ;;
     transcribe) cmd_transcribe "$@" ;;
     instagram-check-cookies) check_provider_cookies instagram ;;
+    api-run-args) cmd_api_run_args ;;
     check-cookies)
       echo "./reelbox check-cookies is now ./reelbox instagram-check-cookies" >&2
       check_provider_cookies instagram

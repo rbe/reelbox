@@ -21,7 +21,7 @@ CONTRACT_VERSION = 4
 #: The port of contract rule 8 in the pod.
 SUBSYSTEM_PORT = 8787
 SUBSYSTEM_HOST = "127.0.0.1"
-#: The port of the API on the Mac (ADR-2026-12-13-43x).
+#: The port of the API on the host, as HOST_PORT of the Makefile.
 HOST_PORT = 8450
 TOKEN_FILE_ENV = "ORGME_TOKEN_FILE"
 SUBSYSTEM_DIR_ENV = "ORGME_SUBSYSTEM_DIR"
@@ -63,7 +63,7 @@ def pod_folders(data: Path) -> Folders:
 
 
 def host_folders(env: dict[str, str]) -> Folders:
-    """The folders of the API on the Mac, as ./reelbox finds them."""
+    """The folders of the API outside pod mode, as ./reelbox finds them."""
     home = Path(env.get("HOME") or Path.home())
     config = Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "reelbox"
     downloads = env.get("DOWNLOADS")
