@@ -27,7 +27,7 @@ make install
 podman pull ghcr.io/rbe/reelbox
 ```
 
-`make setup` runs `make doctor`, then installs the yt-dlp version of `server/image/requirements.txt`, and coverage, into `build/deps/` for the tests. pip runs in a Podman Python image. On macOS, when the Podman machine is stopped, `make doctor` fails and names `make podman-start`. `make build` builds the image with Podman, tags `localhost/reelbox:local` and `localhost/reelbox:VERSION`, and runs it once with `--help`. Podman is the only engine.
+`make setup` runs `make doctor`, then installs the yt-dlp version of `server/image/requirements.txt`, and coverage, into `build/deps/` for the tests. pip runs in a Podman Python image. On macOS, when the Podman machine is stopped, `make doctor` fails and names `make podman-start`. `make build` builds the image with Podman, tags it `localhost/reelbox:local`, and runs it once with `--help`. Podman is the only engine.
 
 `make install` copies `server/reelbox` to `~/.local/bin/reelbox` (`$PREFIX/bin/reelbox` when `PREFIX` is set). The copy does not read this checkout for plugins, config, or the script. Config, cookies, and the yt-dlp cache stay in the XDG `reelbox` directories. Downloads follow `DOWNLOADS`. When that is unset, the installed command uses `~/downloads`. Pull `ghcr.io/rbe/reelbox` once; the command uses `--pull=never`, so the image has to already be in the local Podman store.
 
@@ -247,7 +247,7 @@ WHISPER_MODEL=medium ./reelbox transcribe
 
 ## What the wrapper runs
 
-`make build` builds from the `Containerfile` with Podman. The tags are `localhost/reelbox:local` and `localhost/reelbox:VERSION`, never the registry name. That image holds one architecture. `make publish-container` builds the image again for `linux/amd64` and `linux/arm64` and pushes the manifest list as `MAJOR.MINOR.PATCH-<run>`. It also pushes `latest` on the default branch.
+`make build` builds from the `Containerfile` with Podman. The only tag is `localhost/reelbox:local`, never the registry name. That image holds one architecture. `make publish-container` builds the image again for `linux/amd64` and `linux/arm64` and pushes the manifest list as `MAJOR.MINOR.PATCH-<run>`. It also pushes `latest` on the default branch.
 
 `$DOWNLOADS` is the host downloads directory. Unset, it is the `downloads` folder next to `reelbox`.
 
