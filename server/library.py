@@ -14,6 +14,7 @@ from functools import cache
 from pathlib import Path, PurePosixPath
 from types import ModuleType
 
+from server.origin import record_origin
 from server.subsystem import REPO_ROOT
 
 MAX_HITS = 20
@@ -54,8 +55,6 @@ CONTENT_TYPES = {
 #: Suffixes of the transcript files that server/image/transcribe.py writes
 #: beside a video or audio file.
 TRANSCRIPT_SUFFIXES = (".txt", ".vtt")
-#: The most files of GET /export (rule 15 of rbe/orgme-contract).
-MAX_EXPORT_FILES = 20
 #: Whisper models that the page offers, smallest first.
 OFFERED_MODELS = ("tiny", "base", "small", "medium", "large-v3", "turbo")
 
@@ -294,19 +293,31 @@ def export_file(downloads: Path, path: Path) -> dict:
     }
 
 
+def export_transcripts(downloads: Path, media: Path) -> list[dict]:
+    """The transcripts beside media, each with the name of the file that it is of."""
+    if media_kind(media) == "image":
+        return []
+    beside = [media.with_suffix(suffix) for suffix in TRANSCRIPT_SUFFIXES]
+    return [
+        {**export_file(downloads, path), "transcriptOf": media.name}
+        for path in beside
+        if path.is_file()
+    ]
+
+
 def export_record(downloads: Path, raw: str) -> dict:
-    """The downloaded file that raw names and its transcripts, for GET /export."""
+    """The downloaded file that raw names, its transcripts, and its origin, for GET /export."""
     media = relative_media(downloads, raw)
     if media_kind(media) is None:
         raise PathRefused("The path must name a video, audio, or image file.")
     if not media.is_file():
         raise FileNotFoundError(raw)
-    beside = [media.with_suffix(suffix) for suffix in TRANSCRIPT_SUFFIXES]
-    files = [media] + [path for path in beside if path.is_file()]
-    return {
+    record = {
         "title": media_title(media),
-        "files": [export_file(downloads, path) for path in files[:MAX_EXPORT_FILES]],
+        "files": [export_file(downloads, media), *export_transcripts(downloads, media)],
     }
+    origin = record_origin(media)
+    return {**record, "origin": origin} if origin else record
 
 
 def model_list(models: Path) -> list[dict]:

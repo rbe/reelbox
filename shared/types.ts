@@ -700,10 +700,21 @@ export interface components {
             name: string;
             href: string;
             size: number;
+            /** @description The name of the video or audio file of this record that this text file is the transcript of. */
+            transcriptOf?: string;
         };
         ExportRecord: {
             title: string;
             files: components["schemas"]["ExportFile"][];
+            origin?: components["schemas"]["RecordOrigin"];
+        };
+        /** @description Where the file comes from, read from the .info.json that yt-dlp wrote. Each field is left out when it is not known. */
+        RecordOrigin: {
+            /** @description The web address of the original, http or https. */
+            url?: string;
+            author?: string;
+            /** @description The day (YYYY-MM-DD), or the moment in UTC (YYYY-MM-DDTHH:MM:SSZ), of the publication. */
+            published?: string;
         };
     };
     responses: {

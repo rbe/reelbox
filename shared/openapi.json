@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Reelbox",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "description": "HTTP API of reelbox. The command routes run one ./reelbox command each and answer when it ends. The OrgMe routes follow contract version 4 of rbe/orgme-contract: GET /health, jobs for downloads, transcripts, and models, the list of allowed hosts, the media files, and the transcript search (docs/adr/ADR-2026-12-14-vyu.md). When ORGME_TOKEN_FILE is set, every route needs the bearer token. Requests do not carry cookies."
   },
   "servers": [
@@ -2141,6 +2141,11 @@
           "size": {
             "type": "integer",
             "minimum": 0
+          },
+          "transcriptOf": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The name of the video or audio file of this record that this text file is the transcript of."
           }
         },
         "required": [
@@ -2161,12 +2166,35 @@
             "items": {
               "$ref": "#/components/schemas/ExportFile"
             }
+          },
+          "origin": {
+            "$ref": "#/components/schemas/RecordOrigin"
           }
         },
         "required": [
           "title",
           "files"
         ]
+      },
+      "RecordOrigin": {
+        "type": "object",
+        "description": "Where the file comes from, read from the .info.json that yt-dlp wrote. Each field is left out when it is not known.",
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The web address of the original, http or https."
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1
+          },
+          "published": {
+            "type": "string",
+            "description": "The day (YYYY-MM-DD), or the moment in UTC (YYYY-MM-DDTHH:MM:SSZ), of the publication.",
+            "minLength": 1
+          }
+        }
       }
     },
     "responses": {
