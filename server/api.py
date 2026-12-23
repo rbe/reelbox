@@ -336,13 +336,17 @@ def get_timeline(service: Service, query: str) -> dict[str, Any]:
     return {"items": library.timeline(service.folders.downloads, first, last)}
 
 
+HOST_LIST_UNREADABLE = (
+    "The list of allowed hosts cannot be read. "
+    "Delete the file allowed-hosts.json and add the hosts again."
+)
+
+
 def get_allowed_hosts(service: Service, query: str) -> dict[str, Any]:
     try:
         return {"hosts": allowed_hosts.read_hosts(service.folders.allowed_hosts)}
     except allowed_hosts.HostListInvalid as exc:
-        raise ApiError(
-            500, "internal", "The list of allowed hosts cannot be read."
-        ) from exc
+        raise ApiError(500, "internal", HOST_LIST_UNREADABLE) from exc
 
 
 def get_models(service: Service, query: str) -> dict[str, Any]:
@@ -383,9 +387,7 @@ def require_allowed_host(service: Service, url: str) -> None:
     try:
         hosts = allowed_hosts.read_hosts(service.folders.allowed_hosts)
     except allowed_hosts.HostListInvalid as exc:
-        raise ApiError(
-            500, "internal", "The list of allowed hosts cannot be read."
-        ) from exc
+        raise ApiError(500, "internal", HOST_LIST_UNREADABLE) from exc
     if not allowed_hosts.host_allowed(host, hosts):
         raise ApiError(
             403,

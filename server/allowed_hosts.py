@@ -7,6 +7,7 @@ the list starts empty, so nothing is downloaded until the owner adds a host.
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import urllib.parse
@@ -47,6 +48,8 @@ def read_hosts(path: Path) -> list[str]:
             data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return []
+    except ValueError as exc:
+        raise HostListInvalid(f"{path.name} is damaged.") from exc
     hosts = data.get("hosts") if isinstance(data, dict) else None
     if not isinstance(hosts, list) or not all(isinstance(h, str) for h in hosts):
         raise HostListInvalid(f"{path.name} does not hold a list of hosts.")
@@ -54,17 +57,25 @@ def read_hosts(path: Path) -> list[str]:
 
 
 def write_hosts(path: Path, hosts: list[str]) -> list[str]:
-    """Save the list and answer it as it is stored.
-
-    The file is written in place. In the API container it is the one writable
-    file of a read-only folder, so no other file can replace it.
-    """
+    """Save the list and answer it as it is stored."""
     clean = normalized_hosts(hosts)
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps({"hosts": clean}, indent=2) + "\n"
     with _FILE_LOCK:
-        path.write_text(text, encoding="utf-8")
+        if os.access(path.parent, os.W_OK):
+            replace_file(path, text)
+        else:
+            # In the API container of make run the folder is read-only, and the
+            # list is its one writable file (ADR-2026-12-23-8ka).
+            path.write_text(text, encoding="utf-8")
     return clean
+
+
+def replace_file(path: Path, text: str) -> None:
+    """Swap in a complete new file, so a stopped save leaves the old list."""
+    partial = path.with_name(path.name + ".partial")
+    partial.write_text(text, encoding="utf-8")
+    os.replace(partial, path)
 
 
 def url_host(url: str) -> str | None:

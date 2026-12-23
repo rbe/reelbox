@@ -120,6 +120,43 @@ class AllowedHostTests(unittest.TestCase):
         )
         self.assertEqual(read_hosts(path), ["youtu.be", "youtube.com"])
 
+    def test_a_save_that_stops_leaves_the_old_list(self):
+        """id: ADR-2026-12-14-vyu"""
+        path = temporary_folder(self) / "allowed-hosts.json"
+        write_hosts(path, ["youtube.com"])
+        # A folder at the place of the new file stops the save at its first write.
+        (path.parent / "allowed-hosts.json.partial").mkdir()
+        with self.assertRaises(OSError):
+            write_hosts(path, ["instagram.com"])
+        self.assertEqual(read_hosts(path), ["youtube.com"])
+
+    def test_a_save_replaces_the_file_when_the_folder_is_writable(self):
+        """id: ADR-2026-12-14-vyu"""
+        path = temporary_folder(self) / "allowed-hosts.json"
+        write_hosts(path, ["youtube.com"])
+        before = path.stat().st_ino
+        write_hosts(path, ["instagram.com"])
+        self.assertNotEqual(path.stat().st_ino, before)
+        self.assertEqual([p.name for p in path.parent.iterdir()], [path.name])
+
+    def test_a_save_writes_in_place_when_the_folder_is_read_only(self):
+        """id: ADR-2026-12-23-8ka"""
+        path = temporary_folder(self) / "allowed-hosts.json"
+        path.write_text('{"hosts": []}', encoding="utf-8")
+        before = path.stat().st_ino
+        with mock.patch("os.access", return_value=False):
+            write_hosts(path, ["youtube.com"])
+        self.assertEqual(path.stat().st_ino, before)
+        self.assertEqual(read_hosts(path), ["youtube.com"])
+
+    def test_a_damaged_list_is_refused(self):
+        """id: ADR-2026-12-14-vyu"""
+        path = temporary_folder(self) / "allowed-hosts.json"
+        for damaged in (b"", b'{"hosts": ["you', b"\xff"):
+            path.write_bytes(damaged)
+            with self.assertRaises(HostListInvalid):
+                read_hosts(path)
+
     def test_a_host_with_a_path_or_a_port_is_refused(self):
         """id: ADR-2026-12-14-vyu"""
         for bad in ("youtube.com/x", "youtube.com:443", "localhost", ""):
@@ -512,6 +549,23 @@ class PodApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 400)
         self.assertEqual(self.service.jobs.bodies(), [])
+
+    def test_a_damaged_host_list_answers_an_error_until_the_owner_deletes_it(self):
+        """id: ADR-2026-12-14-vyu"""
+        route = "/settings/allowed-hosts"
+        self.folders.allowed_hosts.write_text("", encoding="utf-8")
+        status, payload, _ = self.call("GET", route)
+        self.assertEqual(status, 500)
+        self.assertIn("Delete the file allowed-hosts.json", payload["error"])
+        self.assert_contract(route, "get", 500, payload)
+        status, payload, _ = self.call(
+            "POST", "/jobs/download", {"url": "https://www.youtube.com/watch?v=x"}
+        )
+        self.assertEqual(status, 500)
+        self.assert_contract("/jobs/download", "post", 500, payload)
+        self.assertEqual(self.service.jobs.bodies(), [])
+        self.folders.allowed_hosts.unlink()
+        self.assertEqual(self.call("GET", route)[:2], (200, {"hosts": []}))
 
     def test_a_download_of_an_allowed_host_is_a_job(self):
         """id: ADR-2026-12-14-vyu"""
