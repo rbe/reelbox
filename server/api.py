@@ -793,6 +793,11 @@ def main(argv: list[str] | None = None) -> int:
             "With ORGME_SUBSYSTEM_DIR it is tls/ of that folder."
         ),
     )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Check the settings, the token file, and the certificate, then stop.",
+    )
     args = parser.parse_args(argv)
     try:
         timeout_seconds()
@@ -809,6 +814,8 @@ def main(argv: list[str] | None = None) -> int:
         tls_context = server_context(cert, key)
     except CertificateNotReady as exc:
         parser.error(str(exc))
+    if args.check:
+        return 0
     host, port = listen_address(args, folders)
     httpd = make_server(host, port, tls_context, service)
     host, port = httpd.server_address[:2]
@@ -817,6 +824,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"reelbox-http data folder {folders.data}", flush=True)
     else:
         print(f"reelbox-http downloads folder {folders.downloads}", flush=True)
+        print(f"reelbox-http config {folders.allowed_hosts.parent}", flush=True)
     print(f"reelbox-http listening https://{host}:{port}", flush=True)
     try:
         httpd.serve_forever()

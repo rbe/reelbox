@@ -20,7 +20,7 @@ The owner gave the specification on 23 December 2026: ten routes, jobs in the AP
 
 ## Review
 
-Not invoked yet.
+`make gates` passed. An independent review and the checks for security, privacy, and observability found 10 points. All are fixed or stated in the ADR: the config was writable, `make run` hid a start error, the pod test could mount the owner's `.env`, a linked jar was missing. API: no contract change. Performance: no claim. UX: no screen. Not run: macOS, real accounts, a real transcript.
 
 ## Release
 

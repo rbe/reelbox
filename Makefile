@@ -25,10 +25,13 @@ YT_DLP_VERSION := $(shell sed -n 's/^yt-dlp\[[^]]*\]==//p' $(YT_DLP_REQUIREMENTS
 # (docs/adr/ADR-2026-12-23-8ka.md). PORT is the port in the container.
 # ./reelbox api-run-args prints the mounts and the settings of the API container,
 # quoted for the shell. RUN_PREPARE makes them the arguments "$@" of the recipe.
+# API_CHECK stops the target when a setting, the token file, or the certificate
+# is wrong, before the recipe replaces a running API.
 RUN_IMAGE = 1
 HOST_PORT = 8450
 PORT = 8080
-RUN_PREPARE = api_args=$$($(API_ENV) ./reelbox api-run-args); eval "set -- $$api_args"
+API_CHECK = podman run --rm --quiet "$$@" -w /opt/reelbox --entrypoint python3 "$(LOCAL_IMAGE)" -m server --check
+RUN_PREPARE = api_args=$$($(API_ENV) ./reelbox api-run-args); eval "set -- $$api_args"; $(API_CHECK)
 RUN_ARGS = "$$@"
 
 # make integration calls each command route against the running container.

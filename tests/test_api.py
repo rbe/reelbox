@@ -276,6 +276,14 @@ class OneRunAtATimeTests(unittest.TestCase):
                 api.main(["--port", "0"])
         self.assertEqual(stop.exception.code, 2)
 
+    def test_check_reads_the_settings_and_does_not_listen(self):
+        """id: ADR-2026-12-23-8ka"""
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(api.main(["--check", "--tls-dir", tmp]), 0)
+            (Path(tmp) / "key.pem").unlink()
+            with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                api.main(["--check", "--tls-dir", tmp])
+
     def test_a_run_that_passes_the_limit_is_killed_with_exit_code_124(self):
         """id: ADR-0004"""
         tmp = self.stub_command("echo started\nsleep 30 &\nwait\n")

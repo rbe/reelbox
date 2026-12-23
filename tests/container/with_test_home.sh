@@ -8,7 +8,9 @@ home=$1
 shift
 data=$home/.local/share/reelbox
 umask 077
-mkdir -p "$data/instagram" "$data/youtube" "$home/downloads"
+mkdir -p "$data/instagram" "$data/youtube" "$home/downloads" "$home/.config/reelbox"
+# With this file, ./reelbox does not read the .env of the checkout.
+: > "$home/.config/reelbox/env"
 
 {
   printf '# Netscape HTTP Cookie File\n'

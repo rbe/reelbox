@@ -503,7 +503,7 @@ ensure_ytdlp_config() {
     return 1
   fi
   mkdir -p "$dir"
-  cp "$template" "$file"
+  cp "$template" "$file" || return 1
   printf '%s\n' "$file"
 }
 
@@ -620,6 +620,7 @@ Usage: ./reelbox [--dry-run] <command> [arguments]
   transcribe [path...]  Local files: speech transcript beside a downloaded video
   instagram-check-cookies
                         Instagram cookies: check the jar without printing secrets
+  api-run-args          For make run: print the podman arguments of the API container
 
 saved, account, collections, and check-cookies still work. Each prints its new name, then runs.
 
@@ -1072,7 +1073,8 @@ COOKIE_MOUNT_PATH=/cookies/cookies.txt
 # Sets IMAGE_CMD, the command that run_in_image starts. The arguments are those of
 # run_podman after its mounts: an optional --entrypoint PROGRAM, the image name,
 # and the arguments of the program. $1 is the path that replaces the mounted
-# jar. The environment is the one that a container of run_podman gets.
+# jar. The program gets the variables of a container of run_podman on top of the
+# environment of the API.
 set_image_command() {
   local jar="$1" program=yt-dlp word
   shift
@@ -2560,26 +2562,51 @@ add_api_mount() {
 # Mounts one folder or file of the host at its own path.
 add_api_folder() { add_api_mount "$1" "$1" "${2:-}"; }
 
+# A settings file or a jar may be a link to a file elsewhere, such as in a
+# dotfiles repository. Mounts that file too, so the link works in the container.
+add_api_link_target() {
+  if [[ -L "$1" && -f "$1" ]]; then
+    add_api_folder "$(physical_path "$1")" ro
+  fi
+}
+
+# Mounts secrets/ of the checkout when a provider still uses a jar there.
+add_api_legacy_jars() {
+  local provider
+  for provider in $COOKIE_PROVIDERS; do
+    resolve_provider_cookies "$provider"
+    case "$RESOLVED_COOKIES" in
+      "$ROOT/secrets/"*)
+        add_api_folder "$ROOT/secrets" ro
+        return 0
+        ;;
+    esac
+  done
+}
+
 # Sets API_RUN_ARGS, the podman arguments that give the API container the folders
-# and the credentials of the commands. The jars, the token, and a checkout .env
-# are read-only. The TLS folder is the one writable part of the data directory.
+# and the credentials of the commands. The config, the jars, the token, and a
+# checkout .env are read-only, so a request cannot change what ./reelbox does on
+# the host. allowed-hosts.json and the TLS folder are the writable exceptions.
 set_api_run_args() {
-  local tls="$1" key
+  local tls="$1" key file
   API_RUN_ARGS=(--init)
   add_api_folder "$DOWNLOADS"
   if [[ "$DOWNLOADS" != /downloads ]]; then
     add_api_mount "$DOWNLOADS" /downloads
   fi
-  add_api_folder "$REELBOX_CONFIG"
+  add_api_folder "$REELBOX_CONFIG" ro
+  add_api_folder "$REELBOX_CONFIG/allowed-hosts.json"
   add_api_folder "$REELBOX_DATA" ro
+  for file in "$REELBOX_CONFIG/env" "$REELBOX_CONFIG/yt-dlp.conf" "$REELBOX_DATA/cookies.txt" \
+    "$REELBOX_DATA/instagram/cookies.txt" "$REELBOX_DATA/youtube/cookies.txt"; do
+    add_api_link_target "$file"
+  done
   add_api_folder "$tls"
   add_api_folder "$REELBOX_CACHE"
   add_api_mount "$REELBOX_CACHE" /tmp/cache
   add_api_folder "$WHISPER_CACHE"
-  if [[ -d "$ROOT/secrets" ]]; then
-    add_api_folder "$ROOT/secrets" ro
-  fi
-  if [[ -f "$ROOT/.env" ]]; then
+  if [[ ! -f "$REELBOX_CONFIG/env" && -f "$ROOT/.env" ]]; then
     add_api_folder "$ROOT/.env" ro
   fi
   if [[ "$COOKIES_FROM_ENV" == 1 ]]; then
@@ -2587,6 +2614,8 @@ set_api_run_args() {
     if [[ -f "$COOKIES" ]]; then
       add_api_folder "$COOKIES" ro
     fi
+  else
+    add_api_legacy_jars
   fi
   if [[ -n "${ORGME_TOKEN_FILE:-}" ]]; then
     API_RUN_ARGS+=(-e "ORGME_TOKEN_FILE=$ORGME_TOKEN_FILE")
@@ -2603,6 +2632,17 @@ set_api_run_args() {
   for key in $ENVIRONMENT_SETTINGS; do
     API_RUN_ARGS+=(-e "$key=${!key}")
   done
+}
+
+# Prints each argument in single quotes. printf %q writes $'...' for some bytes,
+# and the sh of Make may be dash, which does not read that form.
+print_quoted() {
+  local word
+  for word in "$@"; do
+    replace_literal "$word" "'" "'\\''"
+    printf "'%s' " "$SHORTENED"
+  done
+  printf '\n'
 }
 
 # For make run: prints the podman arguments of the API container, quoted for the
@@ -2632,9 +2672,11 @@ cmd_api_run_args() {
   fi
   mkdir -p "$DOWNLOADS" "$REELBOX_CONFIG" "$REELBOX_DATA" "$tls" "$REELBOX_CACHE" "$WHISPER_CACHE"
   ensure_ytdlp_config >/dev/null || return $?
+  if [[ ! -f "$REELBOX_CONFIG/allowed-hosts.json" ]]; then
+    printf '{"hosts": []}\n' > "$REELBOX_CONFIG/allowed-hosts.json"
+  fi
   set_api_run_args "$tls"
-  printf '%q ' "${API_RUN_ARGS[@]}"
-  printf '\n'
+  print_quoted "${API_RUN_ARGS[@]}"
 }
 
 main() {

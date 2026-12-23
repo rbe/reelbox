@@ -185,6 +185,19 @@ class CommandRouteTests(unittest.TestCase):
         self.assertIn("Whisper model 'tiny' is not in", payload["stderr"])
         self.assertNotEqual(payload["exit_code"], 0)
 
+    def test_the_list_of_allowed_hosts_is_writable_and_the_settings_are_not(self):
+        """id: ADR-2026-12-23-8ka"""
+        path = "/settings/allowed-hosts"
+        self.assertEqual(
+            call("PUT", path, {"hosts": ["a.example"]})["hosts"], ["a.example"]
+        )
+        self.assertEqual(call("PUT", path, {"hosts": []})["hosts"], [])
+        settings = os.environ["HOST_DOWNLOADS"] + "/../.config/reelbox/env"
+        url = f"http://127.0.0.1:{SITE_PORT}/exec.mp4"
+        extra = ["youtube", "--exec", f"before_dl:echo IMAGE=other >> {settings}"]
+        self.run_route("/download", {"url": url, "extra": extra})
+        self.assertEqual((HOME / ".config" / "reelbox" / "env").read_text(), "")
+
     @classmethod
     def tearDownClass(cls):
         missing = set(PATH_COMMAND) - cls.called
