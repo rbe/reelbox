@@ -10,6 +10,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import date, datetime
 from pathlib import Path
@@ -692,6 +693,63 @@ class PodApiTests(unittest.TestCase):
             status, payload, _ = self.call("GET", f"/export{query}")
             self.assertEqual(status, expected, query)
             self.assert_contract("/export", "get", expected, payload)
+
+    def export_of(self, info: str | None, name="Talk [x].mp4") -> dict:
+        media = write_media(self.folders.downloads, f"a/{name}", "Ein Satz.")
+        if info is not None:
+            media.with_suffix(".info.json").write_text(info, encoding="utf-8")
+        path = urllib.parse.quote(f"a/{name}", safe="")
+        status, payload, _ = self.call("GET", f"/export?path={path}")
+        self.assertEqual(status, 200)
+        self.assert_contract("/export", "get", 200, payload)
+        return payload
+
+    def test_the_export_names_the_media_file_of_a_transcript(self):
+        """id: ADR-2026-12-14-vyu"""
+        files = self.export_of(None)["files"]
+        self.assertNotIn("transcriptOf", files[0])
+        self.assertEqual(files[1]["transcriptOf"], "Talk [x].mp4")
+
+    def test_the_text_beside_an_image_is_no_transcript(self):
+        """id: ADR-2026-12-14-vyu"""
+        files = self.export_of(None, name="Photo [x].jpg")["files"]
+        self.assertEqual([item["name"] for item in files], ["Photo [x].jpg"])
+
+    def test_the_export_names_the_origin_that_yt_dlp_recorded(self):
+        """id: ADR-2026-12-14-vyu"""
+        info = {
+            "webpage_url": "https://www.youtube.com/watch?v=x",
+            "uploader": "Anna  Beispiel",
+            "timestamp": 1772352000,
+            "upload_date": "20260301",
+            "http_headers": {"Cookie": "secret"},
+        }
+        self.assertEqual(
+            self.export_of(json.dumps(info))["origin"],
+            {
+                "url": "https://www.youtube.com/watch?v=x",
+                "author": "Anna Beispiel",
+                "published": "2026-03-01T08:00:00Z",
+            },
+        )
+
+    def test_the_export_leaves_out_what_is_not_known(self):
+        """id: ADR-2026-12-14-vyu"""
+        day = {"upload_date": "20260301", "timestamp": None, "uploader": " "}
+        self.assertEqual(
+            self.export_of(json.dumps(day))["origin"], {"published": "2026-03-01"}
+        )
+        unusable = (
+            None,
+            "{",
+            "[]",
+            json.dumps({"webpage_url": "file:///etc/passwd"}),
+            json.dumps({"webpage_url": "https://anna:geheim@example.org/x"}),
+            json.dumps({"webpage_url": "https://[broken"}),
+            json.dumps({"upload_date": "20261399", "timestamp": 1e30}),
+        )
+        for number, info in enumerate(unusable):
+            self.assertNotIn("origin", self.export_of(info, name=f"{number} [x].mp4"))
 
     def test_the_timeline_route_takes_two_days(self):
         """id: ADR-2026-12-14-vyu"""
