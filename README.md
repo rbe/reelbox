@@ -367,6 +367,7 @@ make stop                            stop that API
 make integration                     call each command path of the API in a test pod
 make install                         copy reelbox to ~/.local/bin (PREFIX overrides). The copy does not need this checkout
 make test                            unit tests and coverage in Podman, then the shell tests, no model download
+make demo-data                       write invented downloads to build/demo (DEMO_DIR overrides)
 make lint                            ruff check
 make format                          ruff format --check. make format-fix rewrites the files
 make report                          write build/report/index.md from the run logs
