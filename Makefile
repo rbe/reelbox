@@ -108,11 +108,26 @@ include .claude/skills/r-node/node.mk
 
 # Project targets.
 
-.PHONY: _setup _test install clean contract-check
+.PHONY: _setup _test install clean contract-check demo-data _demo-data
 
 # make test runs the same check (docs/adr/ADR-2026-12-14-vyu.md).
 contract-check: ## Check shared/openapi.json against the OrgMe subsystem contract
 	@set -eu; $(NODE_DEPS); $(CONTRACT_CHECK_CMD)
+
+# make demo-data writes invented downloads into the demo folder DEMO_DIR
+# (docs/adr/ADR-2026-12-14-vyu.md). make demo-data of rbe/finanzdesk calls this
+# target with its own DEMO_DIR. The folder is /demo in Podman and has its own path
+# in host mode.
+DEMO_DIR ?= build/demo
+DEMO_PATH = $(abspath $(DEMO_DIR))
+DEMO_TARGET = $(if $(filter host,$(value TOOLS)),$(DEMO_PATH),/demo)
+_demo-data: PYTHON_RUN_ARGS += -v "$(DEMO_PATH)":/demo:Z
+_demo-data:
+	@mkdir -p "$(DEMO_PATH)"
+	@$(PYTHON_TEST) -m tests.demo.demo_data "$(DEMO_TARGET)"
+
+demo-data: ## Write invented downloads to DEMO_DIR (default build/demo), for a test without your own data
+	@$(THIS_MAKE) --no-print-directory _demo-data
 
 # make all of container.mk runs these steps. reelbox has its own install,
 # so the list names it: the default adds install only with INSTALL_LAUNCHER.
