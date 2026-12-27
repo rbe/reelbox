@@ -27,7 +27,7 @@ WHOLE_LIST_OPTIONS = ("--extractor-args", "youtube:raise_incomplete_data=1")
 NEW_FILE_LINE = "[reelbox] new file "
 
 _USERNAME = re.compile(r"[A-Za-z0-9._]{1,30}")
-_UNPRINTABLE = re.compile(r"[\x00-\x1f\x7f\ud800-\udfff]")
+UNPRINTABLE = re.compile(r"[\x00-\x1f\x7f\ud800-\udfff]")
 # The playlist ids that youtube_playlist_id of ./reelbox accepts.
 _PLAYLIST_ID = re.compile(
     r"(?:WL|LL|LM|(?:PL|EC|UU|FL|RD|UL|TL|PU|LL)[0-9A-Za-z_-]{10,}|OLAK5uy_[0-9A-Za-z_-]{10,})"
@@ -116,7 +116,7 @@ def instagram_list(body: dict[str, Any]) -> SavedList:
 
 def collection_name(body: dict[str, Any]) -> str:
     collection = body.get("collection", "").strip()
-    if len(collection) > MAX_COLLECTION_LENGTH or _UNPRINTABLE.search(collection):
+    if len(collection) > MAX_COLLECTION_LENGTH or UNPRINTABLE.search(collection):
         raise SyncRefused("The collection is not the name of an Instagram collection.")
     return collection
 

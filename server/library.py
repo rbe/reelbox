@@ -6,8 +6,11 @@ A path in a request or an answer is relative to the downloads folder, with
 
 from __future__ import annotations
 
+import errno
 import importlib.util
+import os
 import re
+import stat
 import urllib.parse
 from datetime import date, datetime
 from functools import cache
@@ -108,19 +111,39 @@ def media_kind(path: Path) -> str | None:
     return None
 
 
-def downloaded_files(downloads: Path, kinds: frozenset[str]) -> list[Path]:
-    """The files of kinds under downloads, newest first, at most MAX_MEDIA."""
+def file_status(path: Path) -> os.stat_result | None:
+    """The status of the file path, or None when it is no file or is gone.
+
+    yt-dlp removes its temporary files while a request reads the folder.
+    """
+    try:
+        info = path.stat()
+    except OSError as exc:
+        if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+            return None
+        raise
+    return info if stat.S_ISREG(info.st_mode) else None
+
+
+def listed_files(
+    downloads: Path, kinds: frozenset[str]
+) -> list[tuple[Path, os.stat_result]]:
+    """The files of kinds under downloads with their status, newest first, at most MAX_MEDIA."""
     if not downloads.is_dir():
         return []
-    found = [
+    named = (
         path
         for path in downloads.rglob("*")
-        if path.is_file()
-        and not path.name.startswith(".")
-        and media_kind(path) in kinds
-    ]
-    found.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+        if not path.name.startswith(".") and media_kind(path) in kinds
+    )
+    found = [(path, info) for path in named if (info := file_status(path))]
+    found.sort(key=lambda entry: entry[1].st_mtime, reverse=True)
     return found[:MAX_MEDIA]
+
+
+def downloaded_files(downloads: Path, kinds: frozenset[str]) -> list[Path]:
+    """The paths of listed_files."""
+    return [path for path, _info in listed_files(downloads, kinds)]
 
 
 def media_files(downloads: Path) -> list[Path]:
@@ -128,8 +151,7 @@ def media_files(downloads: Path) -> list[Path]:
     return downloaded_files(downloads, frozenset({"video", "audio"}))
 
 
-def media_item(downloads: Path, path: Path) -> dict:
-    info = path.stat()
+def media_item(downloads: Path, path: Path, info: os.stat_result) -> dict:
     kind = media_kind(path)
     return {
         "path": shown(downloads, path),
@@ -144,7 +166,8 @@ def media_item(downloads: Path, path: Path) -> dict:
 def media_list(downloads: Path) -> list[dict]:
     """Video, audio, and image files under downloads, newest first."""
     return [
-        media_item(downloads, path) for path in downloaded_files(downloads, EVERY_KIND)
+        media_item(downloads, path, info)
+        for path, info in listed_files(downloads, EVERY_KIND)
     ]
 
 
@@ -219,7 +242,11 @@ def transcript_of(path: Path) -> str:
     text_file = path.with_suffix(".txt")
     if media_kind(path) == "image" or not text_file.is_file():
         return ""
-    return text_file.read_text(encoding="utf-8", errors="replace")
+    try:
+        return text_file.read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        # The file is gone since the check above, so it has no transcript.
+        return ""
 
 
 def search_hit(downloads: Path, path: Path, words: list[str]) -> dict | None:
@@ -253,9 +280,9 @@ def search(downloads: Path, query: str) -> list[dict]:
     return hits
 
 
-def download_day(path: Path) -> date:
+def download_day(info: os.stat_result) -> date:
     """The day on which the file came, in the local time of the machine."""
-    return datetime.fromtimestamp(path.stat().st_mtime).date()
+    return datetime.fromtimestamp(info.st_mtime).date()
 
 
 def timeline_item(downloads: Path, path: Path, day: date) -> dict:
@@ -271,8 +298,8 @@ def timeline_item(downloads: Path, path: Path, day: date) -> dict:
 def timeline(downloads: Path, first: date, last: date) -> list[dict]:
     """The downloaded files of the days first to last, newest first, at most MAX_TIMELINE_ITEMS."""
     items = []
-    for path in downloaded_files(downloads, EVERY_KIND):
-        day = download_day(path)
+    for path, info in listed_files(downloads, EVERY_KIND):
+        day = download_day(info)
         if first <= day <= last:
             items.append(timeline_item(downloads, path, day))
             if len(items) == MAX_TIMELINE_ITEMS:
@@ -285,11 +312,11 @@ def file_href(downloads: Path, path: Path) -> str:
     return "/media/file?path=" + urllib.parse.quote(shown(downloads, path), safe="/")
 
 
-def export_file(downloads: Path, path: Path) -> dict:
+def export_file(downloads: Path, path: Path, info: os.stat_result) -> dict:
     return {
         "name": path.name,
         "href": file_href(downloads, path),
-        "size": path.stat().st_size,
+        "size": info.st_size,
     }
 
 
@@ -299,9 +326,9 @@ def export_transcripts(downloads: Path, media: Path) -> list[dict]:
         return []
     beside = [media.with_suffix(suffix) for suffix in TRANSCRIPT_SUFFIXES]
     return [
-        {**export_file(downloads, path), "transcriptOf": media.name}
+        {**export_file(downloads, path, info), "transcriptOf": media.name}
         for path in beside
-        if path.is_file()
+        if (info := file_status(path))
     ]
 
 
@@ -310,11 +337,15 @@ def export_record(downloads: Path, raw: str) -> dict:
     media = relative_media(downloads, raw)
     if media_kind(media) is None:
         raise PathRefused("The path must name a video, audio, or image file.")
-    if not media.is_file():
+    info = file_status(media)
+    if info is None:
         raise FileNotFoundError(raw)
     record = {
         "title": media_title(media),
-        "files": [export_file(downloads, media), *export_transcripts(downloads, media)],
+        "files": [
+            export_file(downloads, media, info),
+            *export_transcripts(downloads, media),
+        ],
     }
     origin = record_origin(media)
     return {**record, "origin": origin} if origin else record

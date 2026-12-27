@@ -3,12 +3,18 @@
 id: ADR-0004
 """
 
-import importlib.util
+import importlib
+import sys
+import unittest
 from pathlib import Path
 
-_PATH = Path(__file__).resolve().parents[1] / "shared" / "contract_test.py"
-_SPEC = importlib.util.spec_from_file_location("shared_contract_test", _PATH)
-_MODULE = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(_MODULE)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-ContractTests = _MODULE.ContractTests
+from shared.contract_test import ContractTests  # noqa: E402
+
+
+class ContractModuleNameTests(unittest.TestCase):
+    def test_make_test_changed_can_import_the_contract_tests_by_name(self):
+        """id: ADR-0004"""
+        module = importlib.import_module(ContractTests.__module__)
+        self.assertIs(module.ContractTests, ContractTests)
