@@ -19,7 +19,7 @@ The general rules in `CLAUDE.md` apply.
 7. If the request did not ask for a ship, ask the owner whether the test of the pull request passed. Stop if the owner says no.
 8. Run `make history-check`. If it fails, run `make history-close`, as close mode of `r-record` says. Commit each path of `build/history-closed.txt` on the same branch, and push if `origin` exists. The first line of that commit says that the task is closed.
 9. If the owner said that the owner merges, stop here. The pull request holds the change and the close, and it is ready for the merge.
-10. Merge the branch into the default branch. If `.github/workflows` exists and `make help` lists `pull-request`, run `make pull-request-merge WAIT=1`. If not, use a Git merge commit, and push the default branch if `origin` exists.
+10. Merge the branch into the default branch. If `.github/workflows` exists and `make help TOPIC=all` lists `pull-request`, run `make pull-request-merge WAIT=1`. If not, use a Git merge commit, and push the default branch if `origin` exists.
 11. If `r-github-pipeline` is not installed, run the target that `CLAUDE.md` names for the shipment, such as `make build` for a library package. If `r-github-pipeline` is installed and the repository has `.github/workflows`, the push to the default branch publishes only when the repository variable `AUTO_PUBLISH` is `true`. Otherwise the owner starts the publish with `workflow_dispatch`. If the repository has no `.github/workflows`, the merge is the shipment.
 </steps>
 

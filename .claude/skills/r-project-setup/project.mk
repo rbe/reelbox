@@ -19,9 +19,10 @@
 # in a command variable is `$$`.
 #
 # help is the default goal, set again after the included fragments.
-# It lists every target of the makefiles that has a ## comment, in the
-# groups of help.mk. docs and login are listed only when that target
-# exists. The `# help-docs` and `# help-login` markers are how help knows.
+# It prints the overview of help.mk, and with TOPIC= each target of a
+# group. docs, login, run, stop, and install are listed only when that
+# target exists. The markers in help.mk, such as `# help-when`, are how
+# help knows.
 #
 # setup runs make doctor, then SETUP_CMD. It installs no tool on the
 # host. The host needs make, git, and podman. Every other tool runs in a
@@ -29,7 +30,7 @@
 #
 # Set before the include:
 #   HELP_LEAD        first line of `make help`
-#   HELP_NOTES       shell command that prints more lines after it
+#   HELP_COMMANDS    the targets that the overview of `make help` names
 #   SETUP_CMD        how this project resolves dependencies
 #   BUILD_CMD        how this project produces the artifact
 #   TEST_CMD         how this project runs the unit tests
@@ -63,15 +64,12 @@ include $(PROJECT_MK_DIR)check-docs.mk
 -include .claude/skills/r-project-report/report.mk
 
 HELP_LEAD ?= Make is the only interface. A target does the same thing locally and in CI.
-# HELP_NOTES is a shell command that prints extra lines after the lead.
-HELP_NOTES ?= true
 
 .PHONY: help
 
 # help-group: Tools
-help: ## Show the targets
+help: ## Show the important commands and the topics. TOPIC=<topic> lists each command of a topic, and TOPIC=all lists every command
 	@printf '%s\n' "$(HELP_LEAD)"
-	@$(HELP_NOTES)
 	@$(HELP_LIST)
 
 # The targets of the Make contract: setup, build, test, editorconfig,

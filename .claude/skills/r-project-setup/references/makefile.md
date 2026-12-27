@@ -49,16 +49,17 @@ Make reads `RENDER_DOCS` and `PUBLISH_IMAGE` while it parses `project.mk`. Set t
 
 `build` and `test` are stubs. If the command variable is empty, the target fails and names the variable.
 
-`help` lists `setup`, `build`, `test`, `test-changed`, and `project-report`. It lists `docs` and `login` only when those targets exist.
+`make help` prints an overview that fits on one screen: the targets of `HELP_COMMANDS`, each with the first sentence of its `##` comment, and the topics. `make help TOPIC=<topic>` lists each target of one topic with its full `##` comment, in upper or lower case. `TOPIC=all` lists every target. `help` names `docs`, `login`, `run`, `stop`, and `install` only when those targets exist. In a makefile, the line `# help-when: <VARIABLE>` hides the targets up to the next `endif` when that variable is not 1, and `HELP_FLAGS` holds the names of these variables.
 
-`help` prints the targets in groups. The groups are `Gates`, `Project`, `Board`, `Delivery`, and `Tools`, in that order, and `HELP_GROUPS` holds the order. In a makefile, the line `# help-group: <Name>` puts the targets that follow it in that group. The first line of each file starts in `Project`, so a target of the product Makefile is listed there. A group that `HELP_GROUPS` does not name prints after those, and a group with no target prints no heading. A makefile of this collection that defines a target with a `##` comment has the marker before its first target.
+The topics are the groups of targets. The groups are `Gates`, `Project`, `Board`, `Delivery`, and `Tools`, in that order, and `HELP_GROUPS` holds the order. In a makefile, the line `# help-group: <Name>` puts the targets that follow it in that group. The first line of each file starts in `Project`, so a target of the product Makefile is listed there. A group that `HELP_GROUPS` does not name prints after those, and a group with no target prints no heading. A makefile of this collection that defines a target with a `##` comment has the marker before its first target.
 
 ## Variables
 
 | Variable | Meaning |
 | --- | --- |
 | `HELP_LEAD` | The first line of `make help`. `project.mk` has a default |
-| `HELP_GROUPS` | The groups of `make help`, in print order. Default `Gates Project Board Delivery Tools` |
+| `HELP_COMMANDS` | The important targets that the overview of `make help` names, in print order. It skips a target that the project does not have. A project that sets it names the whole list. Default `setup build test gates run stop install all pull-request doctor` |
+| `HELP_GROUPS` | The groups of `make help`, in print order. They are the values of `TOPIC`. Default `Gates Project Board Delivery Tools` |
 | `SETUP_CMD` | How this project resolves dependencies. Empty fails `setup` |
 | `BUILD_CMD` | How this project produces the artifact. Empty fails `build` |
 | `TEST_CMD` | How this project runs the unit tests. Empty fails `test` |
@@ -84,6 +85,7 @@ Make reads `RENDER_DOCS` and `PUBLISH_IMAGE` while it parses `project.mk`. Set t
 | `COVERAGE_REPORTS`, `DIFF_COVER_ALL` | For more than one coverage report, `COVERAGE_CMD` ends with `$(DIFF_COVER_ALL)`. `COVERAGE_REPORTS` lists the reports, each as `FILE` or `FILE@DIR`, where `DIR` is the folder that the paths of an lcov file are relative to, such as `ui/coverage/lcov.info@ui`. `DIFF_COVER_ALL` runs diff-cover for each entry, all in one container, and joins the results in `build/coverage/diff.md` with one heading for each report |
 | `DIFF_COVER_IMAGE` | The image that runs diff-cover. It has git and Python. Default `docker.io/library/python:3.13` |
 | `PODMAN_NET_ARGS` | Extra `podman` arguments of a container that reads the network (APM, the GitHub CLI, and the `pip` runs of diff-cover and coverage), such as a CA mount behind a proxy |
+| `GITHUB_API_NETWORK` | The network of the containers that call `api.github.com`, which are `$(GH)` and APM. In GitHub Actions it is `--network host`, because some runners send `api.github.com` to a proxy on `127.0.0.2` of the runner. Elsewhere, and when `PODMAN_NET_ARGS` has a `--network`, it is empty. A project that calls `api.github.com` in a container of its own adds it to the run arguments of that container |
 | `PYTHON_RUN_ARGS` | Extra `podman run` arguments of `$(PYTHON)`, such as `-e` variables, another `-v`, or another `PYTHONPATH`. They come after the defaults and before the image. Host mode ignores them. A project sets this and keeps `$(PYTHON)`, and does not copy the `podman run` line |
 | `PYTHON_RUN` | The runner of `$(PYTHON)` without the command `python3`, with `$(PODMAN_NET_ARGS)` and `PYTHON_RUN_ARGS`. A project runs another program of `PYTHON_IMAGE` with it, such as `$(PYTHON_RUN) sh -c '...'`. In host mode it is `env` with `PYTHONDONTWRITEBYTECODE` and `PYTHONPATH` |
 | `NODE_RUN_ARGS`, `NODE_WORKDIR`, `NODE_USER` | The hooks of `$(NODE)` in `r-node`: extra `podman run` arguments, the folder in the container (default `/work`, `/work/ui` for a `package.json` in `ui/`), and the user (default `--user <uid>:<gid>`, empty runs the image default, root) |
@@ -106,7 +108,7 @@ The language skill names the tool of `FORMAT_CMD`, `LINT_CMD`, `COVERAGE_CMD`, a
 | File | Provides |
 | --- | --- |
 | `project.mk` | `help`, and the includes of every file below |
-| `help.mk` | `HELP_GROUPS` and `HELP_LIST`, the awk command that `help` runs. `project.mk` includes it, and `sdlc.mk` includes `project.mk` |
+| `help.mk` | `HELP_GROUPS`, `HELP_COMMANDS`, and `HELP_LIST`, the awk command that `help` runs. `project.mk` includes it, and `sdlc.mk` includes `project.mk` |
 | `contract.mk` | `setup`, `build`, `test`, the quality targets, `project-report`, and `docs` and `login` when the variables say so |
 | `doctor.mk` | `doctor` |
 | `deps-token.mk` | `DEPS_TOKEN` for private git dependencies: `DEPS_REPOS`, `DEPS_TOKEN_ENV`, `DEPS_GIT_AUTH`, `DEPS_TOKEN_BUILD_ARGS`, and the setup step `deps-token` |

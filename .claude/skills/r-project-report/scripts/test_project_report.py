@@ -3323,28 +3323,40 @@ def included_makefiles(path, found=None):
     return found
 
 
-def help_output(makefiles, docs="", login="", groups=None):
-    """The group headings and the targets under them that `make help` prints.
+def run_help(makefiles, topic="", **settings):
+    """Run the awk command of `make help` on the makefiles.
 
-    Make is not in the test image. This takes HELP_LIST from help.mk, expands
-    it as Make does, and runs the awk command on the makefiles.
+    Make is not in the test image. This takes HELP_LIST from help.mk and
+    expands it as Make does.
     """
     text = HELP_MK.read_text(encoding="utf-8")
     body = text.split("\nHELP_LIST ?= ")[1].split("\n\n")[0]
     body = re.sub(r"\\\n\s*", " ", body).replace("\\#", "#")
     values = {
-        "RENDER_DOCS": docs,
-        "PUBLISH_IMAGE": login,
-        "HELP_GROUPS": groups
-        or re.search(r"(?m)^HELP_GROUPS \?= (.+)$", text).group(1),
-        "MAKEFILE_LIST": " ".join(str(path) for path in makefiles),
+        name: default.strip()
+        for name, default in re.findall(r"(?m)^(\w+) \?=((?: [^\\\n]+)?)$", text)
     }
+    values.update(
+        {
+            "HELP_FLAGS_ON": " ".join(k for k, v in settings.items() if v == "1"),
+            "TOPIC": topic,
+            "MAKEFILE_LIST": " ".join(str(path) for path in makefiles),
+        }
+    )
+    values.update(settings)
     command = re.sub(
         r"\$\$|\$\((\w+)\)",
         lambda match: "$" if match.group(1) is None else values[match.group(1)],
         body,
     )
-    result = subprocess.run(["sh", "-c", command], capture_output=True, text=True)
+    return subprocess.run(["sh", "-c", command], capture_output=True, text=True)
+
+
+def help_output(makefiles, docs="", login="", topic="all", **settings):
+    """The headings and the names under them that `make help TOPIC=all` prints."""
+    result = run_help(
+        makefiles, topic, RENDER_DOCS=docs, PUBLISH_IMAGE=login, **settings
+    )
     assert result.returncode == 0, result.stderr
     order = []
     rows = {}
@@ -3466,7 +3478,7 @@ class HelpGroupsTest(unittest.TestCase):
                 "# help-group: Tools\ng: ## Second\nt: ## In tools\n",
             )
             order, rows, output = help_output(
-                [first, second], groups="Gates Missing Tools"
+                [first, second], HELP_GROUPS="Gates Missing Tools"
             )
         self.assertEqual(order, ["Gates", "Tools", "Project", "Zeta", "Alpha"])
         self.assertEqual(rows["Gates"], ["g"])
@@ -3492,13 +3504,81 @@ class HelpGroupsTest(unittest.TestCase):
             file = write(
                 Path(tmp),
                 "hidden.mk",
-                "ifeq ($(RENDER_DOCS),1)\n# help-docs\n# help-group: Gates\n"
+                "ifeq ($(RENDER_DOCS),1)\n# help-when: RENDER_DOCS\n# help-group: Gates\n"
                 "docs: ## Render\nendif\nafter: ## Shown\n",
             )
             order, rows, _output = help_output([file])
             self.assertEqual(rows, {"Gates": ["after"]})
             order, rows, _output = help_output([file], docs="1")
             self.assertEqual(rows, {"Gates": ["docs", "after"]})
+
+    def test_the_overview_shows_important_commands_and_topics_on_one_screen(self):
+        """id: R-11"""
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self.product(tmp, self.PIPELINE / "sdlc.mk")
+            result = run_help(
+                files, PUBLISH_IMAGE="1", RUN_IMAGE="1", INSTALL_LAUNCHER="1"
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        # The lead line and the prompt take the other rows of 24.
+        self.assertLessEqual(len(lines), 22)
+        self.assertLessEqual(max(len(line) for line in lines), 80)
+        commands, topics = result.stdout.split("\nTopics:\n")
+        self.assertEqual(
+            [line.split()[0] for line in commands.splitlines()[2:]],
+            "setup build test gates run stop install all pull-request doctor".split(),
+        )
+        rows = topics.split("\n\n")[0].splitlines()
+        self.assertEqual([row.split()[0] for row in rows], HELP_ORDER)
+        for row in rows:
+            self.assertGreater(len(row.split()), 1, f"{row}: no text")
+        self.assertIn("make help TOPIC=gates", topics)
+
+    def test_the_overview_names_only_commands_that_the_project_has(self):
+        """id: R-11"""
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self.product(tmp, self.PIPELINE / "sdlc.mk")
+            overview = run_help(files).stdout
+            own = run_help(files, HELP_COMMANDS="deploy missing test").stdout
+        self.assertNotRegex(overview, r"(?m)^  (run|stop|install) ")
+        self.assertRegex(own, r"Commands:\n  deploy +Deploy the app\n  test .+\n\n")
+
+    def test_the_overview_cuts_a_text_after_its_first_sentence(self):
+        """id: R-11"""
+        with tempfile.TemporaryDirectory() as tmp:
+            file = write(
+                Path(tmp), "a.mk", "run: ## Run on 127.0.0.1:80. ARGS= adds more\n"
+            )
+            overview = run_help([file], HELP_COMMANDS="run").stdout
+            topic = run_help([file], "project").stdout
+        self.assertRegex(overview, r"(?m)^  run +Run on 127\.0\.0\.1:80$")
+        self.assertRegex(
+            topic, r"(?m)^  run +Run on 127\.0\.0\.1:80\. ARGS= adds more$"
+        )
+
+    def test_a_topic_prints_only_its_group_in_upper_or_lower_case(self):
+        """id: R-11"""
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self.product(tmp, self.PIPELINE / "sdlc.mk")
+            _order, all_rows, _output = help_output(files)
+            for topic in ("board", "Board", "BOARD"):
+                order, rows, _output = help_output(files, topic=topic)
+                self.assertEqual(order, ["Board"])
+                self.assertEqual(rows["Board"], all_rows["Board"])
+
+    def test_an_unknown_topic_fails_and_names_the_topics(self):
+        """id: R-11"""
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self.product(tmp, self.PIPELINE / "sdlc.mk")
+            result = run_help(files, "nothing")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(
+            result.stderr,
+            "help: no topic nothing. The topics are all Gates Project Board"
+            " Delivery Tools.\n",
+        )
 
     def test_project_mk_and_sdlc_mk_run_the_one_list_from_help_mk(self):
         """id: R-11"""
@@ -3511,10 +3591,6 @@ class HelpGroupsTest(unittest.TestCase):
         self.assertIn("\t@$(HELP_LIST)", recipe)
         self.assertNotIn("awk", recipe)
         self.assertIn("@printf '%s\\n' \"$(HELP_LEAD)\"", recipe)
-        self.assertIn("\t@$(HELP_NOTES)", recipe)
-        notes = [line for line in sdlc.splitlines() if line.startswith("HELP_NOTES ?=")]
-        self.assertEqual(len(notes), 1)
-        self.assertIn("make ci runs $(SDLC_CI). It does not publish.", notes[0])
         help_mk = HELP_MK.read_text(encoding="utf-8")
         self.assertIn("\nifndef HELP_MK\nHELP_MK := 1\n", help_mk)
         self.assertIn("\nHELP_GROUPS ?= Gates Project Board Delivery Tools\n", help_mk)

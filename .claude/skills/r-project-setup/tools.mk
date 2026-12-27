@@ -137,13 +137,24 @@ CHANGE_DIFF = set -eu; \
 # with its own CA, mount the CA file here.
 PODMAN_NET_ARGS ?=
 
+# The network of the host, unless PODMAN_NET_ARGS already names a network:
+# Podman refuses a second --network.
+PODMAN_HOST_NETWORK = $(if $(findstring --network,$(PODMAN_NET_ARGS)),,--network host)
+
+# The network of a container that calls api.github.com: the GitHub CLI of
+# gh.mk and APM. Some GitHub runners send api.github.com to a proxy on
+# 127.0.0.2 of the runner. A container with its own network cannot reach
+# that address, and a retry fails too. So these containers use the network
+# of the host in GitHub Actions.
+GITHUB_API_NETWORK = $(if $(filter true,$(value GITHUB_ACTIONS)),$(PODMAN_HOST_NETWORK))
+
 # APM installs and updates the skills. It runs in this image, which has
 # git and Python, so the host needs no apm and no Python. skills.mk
 # beside this file has the targets.
 APM_IMAGE ?= docker.io/library/python:3.13
 APM_VERSION ?= 0.39.4
 
-APM = podman run --rm --quiet -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e GITHUB_APM_PAT -e GITHUB_TOKEN -e GH_TOKEN $(PODMAN_NET_ARGS) -v "$(CURDIR)":/work:Z -w /work $(APM_IMAGE) sh -c 'set -eu; git config --global --add safe.directory /work; pip install --disable-pip-version-check --root-user-action=ignore -q --target /tmp/py "apm-cli==$(APM_VERSION)"; PYTHONPATH=/tmp/py exec /tmp/py/bin/apm "$$@"' apm
+APM = podman run --rm --quiet -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e GITHUB_APM_PAT -e GITHUB_TOKEN -e GH_TOKEN $(GITHUB_API_NETWORK) $(PODMAN_NET_ARGS) -v "$(CURDIR)":/work:Z -w /work $(APM_IMAGE) sh -c 'set -eu; git config --global --add safe.directory /work; pip install --disable-pip-version-check --root-user-action=ignore -q --target /tmp/py "apm-cli==$(APM_VERSION)"; PYTHONPATH=/tmp/py exec /tmp/py/bin/apm "$$@"' apm
 
 # RUFF is the formatter and the linter of Python. COVERAGE_PYTHON runs a
 # Python script with the package coverage, such as cover_tests.py of
