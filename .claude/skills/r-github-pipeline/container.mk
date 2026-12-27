@@ -191,6 +191,7 @@ RUN_PREPARE ?= true
 RUN_INTERACTIVE ?=
 RUN_IMAGE ?=
 INSTALL_LAUNCHER ?=
+HELP_FLAGS += RUN_IMAGE INSTALL_LAUNCHER
 RUN_BIND ?= 127.0.0.1
 POD ?= $(NAME)-pod
 POD_MEMBERS_CMD ?=
@@ -377,6 +378,7 @@ ifeq ($(RUN_IMAGE),1)
 .PHONY: run stop check-host-port
 
 # help-group: Delivery
+# help-when: RUN_IMAGE
 run: check-host-port image ## Run the image in the pod POD on https://127.0.0.1:HOST_PORT. RUN_INTERACTIVE=1 runs it in the foreground
 	@set -eu; \
 	$(RUN_PREPARE); \
@@ -425,7 +427,8 @@ LAUNCHER_CHECK_DIR = build/launcher-check
 .PHONY: install uninstall launcher-check
 
 # help-group: Delivery
-install: ## Write the launcher PREFIX/bin/NAME (in lower case) that runs the image
+# help-when: INSTALL_LAUNCHER
+install: ## Write the launcher PREFIX/bin/NAME that runs the image. NAME is in lower case
 	@set -eu; \
 	if [ ! -f "$(LAUNCHER_TEMPLATE)" ]; then printf '%s\n' "install: the template $(LAUNCHER_TEMPLATE) is missing." >&2; exit 1; fi; \
 	mkdir -p "$(dir $(LAUNCHER_FILE))"; \
@@ -485,7 +488,7 @@ ALL_STEPS ?= clean setup build $(if $(findstring image-ci,$(value BUILD_CMD)),,$
 .PHONY: all
 
 # help-group: Delivery
-all: ## Rebuild from a clean tree and install: clean, setup, build, image, install
+all: ## Rebuild from a clean tree and install. Runs the steps of ALL_STEPS, by default clean, setup, build, image, install
 	@set -eu; \
 	for step in $(strip $(ALL_STEPS)); do \
 	  printf '%s\n' "all: make $$step"; \

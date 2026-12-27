@@ -22,7 +22,7 @@ GH_MK := 1
 GH_VERSION ?= 2.89.0
 GH_BASE_IMAGE ?= docker.io/library/alpine:3.22
 GH_IMAGE ?= localhost/sdlc-gh:$(GH_VERSION)
-GH = podman run --rm --quiet -e GH_TOKEN -e GITHUB_TOKEN -e GH_HOST -e GITHUB_RUN_ID $(PODMAN_NET_ARGS) -v "$(CURDIR)":/work:Z -w /work $(GH_IMAGE)
+GH = podman run --rm --quiet -e GH_TOKEN -e GITHUB_TOKEN -e GH_HOST -e GITHUB_RUN_ID $(GITHUB_API_NETWORK) $(PODMAN_NET_ARGS) -v "$(CURDIR)":/work:Z -w /work $(GH_IMAGE)
 # Host mode (TOOLS=host of r-project-setup): gh runs from PATH, and
 # gh-image builds nothing.
 ifeq ($(value TOOLS),host)
@@ -54,19 +54,15 @@ endef
 # the branch base. The caller adds --jq. Needs repo and branch.
 SDLC_OPEN_PULL = $(GH) api "repos/$$repo/pulls?head=$${repo%%/*}:$$branch&base=$(1)&state=open"
 
-# Runs history-close of r-record. Commits each path of
-# build/history-closed.txt by name, and pushes the branch when origin
-# exists. Needs branch. Does nothing when r-record is not installed.
+# Runs history-close of r-record and commits the paths that it deleted,
+# which build/history-closed.txt names. Does nothing when r-record is not
+# installed.
 define SDLC_CLOSE_HISTORY
 $(if $(RECORD_INDEX_MK),$(THIS_MAKE) --no-print-directory history-close; \
-closed=$$(cat build/history-closed.txt 2>/dev/null || true); \
-staged=""; \
-for path in $$closed; do \
-  if [ -e "$$path" ] || git ls-files --error-unmatch -- "$$path" >/dev/null 2>&1; then git add -A -- "$$path"; staged="$$staged $$path"; fi; \
-done; \
-if [ -n "$$staged" ] && ! git diff --cached --quiet -- $$staged; then \
-  ids=$$(printf '%s\n' $$staged | sed -n 's|^docs/history/\(.*\)\.md$$|\1|p' | paste -sd ' ' -); \
-  git commit -q -m "Close the task of $${ids:-the branch}" -- $$staged; \
+closed=$$(cat build/history-closed.txt); \
+if [ -n "$$closed" ]; then \
+  ids=$$(printf '%s\n' $$closed | sed -n 's|^docs/history/\(.*\)\.md$$|\1|p' | paste -sd ' ' -); \
+  git commit -q -m "Close the task of $$ids" -- $$closed; \
 fi,:)
 endef
 
@@ -108,7 +104,7 @@ GH_IMAGE_TO_LOG = > build/logs/gh-image.log 2>&1 || { tail -n $(or $(LOG_TAIL),4
 
 
 # help-group: Delivery
-pull-request: ## Close the task of the branch, then open a pull request with the text of its history file. TITLE and BODY are optional
+pull-request: ## Close the task of the branch and open its pull request. The description is the text of the history file. TITLE and BODY are optional
 	@set -eu; \
 	$(SDLC_GH_REPO); \
 	$(SDLC_BRANCH); \

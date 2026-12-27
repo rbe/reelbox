@@ -79,10 +79,8 @@ ifndef SDLC_MK
 SDLC_MK := 1
 
 SDLC_MK_DIR := $(dir $(lastword $(MAKEFILE_LIST)))
-# The help lead and the two note lines are set before project.mk, which
-# owns the help target. HELP_LEAD and HELP_NOTES are read when help runs.
+# The help lead is set before project.mk, which owns the help target.
 HELP_LEAD ?= The Makefile is the interface. A laptop and CI run the same targets.
-HELP_NOTES ?= printf '%s\n' "make ci runs $(SDLC_CI). It does not publish." "Podman is the only container engine."
 include $(SDLC_MK_DIR)../r-project-setup/project.mk
 include $(SDLC_MK_DIR)container.mk
 
@@ -469,7 +467,7 @@ check-tag: ## Fail when TAG is not a new vMAJOR.MINOR.PATCH at the tip of the de
 	printf '%s\n' "check-tag: $$tag is a new tag at the tip of $(DEFAULT_BRANCH)."
 
 # help-group: Gates
-ci: ## Run the local CI targets, in order. Does not publish
+ci: ## Run the CI steps from setup to report on this machine, in order. Does not publish
 	@set -eu; NEEDS=""; export NEEDS; for t in $(SDLC_CI); do \
 	  $(MAKE) --no-print-directory "$$t"; \
 	  NEEDS=$$(printf '%s\n"%s": {\n"result": "success"' "$$NEEDS" "$$t"); \
