@@ -11,10 +11,10 @@ every route needs the bearer token. Cookie files stay on the machine.
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import re
-import signal
 import ssl
 import subprocess
 import sys
@@ -28,7 +28,13 @@ from typing import Any
 
 from server import allowed_hosts, job_commands, library, saved_posts, tools
 from server.cookie_jar import JarRefused, check_login
-from server.jobs import Job, JobQueue, scratch_folder
+from server.jobs import (
+    TIMEOUT_EXIT_CODE,
+    Job,
+    JobQueue,
+    scratch_folder,
+    stop_group,
+)
 from server.media_range import ByteRange, RangeNotSatisfiable, requested_range
 from server.subsystem import (
     HOST_PORT,
@@ -57,6 +63,12 @@ from shared.validate_openapi import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MAX_BODY = 1_048_576
+#: The most bytes of an unread body that are read and dropped before the close,
+#: and the most seconds that one of these reads waits.
+MAX_DISCARD = 2 * MAX_BODY
+DISCARD_TIMEOUT_SECONDS = 2
+#: Fields of a request that become arguments of a program.
+ARGUMENT_FIELDS = ("url", "model", "language")
 #: GET /media/file answers the bytes of a file, not JSON.
 MEDIA_FILE_PATH = "/media/file"
 #: The bytes that one write to the socket sends.
@@ -166,7 +178,6 @@ RUN_LOCK = threading.Lock()
 
 # REELBOX_HTTP_TIMEOUT is the most seconds that one command may run. 0 sets no limit.
 DEFAULT_TIMEOUT_SECONDS = 3600
-TIMEOUT_EXIT_CODE = 124
 
 
 def timeout_seconds() -> float | None:
@@ -185,16 +196,6 @@ def timeout_seconds() -> float | None:
 
 def timeout_notice(seconds: float) -> str:
     return f"[reelbox-http: the run passed the time limit of {seconds:g} seconds and was stopped]\n"
-
-
-def stop_process_group(proc: subprocess.Popen) -> None:
-    """Kill the command and everything it started, then collect it."""
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        # The group ended between the timeout and the kill. wait() collects it.
-        pass
-    proc.wait()
 
 
 def run_command(argv: list[str], env_overrides: dict[str, str]) -> tuple[str, str, int]:
@@ -220,9 +221,11 @@ def run_command(argv: list[str], env_overrides: dict[str, str]) -> tuple[str, st
             proc.wait(timeout=limit)
         except subprocess.TimeoutExpired:
             timed_out = True
-            stop_process_group(proc)
+            stop_group(proc)
+            proc.wait()
         except BaseException:
-            stop_process_group(proc)
+            stop_group(proc)
+            proc.wait()
             raise
         stdout = read_stream_tail(out)
         stderr = read_stream_tail(err)
@@ -256,6 +259,17 @@ class ApiError(Exception):
         self.code = code
         self.message = message
         self.headers = headers or {}
+
+
+def refuse_unprintable(body: dict[str, Any]) -> None:
+    """400 when a field that becomes a program argument holds a control character."""
+    for name in ARGUMENT_FIELDS:
+        value = body.get(name, "")
+        # White space around an address is dropped before its use.
+        if saved_posts.UNPRINTABLE.search(value.strip() if name == "url" else value):
+            raise ApiError(
+                400, "bad_request", f"{name} must not hold a control character."
+            )
 
 
 class Service:
@@ -477,6 +491,53 @@ class Handler(BaseHTTPRequestHandler):
     def service(self) -> Service:
         return self.server.service
 
+    def handle_one_request(self) -> None:
+        self.headers = None
+        self.body_read = False
+        self.response_started = False
+        super().handle_one_request()
+        if self.body_left():
+            self.discard_body()
+
+    def body_left(self) -> bool:
+        """True while the connection still holds bytes of the body of this request."""
+        if self.headers is None:
+            return False
+        if self.headers.defects or "Transfer-Encoding" in self.headers:
+            return True
+        lengths = set(self.headers.get_all("Content-Length", []))
+        if not lengths or lengths == {"0"}:
+            return False
+        return len(lengths) > 1 or not self.body_read
+
+    def send_response(self, code: int, message: str | None = None) -> None:
+        """An answer before the whole body was read ends the connection.
+
+        The bytes that are left would be read as the next request.
+        """
+        super().send_response(code, message)
+        self.response_started = True
+        if self.body_left():
+            self.send_header("Connection", "close")
+
+    def discard_body(self) -> None:
+        """Read and drop the body before the close.
+
+        A close with unread bytes resets the connection, and the client can
+        lose the answer.
+        """
+        try:
+            left = min(int(self.headers.get("Content-Length", "0")), MAX_DISCARD)
+            self.connection.settimeout(DISCARD_TIMEOUT_SECONDS)
+            while left > 0:
+                chunk = self.rfile.read1(min(left, FILE_CHUNK))
+                if not chunk:
+                    return
+                left -= len(chunk)
+        except (OSError, ValueError):
+            # The answer is sent and the connection closes next in any case.
+            return
+
     def do_GET(self) -> None:
         if self.split_path()[0] == MEDIA_FILE_PATH:
             self.answer_file()
@@ -500,20 +561,46 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.check_token()
             status, payload = handle()
+            self.send_json(status, payload)
         except ApiError as exc:
             self.fail(exc.status, exc.code, exc.message, exc.headers)
-            return
-        self.send_json(status, payload)
+        except (ConnectionError, ssl.SSLError):
+            # The client is gone. TlsServer.handle_error prints one line.
+            raise
+        except Exception as exc:
+            self.fail_unexpected(exc)
 
     def answer_file(self) -> None:
         """Check the token, then send the asked bytes of one file or the error body."""
         try:
             self.check_token()
             path, part = self.requested_file()
+            self.send_file(path, part)
         except ApiError as exc:
             self.fail(exc.status, exc.code, exc.message, exc.headers)
-            return
-        self.send_file(path, part)
+        except (ConnectionError, ssl.SSLError):
+            raise
+        except Exception as exc:
+            self.fail_unexpected(exc)
+
+    def fail_unexpected(self, exc: Exception) -> None:
+        """Answer 500, or only close when an answer has already started.
+
+        A path that is too long for the file system names no file: 404. The log
+        line names only the type, because the text of exc can hold private data.
+        """
+        too_long = isinstance(exc, OSError) and exc.errno == errno.ENAMETOOLONG
+        if not too_long:
+            print(
+                f"reelbox-http: an unexpected {type(exc).__name__} ended a request",
+                flush=True,
+            )
+        if self.response_started:
+            self.close_connection = True
+        elif too_long:
+            self.fail(404, "not_found", "No such file.")
+        else:
+            self.fail(500, "internal", "The server could not answer this request.")
 
     def requested_file(self) -> tuple[Path, ByteRange]:
         """The file of ?path= and the part that the Range header asks for."""
@@ -527,7 +614,10 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "bad_request", str(exc)) from exc
         except FileNotFoundError as exc:
             raise ApiError(404, "not_found", "No such file.") from exc
-        size = media.stat().st_size
+        try:
+            size = media.stat().st_size
+        except FileNotFoundError as exc:
+            raise ApiError(404, "not_found", "No such file.") from exc
         try:
             return media, requested_range(self.headers.get("Range"), size)
         except RangeNotSatisfiable as exc:
@@ -557,6 +647,8 @@ class Handler(BaseHTTPRequestHandler):
             while left > 0:
                 chunk = source.read(min(FILE_CHUNK, left))
                 if not chunk:
+                    # The file shrank. Only the close tells the client.
+                    self.close_connection = True
                     return
                 try:
                     self.wfile.write(chunk)
@@ -652,6 +744,7 @@ class Handler(BaseHTTPRequestHandler):
                 "validation",
                 "Request does not match the OpenAPI schema: " + "; ".join(errors),
             )
+        refuse_unprintable(body)
         return body
 
     def run_command_route(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -695,6 +788,7 @@ class Handler(BaseHTTPRequestHandler):
         if not is_json_content_type(self.headers.get("Content-Type")):
             return None, "Content-Type must be application/json."
         raw = self.rfile.read(length)
+        self.body_read = len(raw) == length
         try:
             parsed = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):

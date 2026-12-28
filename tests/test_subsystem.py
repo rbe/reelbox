@@ -1,7 +1,9 @@
 """reelbox as the OrgMe subsystem reelbox: health, token, pod mode, jobs, hosts, search."""
 
+import http.client
 import json
 import os
+import socket
 import ssl
 import stat
 import sys
@@ -29,7 +31,8 @@ from server.allowed_hosts import (  # noqa: E402
     write_hosts,
 )
 from server.job_commands import Command  # noqa: E402
-from server.jobs import Job, failure_text  # noqa: E402
+from server.jobs import Job, JobQueue, failure_text  # noqa: E402
+from server.media_range import ByteRange  # noqa: E402
 from server.tls import certificate_files, server_context  # noqa: E402
 from shared.validate_openapi import load_spec, validate_response  # noqa: E402
 
@@ -301,6 +304,64 @@ class LibraryTests(unittest.TestCase):
         self.assertFalse(any(m["present"] for m in models))
 
 
+class VanishingFileTests(unittest.TestCase):
+    """yt-dlp removes a file while a request reads the downloads folder."""
+
+    def setUp(self):
+        self.downloads = temporary_folder(self)
+        write_media(self.downloads, "a/stays.mp4", "words")
+
+    def vanishing(self, name: str, after_first_status: bool):
+        real = Path.stat
+
+        def stat_of(path, *args, **kwargs):
+            if path.name == name and not after_first_status:
+                path.unlink(missing_ok=True)
+            info = real(path, *args, **kwargs)
+            if path.name == name:
+                path.unlink(missing_ok=True)
+            return info
+
+        return mock.patch.object(Path, "stat", stat_of)
+
+    def listed(self, name: str, after_first_status: bool) -> dict:
+        today = date.today()
+        found = {}
+        calls = {
+            "media": lambda: library.media_list(self.downloads),
+            "timeline": lambda: library.timeline(self.downloads, today, today),
+        }
+        for key, call in calls.items():
+            write_media(self.downloads, f"a/{name}", None)
+            with self.vanishing(name, after_first_status):
+                found[key] = [item["title"] for item in call()]
+        return found
+
+    def test_a_file_is_read_once_when_it_is_listed(self):
+        """id: ADR-2026-12-14-vyu"""
+        for titles in self.listed("part.mp4", True).values():
+            self.assertEqual(sorted(titles), ["part", "stays"])
+
+    def test_a_file_that_is_gone_is_not_listed(self):
+        """id: ADR-2026-12-14-vyu"""
+        for titles in self.listed("part.mp4", False).values():
+            self.assertEqual(titles, ["stays"])
+
+    def test_the_export_leaves_out_a_transcript_that_is_gone(self):
+        """id: ADR-2026-12-14-vyu"""
+        with self.vanishing("stays.txt", True):
+            record = library.export_record(self.downloads, "a/stays.mp4")
+        self.assertEqual(
+            [item["name"] for item in record["files"]], ["stays.mp4", "stays.txt"]
+        )
+
+    def test_the_search_takes_a_transcript_that_is_gone_as_empty(self):
+        """id: ADR-2026-12-14-vyu"""
+        gone = mock.patch.object(Path, "read_text", side_effect=FileNotFoundError)
+        with gone:
+            self.assertEqual(library.search(self.downloads, "words"), [])
+
+
 class JobCommandTests(unittest.TestCase):
     def test_a_pod_download_writes_into_the_data_folder_with_a_copy_of_the_jar(self):
         """id: ADR-2026-12-14-vyu"""
@@ -402,6 +463,24 @@ class JobTests(unittest.TestCase):
             "The command ended with exit code 1. The last line was: ERROR: Unsupported URL",
         )
         self.assertIn("time limit", failure_text(124, []))
+
+    def test_a_job_that_cannot_start_fails_and_the_next_job_runs(self):
+        """id: ADR-2026-12-14-vyu"""
+        jobs = JobQueue(timeout=lambda: None)
+        with mock.patch("builtins.print"):
+            broken = jobs.add(
+                Job(kind="model", title="m", command=Command(argv=["true", "\0"]))
+            )
+            good = jobs.add(
+                Job(kind="model", title="m", command=Command(argv=["true"]))
+            )
+            for _ in range(100):
+                if good.state == "done":
+                    break
+                time.sleep(0.05)
+        self.assertEqual((broken.state, good.state), ("failed", "done"))
+        self.assertIn("ValueError", broken.error)
+        self.assertNotIn("null byte", broken.error)
 
 
 class PodApiTests(unittest.TestCase):
@@ -788,6 +867,150 @@ class PodApiTests(unittest.TestCase):
         status, payload, _ = self.call("GET", "/models")
         self.assertEqual(status, 200)
         self.assert_contract("/models", "get", 200, payload)
+
+    def send_raw(self, request: bytes) -> tuple[bytes, bool]:
+        """Every byte that the server answers, and True when it closed the connection."""
+        host, port = self.base.removeprefix("https://").split(":")
+        received = b""
+        with socket.create_connection((host, int(port)), timeout=6) as plain:
+            with self.client.wrap_socket(plain, server_hostname=host) as tls:
+                tls.sendall(request)
+                try:
+                    while chunk := tls.recv(65536):
+                        received += chunk
+                except TimeoutError:
+                    return received, False
+        return received, True
+
+    def test_an_unread_body_is_never_the_next_request(self):
+        """id: ADR-2026-12-14-vyu"""
+        auth = f"Authorization: Bearer {TOKEN}\r\n"
+        inner = f"GET /health HTTP/1.1\r\nHost: x\r\n{auth}\r\n".encode()
+        length = f"Content-Length: {len(inner)}\r\n"
+        plain = "Content-Type: text/plain\r\n" + length
+        cases = {
+            "401": ("POST /jobs/download", plain, 401),
+            "404": ("POST /nothing", auth + plain, 404),
+            "405": ("POST /health", auth + plain, 405),
+            "query": ("POST /jobs/model?a=1", auth + plain, 400),
+            "content type": ("POST /jobs/model", auth + plain, 400),
+            "GET": ("GET /health", auth + length, 200),
+            "PATCH": ("PATCH /health", auth + length, 405),
+            "too large": (
+                "POST /jobs/model",
+                auth + f"Content-Length: {api.MAX_BODY + 1}\r\n",
+                400,
+            ),
+            "chunked": (
+                "POST /jobs/model",
+                auth + "Transfer-Encoding: chunked\r\n",
+                None,
+            ),
+            "two lengths": (
+                "GET /health",
+                auth + "Content-Length: 0\r\n" + length,
+                200,
+            ),
+        }
+        for name, (line, headers, status) in cases.items():
+            with self.subTest(name):
+                head = f"{line} HTTP/1.1\r\nHost: x\r\n{headers}\r\n".encode()
+                answer, closed = self.send_raw(head + inner)
+                self.assertEqual(answer.count(b"HTTP/1.1 "), 1, answer)
+                self.assertTrue(closed)
+                self.assertIn(b"Connection: close", answer)
+                if status:
+                    self.assertTrue(answer.startswith(f"HTTP/1.1 {status}".encode()))
+
+    def test_requests_that_are_read_whole_share_one_connection(self):
+        """id: ADR-2026-12-14-vyu"""
+        host, port = self.base.removeprefix("https://").split(":")
+        link = http.client.HTTPSConnection(
+            host, int(port), context=self.client, timeout=20
+        )
+        self.addCleanup(link.close)
+        auth = {"Authorization": f"Bearer {TOKEN}"}
+        json_type = {**auth, "Content-Type": "application/json"}
+        calls = [
+            ("PUT", "/settings/allowed-hosts", '{"hosts": []}', json_type),
+            ("POST", "/jobs/download", '{"url": "ftp://x"}', json_type),
+            ("GET", "/health", None, auth),
+        ]
+        sockets = []
+        for method, path, body, headers in calls:
+            link.request(method, path, body, headers)
+            answer = link.getresponse()
+            answer.read()
+            self.assertIsNone(answer.headers["Connection"], path)
+            sockets.append(link.sock)
+        self.assertEqual(len(set(sockets)), 1)
+
+    def test_a_file_that_shrinks_ends_the_connection(self):
+        """id: ADR-2026-12-14-vyu"""
+        write_media(self.folders.downloads, "a/clip.mp4", None)
+        request = (
+            "GET /media/file?path=a%2Fclip.mp4 HTTP/1.1\r\nHost: x\r\n"
+            f"Authorization: Bearer {TOKEN}\r\n\r\n"
+        ).encode()
+        with mock.patch.object(
+            api, "requested_range", return_value=ByteRange(0, 9, 10)
+        ):
+            answer, closed = self.send_raw(request)
+        self.assertIn(b"Content-Length: 10", answer)
+        self.assertTrue(closed)
+
+    def test_an_unexpected_error_answers_500(self):
+        """id: ADR-2026-12-14-vyu"""
+        with (
+            mock.patch.object(library, "media_list", side_effect=OSError("/private")),
+            mock.patch("builtins.print") as log,
+        ):
+            status, payload, _ = self.call("GET", "/media")
+        self.assertEqual((status, payload["code"]), (500, "internal"))
+        self.assertEqual(sorted(payload), ["code", "error"])
+        self.assertNotIn("/private", payload["error"] + str(log.call_args))
+
+    def test_an_error_after_the_headers_only_closes_the_connection(self):
+        """id: ADR-2026-12-14-vyu"""
+        write_media(self.folders.downloads, "a/clip.mp4", None)
+        request = (
+            "GET /media/file?path=a%2Fclip.mp4 HTTP/1.1\r\nHost: x\r\n"
+            f"Authorization: Bearer {TOKEN}\r\n\r\n"
+        ).encode()
+        with (
+            mock.patch.object(api.Handler, "copy_part", side_effect=OSError("gone")),
+            mock.patch("builtins.print"),
+        ):
+            answer, closed = self.send_raw(request)
+        self.assertEqual(answer.count(b"HTTP/1.1 "), 1, answer)
+        self.assertTrue(closed)
+
+    def test_a_name_that_is_too_long_is_404(self):
+        """id: ADR-2026-12-14-vyu"""
+        # The kernel reads the length of a name only below a folder that exists.
+        self.folders.downloads.mkdir(parents=True, exist_ok=True)
+        long = "a" * 300
+        for route in ("/transcripts/text", "/export", "/media/file"):
+            with self.subTest(route):
+                status, payload, _ = self.call("GET", f"{route}?path={long}.mp4")
+                self.assertEqual((status, payload["code"]), (404, "not_found"))
+        status, _payload, _ = self.call(
+            "POST", "/jobs/transcribe", {"path": f"{long}.mp4"}
+        )
+        self.assertEqual(status, 404)
+
+    def test_a_control_character_in_a_program_argument_is_400(self):
+        """id: ADR-2026-12-14-vyu"""
+        for path, body in (
+            ("/jobs/download", {"url": "https://youtube.com/a\0"}),
+            ("/jobs/transcribe", {"path": "a.mp4", "model": "small\0"}),
+            ("/jobs/transcribe", {"path": "a.mp4", "language": "d\ne"}),
+        ):
+            with self.subTest(body=body):
+                status, payload, _ = self.call("POST", path, body)
+                self.assertEqual(status, 400)
+                self.assertIn("control character", payload["error"])
+        self.assertEqual(self.service.jobs.bodies(), [])
 
 
 class EntrypointTests(unittest.TestCase):

@@ -202,6 +202,13 @@ class JobQueue:
             except OSError as exc:
                 job.log.append(str(exc))
                 code = 127
+            except Exception as exc:
+                # One job must not end the only worker. The text of exc can
+                # hold private data, so the line names only its type.
+                line = f"reelbox-http: an internal error ({type(exc).__name__}) stopped the job."
+                job.log.append(line)
+                print(line, flush=True)
+                code = 1
             finally:
                 job.command.remove_cleanup()
             job.finish(code)
