@@ -1536,11 +1536,12 @@ def host_calls(path):
     The rest of a command that starts with `podman run` or with a
     Podman variable, as in `$(GO_RUN) go build`, runs in the container.
     So does a tool inside quotes, as in `sh -c '...'`. A `## ` help text
-    is not a call. GO_FILES is a fragment of a `$(GO_RUN) sh -c` command.
+    is not a call. GO_FILES is a fragment of a `$(GO_RUN) sh -c` command,
+    and DEV_CMD the end of a `$(NODE)` command.
     """
     found = []
     for line in recipe_lines(path):
-        if line.startswith("GO_FILES = "):
+        if line.startswith(("GO_FILES = ", "DEV_CMD ?= ")):
             continue
         outside = line.split(" ## ")[0]
         outside = re.sub(r"'[^']*'", "''", outside)
@@ -3288,6 +3289,7 @@ HELP_GROUP_OF = {
     "gh-login": "Tools",
     "npm": "Tools",
     "node-tooling": "Tools",
+    "dev": "Delivery",
     "python-tooling": "Tools",
     "go": "Tools",
     "go-tooling": "Tools",
@@ -3631,7 +3633,7 @@ class HelpGroupsTest(unittest.TestCase):
 
 LANGUAGE_FILES = {
     "r-node/node.mk": {
-        "targets": ["npm", "node-tooling"],
+        "targets": ["npm", "node-tooling", "dev"],
         "variables": [
             "NODE",
             "NODE_IMAGE",
@@ -3886,7 +3888,7 @@ class LanguageIncludeFileTest(unittest.TestCase):
             found = targets_with_group(ROOT / "skills" / language)
             self.assertEqual([name for name, _ in found], spec["targets"], language)
             for target, group in found:
-                self.assertEqual(group, "Tools", f"{language} {target}")
+                self.assertEqual(group, HELP_GROUP_OF[target], f"{language} {target}")
                 self.assertIn(target, phony, f"{language} {target}")
             # Host mode replaces a value of the project on purpose.
             outside_host_mode = re.sub(

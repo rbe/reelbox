@@ -1,4 +1,4 @@
-# The Node targets of a project: npm and node-tooling. A project includes
+# The Node targets of a project: npm, node-tooling, and dev. A project includes
 # this file after project.mk or sdlc.mk, from the installed skill, and
 # does not keep a copy of the targets in its Makefile.
 #
@@ -60,7 +60,7 @@ NODE_USER ?= --user $(PYTHON_UID):$(PYTHON_GID)
 NODE ?= podman run --rm --quiet $(if $(strip $(NODE_USER)),$(PYTHON_USERNS) $(NODE_USER)) -e HOME=/tmp -e CI \
 	-e NODE_V8_COVERAGE -e npm_config_cache=/tmp/npm-cache \
 	-e npm_config_update_notifier=false $(PODMAN_NET_ARGS) -v "$(CURDIR)":/work:Z -w $(NODE_WORKDIR) \
-	$(NODE_RUN_ARGS) $(if $(value NODE_WITH_DEPS),$(DEPS_TOKEN_ENV) $(NODE_DEPS_IMAGE),$(NODE_IMAGE))
+	$(NODE_RUN_ARGS) $(if $(value NODE_WITH_DEPS),$(DEPS_TOKEN_ENV) $(NODE_DEPS_IMAGE),$(if $(value NODE_FOR_DEV),$(DEV_ARGS) $(DEV_IMAGE),$(NODE_IMAGE)))
 # Host mode (TOOLS=host of podman-python.mk): node and npm run from PATH.
 # It replaces a NODE that the project set before the include. A
 # NODE_WORKDIR below /work makes the command cd into the same folder
@@ -168,6 +168,34 @@ endif
 TYPECHECK_PROJECTS ?= $(wildcard tsconfig.json)
 NODE_TYPECHECK = $(foreach p,$(TYPECHECK_PROJECTS),$(NODE) npm exec --no -- tsc --noEmit -p $(p) &&) true
 
+# The dev server: make dev runs the project from its source, so a change
+# shows without a build. DEV_SERVER = 1 before the include adds the target.
+#   DEV_PORT      the port of the server, the same in the container and on
+#                 127.0.0.1 of the host, so the address that the server
+#                 prints is the right one. No default: no two projects
+#                 share a port. It must be above 1024
+#   DEV_CMD       the command that starts the server in the foreground. It
+#                 listens on DEV_ADDRESS and DEV_PORT. Default: the script
+#                 dev of package.json, with the options of Vite
+#   DEV_RUN_ARGS  extra podman run arguments of this container only, such as
+#                 the -v of a data folder or the -p of a second port. Bind
+#                 each port to 127.0.0.1. Host mode ignores them
+#   DEV_IMAGE     the image. Default NODE_IMAGE. A command that needs ps, as
+#                 the package concurrently does, sets $(NODE_DEPS_IMAGE)
+# DEV_ADDRESS is every address inside the container, because Podman publishes
+# the port on 127.0.0.1 only. In host mode it is 127.0.0.1. So no other
+# machine reaches the server.
+DEV_SERVER ?=
+HELP_FLAGS += DEV_SERVER
+DEV_PORT ?=
+DEV_RUN_ARGS ?=
+DEV_IMAGE ?= $(NODE_IMAGE)
+DEV_ADDRESS = $(if $(filter host,$(value TOOLS)),127.0.0.1,0.0.0.0)
+DEV_CMD ?= npm run dev -- --host $(DEV_ADDRESS) --port $(DEV_PORT) --strictPort
+# The recipe of dev sets $$tty and CHOKIDAR_USEPOLLING. -e without a value
+# passes the variable only when the shell has it.
+DEV_ARGS = $$tty --init -p 127.0.0.1:$(DEV_PORT):$(DEV_PORT) -e CHOKIDAR_USEPOLLING $(DEV_RUN_ARGS)
+
 .PHONY: npm
 .PHONY: node-tooling
 
@@ -206,6 +234,25 @@ node-tooling: ## Set up package.json, Prettier, ESLint, and EditorConfig, then f
 	  if ! grep -qx "$$line" .gitignore; then printf '%s\n' "$$line" >> .gitignore; fi; \
 	done; \
 	$(MAKE) --no-print-directory format-fix
+
+# With a terminal, the container gets it, so Ctrl-C reaches the server. The
+# server then ends with exit 130, which is no error here. On macOS, the
+# Podman machine may not pass file changes of the host into the container,
+# so chokidar, the file watcher of Vite, polls there.
+# CHOKIDAR_USEPOLLING=0 in the environment turns that off.
+ifeq ($(DEV_SERVER),1)
+.PHONY: dev
+# help-group: Delivery
+# help-when: DEV_SERVER
+dev: ## Run the project from its source, without a build. It listens on 127.0.0.1:DEV_PORT, and Ctrl-C stops it
+	@set -eu; \
+	case "$(DEV_PORT)" in '') printf '%s\n' "dev: set DEV_PORT in the Makefile. It has no default." >&2; exit 1 ;; *[!0-9]*) printf '%s\n' "dev: DEV_PORT must be a port number." >&2; exit 1 ;; esac; \
+	if [ "$(DEV_PORT)" -le 1024 ]; then printf '%s\n' "dev: DEV_PORT must be above 1024, so no root privileges are needed." >&2; exit 1; fi; \
+	$(NODE_DEPS); \
+	tty=""; if [ -t 0 ] && [ -t 1 ]; then tty=-it; fi; \
+	if [ "$$(uname -s)" = Darwin ]; then CHOKIDAR_USEPOLLING=$${CHOKIDAR_USEPOLLING:-1}; export CHOKIDAR_USEPOLLING; fi; \
+	$(foreach NODE_FOR_DEV,1,$(NODE)) $(DEV_CMD) || { st=$$?; [ "$$st" -eq 130 ] || exit "$$st"; }
+endif
 
 # help is the default goal. This fragment does not take it.
 .DEFAULT_GOAL := help

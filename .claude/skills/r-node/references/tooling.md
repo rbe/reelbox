@@ -32,6 +32,23 @@
 - A git dependency with a `build`, `install`, or `prepare` script makes npm run `npm install` in that dependency. git is needed only if that script runs git, or if a nested git dependency has no tarball.
 - A command that adds a git dependency by a tag or a branch, such as `make npm ARGS='install github:OWNER/REPO#TAG'`, needs git. For that run, set `NODE_IMAGE` to the full image.
 
+## The dev server
+
+`make dev` runs the project from its source in the foreground, so a change shows without a build. Ctrl-C stops it. `make run` starts the finished image instead. A project sets these variables before the include of `node.mk`:
+
+| Variable | Meaning |
+| --- | --- |
+| `DEV_SERVER` | `1` adds the target `dev`. `make help` then names it |
+| `DEV_PORT` | The port of the server, the same in the container and on `127.0.0.1` of the host. It has no default. `references/ports.md` of `r-github-pipeline` holds the port rules |
+| `DEV_CMD` | The command that starts the server. It listens on `$(DEV_ADDRESS)` and `$(DEV_PORT)`. Default `npm run dev -- --host $(DEV_ADDRESS) --port $(DEV_PORT) --strictPort`, which are options of Vite. The script `dev` of `package.json` is then `vite` |
+| `DEV_RUN_ARGS` | Extra `podman run` arguments of this container only, such as `-v "$(CURDIR)/data":/data:Z`. Bind a second port to `127.0.0.1` too. Host mode ignores them |
+| `DEV_IMAGE` | The image. Default `NODE_IMAGE`. The package `concurrently` needs `ps`, which the slim image does not have: set `DEV_IMAGE = $(NODE_DEPS_IMAGE)` |
+
+- The server listens on `0.0.0.0` in the container, because Podman reaches it only there. `DEV_ADDRESS` holds that address, and `127.0.0.1` in host mode. Do not write the address into `DEV_CMD`.
+- On macOS, `dev` sets `CHOKIDAR_USEPOLLING=1`, so Vite looks for changed files itself. `CHOKIDAR_USEPOLLING=0 make dev` turns that off.
+- `dev` starts no other container. A project whose page needs an API starts both processes in `DEV_CMD`, or serves the API from a Vite plugin.
+- A project that sets its own `NODE` gets no published port from `dev`.
+
 ## `make node-tooling`
 
 `make node-tooling` sets up a new project, or a project with no Prettier and no ESLint, in one run. It does these things:
