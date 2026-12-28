@@ -26,14 +26,15 @@ This skill names the tools and the Make targets for JavaScript and TypeScript fi
 <rules>
 - The formatter is Prettier. The linter is ESLint, also for TypeScript. `make lint` also runs the TypeScript typecheck, and `make test` does not.
 - The comment at the top of `templates/Makefile.node` explains each command.
-- The targets `npm` and `node-tooling` are in `node.mk` beside this skill. The Makefile includes it after `project.mk`.
+- The targets `npm`, `node-tooling`, and `dev` are in `node.mk` beside this skill. The Makefile includes it after `project.mk`.
 - A project does not write its own `npm ci`, pack, or unpack lines. It uses `NODE_INSTALL`, `NODE_DEPS`, and `NODE_SETUP` of `node.mk`. `references/tooling.md` has them.
+- A project with a dev server sets `DEV_SERVER = 1` and `DEV_PORT`, and `make dev` starts it. The project does not write its own target or name `npm start` in its documents. `references/tooling.md` has the variables.
 - A library sets `exports` and `files` in `package.json`. `make build` then packs only the source. `references/tooling.md` has the command.
 - A framework file does not replace this skill or the stage skill.
 </rules>
 
 <references>
-- `references/tooling.md`: read it before you run `make node-tooling`, when you change `templates/Makefile.node` or `node.mk`, or when the project is a library.
+- `references/tooling.md`: read it before you run `make node-tooling`, when the project has a dev server, when you change `templates/Makefile.node` or `node.mk`, or when the project is a library.
 - `references/coverage.md`: read it when the test runner is not `node --test`, when you write a Vitest test, or when `make coverage` fails.
 - `references/frameworks.md` and a file named by a framework: read them when `CLAUDE.md` names that framework.
 - `references/upgrade.md`: read it when `r-component-upgrade` updates a component of this language, and before a major upgrade or a change of the Node major version.

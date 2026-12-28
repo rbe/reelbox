@@ -20,7 +20,7 @@
 #
 # help is the default goal, set again after the included fragments.
 # It prints the overview of help.mk, and with TOPIC= each target of a
-# group. docs, login, run, stop, and install are listed only when that
+# group. docs, login, dev, run, stop, and install are listed only when that
 # target exists. The markers in help.mk, such as `# help-when`, are how
 # help knows.
 #

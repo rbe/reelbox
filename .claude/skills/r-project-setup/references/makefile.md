@@ -49,7 +49,7 @@ Make reads `RENDER_DOCS` and `PUBLISH_IMAGE` while it parses `project.mk`. Set t
 
 `build` and `test` are stubs. If the command variable is empty, the target fails and names the variable.
 
-`make help` prints an overview that fits on one screen: the targets of `HELP_COMMANDS`, each with the first sentence of its `##` comment, and the topics. `make help TOPIC=<topic>` lists each target of one topic with its full `##` comment, in upper or lower case. `TOPIC=all` lists every target. `help` names `docs`, `login`, `run`, `stop`, and `install` only when those targets exist. In a makefile, the line `# help-when: <VARIABLE>` hides the targets up to the next `endif` when that variable is not 1, and `HELP_FLAGS` holds the names of these variables.
+`make help` prints an overview that fits on one screen: the targets of `HELP_COMMANDS`, each with the first sentence of its `##` comment, and the topics. `make help TOPIC=<topic>` lists each target of one topic with its full `##` comment, in upper or lower case. `TOPIC=all` lists every target. `help` names `docs`, `login`, `dev`, `run`, `stop`, and `install` only when those targets exist. In a makefile, the line `# help-when: <VARIABLE>` hides the targets up to the next `endif` when that variable is not 1, and `HELP_FLAGS` holds the names of these variables.
 
 The topics are the groups of targets. The groups are `Gates`, `Project`, `Board`, `Delivery`, and `Tools`, in that order, and `HELP_GROUPS` holds the order. In a makefile, the line `# help-group: <Name>` puts the targets that follow it in that group. The first line of each file starts in `Project`, so a target of the product Makefile is listed there. A group that `HELP_GROUPS` does not name prints after those, and a group with no target prints no heading. A makefile of this collection that defines a target with a `##` comment has the marker before its first target.
 
@@ -58,7 +58,7 @@ The topics are the groups of targets. The groups are `Gates`, `Project`, `Board`
 | Variable | Meaning |
 | --- | --- |
 | `HELP_LEAD` | The first line of `make help`. `project.mk` has a default |
-| `HELP_COMMANDS` | The important targets that the overview of `make help` names, in print order. It skips a target that the project does not have. A project that sets it names the whole list. Default `setup build test gates run stop install all pull-request doctor` |
+| `HELP_COMMANDS` | The important targets that the overview of `make help` names, in print order. It skips a target that the project does not have. A project that sets it names the whole list. Default `setup build test gates dev run stop install all pull-request doctor` |
 | `HELP_GROUPS` | The groups of `make help`, in print order. They are the values of `TOPIC`. Default `Gates Project Board Delivery Tools` |
 | `SETUP_CMD` | How this project resolves dependencies. Empty fails `setup` |
 | `BUILD_CMD` | How this project produces the artifact. Empty fails `build` |

@@ -33,7 +33,7 @@ HELP_MK := 1
 
 HELP_GROUPS ?= Gates Project Board Delivery Tools
 # A project that sets HELP_COMMANDS names the whole list, in print order.
-HELP_COMMANDS ?= setup build test gates run stop install all pull-request doctor
+HELP_COMMANDS ?= setup build test gates dev run stop install all pull-request doctor
 TOPIC ?=
 # The names in HELP_FLAGS whose value is 1.
 HELP_FLAGS_ON = $(foreach flag,$(HELP_FLAGS),$(if $(filter 1,$($(flag))),$(flag)))
