@@ -4,6 +4,7 @@
 import importlib.util
 import io
 import os
+import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -178,6 +179,18 @@ class CheckDocsTest(unittest.TestCase):
     def test_the_skills_of_this_collection_name_no_missing_path_or_target(self):
         """id: R-111"""
         self.assertEqual(check_docs.problems(ROOT), [])
+
+    def test_a_project_without_one_language_skill_has_no_drift(self):
+        """id: R-111"""
+        for left_out in ("r-go", "r-jvm", "r-node", "r-python", "r-shell"):
+            with self.subTest(left_out), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                shutil.copytree(
+                    ROOT / "skills",
+                    root / ".claude" / "skills",
+                    ignore=shutil.ignore_patterns(left_out, "__pycache__"),
+                )
+                self.assertEqual(check_docs.problems(root), [])
 
     def test_the_makefiles_run_check_docs_before_the_tests(self):
         """id: R-111"""

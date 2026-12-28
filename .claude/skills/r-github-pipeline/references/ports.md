@@ -6,7 +6,7 @@ These rules hold for every project ([R-115](../../../../apm_modules/rbe/ralfskil
 - `HOST_PORT` is the port of the host that `make run` and the launcher of `make install` bind. The project sets it in its own `Makefile`. `container.mk` sets no default.
 - The host ports of https start at 8444. No two projects share a host port, so the owner can run every project at once.
 - No project binds host port 8080 or 8443. The owner keeps these two ports free to develop and test other projects (rule of 2026-12-13). A program that a project runs on the host, outside a container, does not listen on them either.
-- `DEV_PORT` is the port of the dev server that `make dev` of `r-node` starts. The server may use http, because it ships nowhere and listens on `127.0.0.1` only. The other rules for a host port hold for `DEV_PORT` too, and it differs from every `HOST_PORT`.
+- `DEV_PORT` is the port of the dev server of a project with `r-node`. The server may use http, because it ships nowhere and listens on `127.0.0.1` only. The other rules for a host port hold for `DEV_PORT` too, and it differs from every `HOST_PORT`.
 - A command-line tool binds no port and leaves `HOST_PORT` empty.
 - A project that listens on its host port inside the container too names this divergence in its `docs/pipeline-rules.md`.
 - A port inside a pod network is not a port of the host.
