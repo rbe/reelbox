@@ -29,6 +29,7 @@ OPTIONAL_SKILL_TARGETS = {
         "ci",
         "ci-status",
         "image",
+        "merge-check",
         "pull-request",
         "pull-request-merge",
         "publish-container",

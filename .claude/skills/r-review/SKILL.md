@@ -6,7 +6,7 @@ description: Checks a change after implementation and before it ships. Runs the 
 The general rules in `CLAUDE.md` apply.
 
 <purpose>
-`r-review` is the stage between `r-develop` and `r-release`. It finds each rule that the change breaks and records each break as a finding. It then pushes the branch and opens the pull request with the closed task, so the owner can test the change and merge it.
+`r-review` is the stage between `r-develop` and `r-release`. It finds each rule that the change breaks and records each break as a finding. It then pushes the branch and opens the pull request with the closed task, and it says whether the change merges without the owner or waits.
 </purpose>
 
 <steps>
@@ -21,12 +21,12 @@ The general rules in `CLAUDE.md` apply.
 9. Read `build/coverage/diff.md`. A repository-wide percentage that the change gives as its result is a finding.
 10. If the repository has a CI workflow, read each workflow step. A `run:` step that is not `make <target>` is a finding. A step that runs `make test-changed` is a finding, because `test-changed` is not a CI target.
 11. A finding that is fixed stays in this change. Ask `r-record` for a roadmap row of the kind `defect` for each finding that waits.
-12. Ask `r-record` to write the Review section. The section holds the line for each check row, each finding, each gate that did not run, and what this change deliberately left alone.
+12. Ask `r-record` to write the Review section. The section holds the line for each check row, each finding, each gate that did not run, and what this change deliberately left alone. It also holds one line that starts with `regression:`. If the change fixes a fault, the line names the regression test and says that it failed on the old code, as `regression: test_empty_list failed on the old code.` If not, write `regression: none, this change fixes no fault.`
 13. Commit the change and the history file on the one branch of the slice, with the staging rule of `r-release`. If `origin` exists, push the branch.
 14. If `make help TOPIC=all` lists `pull-request`, run `make pull-request`. It closes the task on the branch, as close mode of `r-record` says. Set `BODY` only for text that the history file does not have. If it stops, fix the history file and run it again. If no target `pull-request` exists, run `make history-close`, commit each path of `build/history-closed.txt`, and push.
-15. If `.github/workflows` exists, run `make ci-status WAIT=1` for the pushed commit. If CI fails, run `make ci-log` and read the logs it writes. The failure is a finding of this change, and the slice goes back to `r-develop`.
+15. If `.github/workflows` exists, run `make ci-status WAIT=1` for the pushed commit. If CI fails, run `make ci-log` and read the logs it writes. The failure is a finding of this change, and the slice goes back to `r-develop`. If the project sets `MERGE_WITHOUT_CI = 1` and GitHub started no job because of billing, go on: `make pull-request-merge` checks that cause.
 16. If the task changes more than one repository, write the block `Merge order` into the body of each pull request of the task, as `references/merge-order.md` says. If the pull request pins a commit of a pull request that is not merged, make it a draft.
-17. Tell the owner that the pull request is ready for the test, and that the task is closed on this branch. The owner may merge after the test.
+17. If `make help TOPIC=all` lists `merge-check`, run `make merge-check`. If it passes, go on with `r-release`, unless the owner said that this pull request waits. If it fails, or if the target does not exist, tell the owner that the pull request is ready for the test, that the task is closed on this branch, and each reason of `make merge-check`. The owner may merge after the test.
 </steps>
 
 <mode name="incident">
