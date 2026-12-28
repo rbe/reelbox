@@ -15,6 +15,17 @@
 # close deleted by name, and pushes the branch, so the pull request holds
 # the closed task before the owner can merge it (R-162). The text of the
 # deleted history file goes into the description of the pull request.
+#
+# pull-request-merge merges it without the owner when merge-check finds no
+# reason to wait. OWNER_OK=1 says that the owner approved this merge, and
+# then merge-check does not run. The checks on GitHub must pass in both
+# cases. A project sets before the include:
+#   MERGE_HOLD_FILES    Git pathspecs. A change of such a file waits for
+#                       the owner. Add the contract files of the project.
+#   MERGE_COVERAGE_MIN  the percentage of the changed lines that tests must
+#                       run. Default 80.
+#   MERGE_WITHOUT_CI    1 accepts a failed check only when GitHub did not
+#                       start its job because of the billing of the account.
 
 ifndef GH_MK
 GH_MK := 1
@@ -29,7 +40,14 @@ ifeq ($(value TOOLS),host)
 GH = gh
 endif
 
-.PHONY: gh-image pull-request
+GH_MK_DIR := $(dir $(lastword $(MAKEFILE_LIST)))
+MERGE_HOLD_FILES ?= .github/workflows/ *openapi*.json *openapi*.yaml *openapi*.yml
+MERGE_COVERAGE_MIN ?= 80
+MERGE_WITHOUT_CI ?=
+CI_WAIT_SECONDS ?= 15
+CI_WAIT_TRIES ?= 240
+
+.PHONY: gh-image pull-request merge-check pull-request-merge
 
 GH_REPO ?= $(OWNER)/$(NAME)
 
@@ -70,6 +88,41 @@ endef
 # commit, so that GitHub knows the head of the pull request.
 define SDLC_PUSH_BRANCH
 if git remote get-url origin >/dev/null 2>&1; then git push -q -u origin "$$branch"; fi
+endef
+
+# Sets $1, $2, ... to the tab-separated fields of $row. No field may be
+# empty, because a tab in IFS joins empty fields. Needs tab.
+define SDLC_SPLIT_ROW
+set -f; old_ifs=$$IFS; IFS=$$tab; set -- $$row; IFS=$$old_ifs; set +f
+endef
+
+# Sets total, pending, and failed: the number of check runs of the commit
+# $sha in $repo, those not completed, and those completed with a result
+# other than success, skipped, or neutral. Only the newest run of each
+# check name counts, so a new run replaces a failed run of the same job.
+# Needs $repo, $sha, and tab.
+define SDLC_CHECK_COUNTS
+raw=$$($(GH) api --paginate "repos/$$repo/commits/$$sha/check-runs?per_page=100" --jq '.check_runs[] | [.name, (.started_at // ""), .status, (.conclusion // ""), (.id | tostring)] | @tsv'); \
+counts=$$(printf '%s\n' "$$raw" | sort -t "$$tab" -k1,1 -k2,2r | awk -F "$$tab" 'NF && !seen[$$1]++ { t++; if ($$3 != "completed") p++; else if ($$4 != "success" && $$4 != "skipped" && $$4 != "neutral") f++ } END { print t + 0, p + 0, f + 0 }'); \
+set -- $$counts; total=$$1; pending=$$2; failed=$$3
+endef
+
+# Sets failed to 0 when GitHub started no job of a failed check run of $sha
+# because of the billing of the account, and all six gates passed here for
+# $sha. Any other failed check keeps failed as it is. A job that ran has
+# another annotation, such as its exit code. Needs $repo, $raw, $sha, and
+# tab.
+define SDLC_ACCEPT_BILLING_STOP
+if [ "$(MERGE_WITHOUT_CI)" = 1 ] && [ "$$failed" -gt 0 ] && [ ! -s build/gates.skipped ] \
+  && printf 'HEAD %s refs/heads/branch 0\n' "$$sha" | BOARD_FILES='$(BOARD_FILES)' sh $(CONTRACT_DIR)/scripts/pre-push.sh; then \
+  other=0; \
+  ids=$$(printf '%s\n' "$$raw" | sort -t "$$tab" -k1,1 -k2,2r | awk -F "$$tab" 'NF && !seen[$$1]++ && $$3 == "completed" && $$4 != "success" && $$4 != "skipped" && $$4 != "neutral" { print $$5 }'); \
+  for id in $$ids; do \
+    message=$$($(GH) api "repos/$$repo/check-runs/$$id/annotations" --jq '.[].message'); \
+    if [ -z "$$message" ] || printf '%s\n' "$$message" | grep -qv '^The job was not started because recent account payments have failed'; then other=1; fi; \
+  done; \
+  if [ "$$other" -eq 0 ]; then echo "pull-request-merge: GitHub started no job because of the billing of the account. make gates replaces CI."; failed=0; fi; \
+fi
 endef
 
 # The description of the pull request, as a file that gh reads.
@@ -126,5 +179,32 @@ pull-request: ## Close the task of the branch and open its pull request. The des
 	if [ -z "$$title" ]; then title=$$(printf '%s\n' "$$text" | sed -n 's/^# //p' | head -n 1); fi; \
 	if [ -z "$$title" ]; then title=$$(git log -1 --format=%s); fi; \
 	$(GH) api -X POST "repos/$$repo/pulls" -f title="$$title" -f head="$$branch" -f base="$(DEFAULT_BRANCH)" -F body=@$(PULL_BODY) --jq .html_url
+
+merge-check: ## Say whether an agent may merge the branch without the owner. Fails with each reason to wait
+	@MERGE_HOLD_FILES='$(MERGE_HOLD_FILES)' MERGE_COVERAGE_MIN='$(MERGE_COVERAGE_MIN)' BOARD_FILES='$(BOARD_FILES)' PRE_PUSH='$(CONTRACT_DIR)/scripts/pre-push.sh' \
+	  sh $(GH_MK_DIR)scripts/merge-check.sh "$$($(DIFF_BASE))"
+
+pull-request-merge: ## Merge the pull request of this branch when its checks passed and merge-check finds no reason to wait. OWNER_OK=1 skips merge-check, WAIT=1 waits for the checks
+	@set -eu; \
+	$(SDLC_GH_REPO); \
+	$(SDLC_BRANCH); \
+	if [ "$${OWNER_OK:-}" != 1 ]; then $(THIS_MAKE) --no-print-directory merge-check; fi; \
+	$(THIS_MAKE) --no-print-directory gh-image; \
+	tab=$$(printf '\t'); tries=0; \
+	row=$$($(call SDLC_OPEN_PULL,$(DEFAULT_BRANCH)) --jq '.[0] | select(. != null) | [(.number | tostring), .head.sha] | @tsv'); \
+	$(SDLC_SPLIT_ROW); number=$${1:-}; sha=$${2:-}; \
+	if [ -z "$$number" ]; then echo "pull-request-merge: no open pull request from $$branch. Run make pull-request first." >&2; exit 1; fi; \
+	if [ "$$sha" != "$$(git rev-parse HEAD)" ]; then echo "pull-request-merge: the head of pull request $$number is $$sha, and HEAD is another commit. Pull or push first. Nothing merged." >&2; exit 1; fi; \
+	while :; do \
+	  $(SDLC_CHECK_COUNTS); \
+	  if [ "$$failed" -gt 0 ] || [ "$$pending" -eq 0 ] || [ "$${WAIT:-}" != 1 ]; then break; fi; \
+	  tries=$$((tries + 1)); \
+	  if [ "$$tries" -ge "$(CI_WAIT_TRIES)" ]; then break; fi; \
+	  sleep "$(CI_WAIT_SECONDS)"; \
+	done; \
+	$(SDLC_ACCEPT_BILLING_STOP); \
+	if [ "$$total" -eq 0 ]; then echo "pull-request-merge: pull request $$number has no checks. Nothing merged." >&2; exit 1; fi; \
+	if [ "$$failed" -gt 0 ] || [ "$$pending" -gt 0 ]; then echo "pull-request-merge: the checks of pull request $$number did not pass. Nothing merged." >&2; exit 1; fi; \
+	$(GH) api -X PUT "repos/$$repo/pulls/$$number/merge" -f merge_method=merge -f sha="$$sha" --jq .message
 
 endif

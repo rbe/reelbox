@@ -8,7 +8,7 @@ Every history file has these 3 headings.
 | --- | --- | --- |
 | Plan | Questions and answers | One sentence. `r-plan` writes this section when it creates the file |
 | Develop | What changed, and which language skill was used | `Not invoked yet.` while the task is open. When the task closes or waits, one sentence |
-| Review | Gates, subskill checks, findings, what was left alone | The same pattern as Develop. |
+| Review | Gates, subskill checks, findings, what was left alone, and one line `regression:` as `r-review` says | The same pattern as Develop. |
 
 ## Rules
 

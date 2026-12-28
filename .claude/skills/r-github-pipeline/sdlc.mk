@@ -94,11 +94,10 @@ PACKAGE ?= $(or $(GITHUB_REPOSITORY),$(if $(OWNER),$(OWNER)/$(NAME)))
 # ?= value is expanded when it is read, after the project set RENDER_DOCS.
 SDLC_CI ?= setup build editorconfig format lint test integration coverage $(if $(filter 1,$(RENDER_DOCS)),docs )report
 
-# gh.mk holds GH, the GitHub CLI in Podman, the targets gh-image and
-# pull-request, GH_REPO, SDLC_GH_REPO, and SDLC_BRANCH.
+# gh.mk holds GH, the GitHub CLI in Podman, the targets gh-image,
+# pull-request, merge-check, and pull-request-merge, and the values and
+# macros that they share with this file.
 include $(SDLC_MK_DIR)gh.mk
-CI_WAIT_SECONDS ?= 15
-CI_WAIT_TRIES ?= 240
 CI_BOARD_FILES ?= $(BOARD_FILES)
 
 # The GitHub login of this machine sits in the keyring of the host, which
@@ -139,7 +138,7 @@ GIT_TAG = $(shell $(GIT_DESCRIBE) 2>/dev/null)
 # directory cannot satisfy the build target.
 .PHONY: help version check-tag ci report setup build test docs publish-tags \
 	publish-container image run stop clean gh-token gh-login \
-	ci-status ci-log ci-scope pull-request-merge skills-update-ci skills-merge-ci workflow-sync \
+	ci-status ci-log ci-scope skills-update-ci skills-merge-ci workflow-sync \
 	cleanup-container-versions cleanup-actions-artifacts
 
 # $(call SDLC_LOG,job,goal) is the old name of LOG_RUN of contract.mk. A
@@ -168,23 +167,6 @@ ref="$${GITHUB_REF:-}"; def="$${SDLC_DEFAULT_BRANCH:-}"; \
 if [ -z "$$ref" ]; then on_default=1; \
 elif [ -n "$$def" ] && [ "$$ref" = "refs/heads/$$def" ]; then on_default=1; \
 else on_default=0; fi
-endef
-
-# Sets $1, $2, ... to the tab-separated fields of $row. No field may be
-# empty, because a tab in IFS joins empty fields. Needs tab.
-define SDLC_SPLIT_ROW
-set -f; old_ifs=$$IFS; IFS=$$tab; set -- $$row; IFS=$$old_ifs; set +f
-endef
-
-# Sets total, pending, and failed: the number of check runs of the commit
-# $sha in $repo, those not completed, and those completed with a result
-# other than success, skipped, or neutral. Only the newest run of each
-# check name counts, so a new run replaces a failed run of the same job.
-# Needs $repo, $sha, and tab.
-define SDLC_CHECK_COUNTS
-raw=$$($(GH) api --paginate "repos/$$repo/commits/$$sha/check-runs?per_page=100" --jq '.check_runs[] | [.name, (.started_at // ""), .status, (.conclusion // "")] | @tsv'); \
-counts=$$(printf '%s\n' "$$raw" | sort -t "$$tab" -k1,1 -k2,2r | awk -F "$$tab" 'NF && !seen[$$1]++ { t++; if ($$3 != "completed") p++; else if ($$4 != "success" && $$4 != "skipped" && $$4 != "neutral") f++ } END { print t + 0, p + 0, f + 0 }'); \
-set -- $$counts; total=$$1; pending=$$2; failed=$$3
 endef
 
 # help-group: Delivery
@@ -309,26 +291,6 @@ ci-scope: ## Match CI: print board-only=true when the push changes only board fi
 	echo "board-only=$$scope"; \
 	docs=false; if [ "$(RENDER_DOCS)" = 1 ]; then docs=true; fi; echo "docs=$$docs"; \
 	if [ -n "$${GITHUB_OUTPUT:-}" ]; then printf 'board-only=%s\ndocs=%s\n' "$$scope" "$$docs" >> "$$GITHUB_OUTPUT"; fi
-
-pull-request-merge: ## Merge the pull request of this branch when its checks passed. WAIT=1 waits for the checks
-	@set -eu; \
-	$(SDLC_GH_REPO); \
-	$(SDLC_BRANCH); \
-	$(THIS_MAKE) --no-print-directory gh-image; \
-	tab=$$(printf '\t'); tries=0; \
-	row=$$($(call SDLC_OPEN_PULL,$(DEFAULT_BRANCH)) --jq '.[0] | select(. != null) | [(.number | tostring), .head.sha] | @tsv'); \
-	$(SDLC_SPLIT_ROW); number=$${1:-}; sha=$${2:-}; \
-	if [ -z "$$number" ]; then echo "pull-request-merge: no open pull request from $$branch. Run make pull-request first." >&2; exit 1; fi; \
-	while :; do \
-	  $(SDLC_CHECK_COUNTS); \
-	  if [ "$$failed" -gt 0 ] || [ "$$pending" -eq 0 ] || [ "$${WAIT:-}" != 1 ]; then break; fi; \
-	  tries=$$((tries + 1)); \
-	  if [ "$$tries" -ge "$(CI_WAIT_TRIES)" ]; then break; fi; \
-	  sleep "$(CI_WAIT_SECONDS)"; \
-	done; \
-	if [ "$$total" -eq 0 ]; then echo "pull-request-merge: pull request $$number has no checks. Nothing merged." >&2; exit 1; fi; \
-	if [ "$$failed" -gt 0 ] || [ "$$pending" -gt 0 ]; then echo "pull-request-merge: the checks of pull request $$number did not pass. Nothing merged." >&2; exit 1; fi; \
-	$(GH) api -X PUT "repos/$$repo/pulls/$$number/merge" -f merge_method=merge -f sha="$$sha" --jq .message
 
 # skills-update-ci is the nightly update of the skills (R-175, R-183). It
 # opens a pull request for a new tag. It merges nothing: skills-merge-ci

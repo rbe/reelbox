@@ -1941,8 +1941,8 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
         self.assertTrue(gh.endswith("$(GH_IMAGE)"))
         self.assertIn("\ngh-image: ## ", gh_mk)
         self.assertEqual(host_calls(self.PIPELINE / "gh.mk"), [])
-        self.assertEqual(sdlc.count("$(GH) api"), 15)
-        self.assertEqual(gh_mk.count("$(GH) api"), 4)
+        self.assertEqual(sdlc.count("$(GH) api"), 13)
+        self.assertEqual(gh_mk.count("$(GH) api"), 7)
         self.assertEqual(host_calls(self.PIPELINE / "sdlc.mk"), [])
         for target in (
             "cleanup-container-versions",
@@ -2595,7 +2595,7 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
         for target, text in (
             ("ci-status", sdlc),
             ("pull-request", gh_mk),
-            ("pull-request-merge", sdlc),
+            ("pull-request-merge", gh_mk),
         ):
             self.assertRegex(text, rf"(?m)^{target}: ## \S")
             recipe = text.split("\n" + target + ": ## ")[1].split("\n\n")[0]
@@ -2616,16 +2616,16 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
         self.assertIn('$(GH) api -X POST "repos/$$repo/pulls"', opened)
         self.assertLess(opened.index("SDLC_OPEN_PULL"), opened.index("-X POST"))
         self.assertLess(opened.index("exit 0"), opened.index("-X POST"))
-        merge = sdlc.split("\npull-request-merge: ## ")[1].split("\n\n")[0]
-        counts = sdlc.split("define SDLC_CHECK_COUNTS\n")[1].split("\nendef")[0]
+        merge = gh_mk.split("\npull-request-merge: ## ")[1].split("\n\n")[0]
+        counts = gh_mk.split("define SDLC_CHECK_COUNTS\n")[1].split("\nendef")[0]
         self.assertIn('"repos/$$repo/commits/$$sha/check-runs', counts)
         self.assertIn("$(SDLC_CHECK_COUNTS)", merge)
         self.assertIn('"$$total" -eq 0', merge)
         self.assertIn('$(GH) api -X PUT "repos/$$repo/pulls/$$number/merge"', merge)
         self.assertIn("-f merge_method=merge", merge)
         self.assertLess(merge.index("SDLC_CHECK_COUNTS"), merge.index("-X PUT"))
-        for target, text in (("pull-request", gh_mk), ("pull-request-merge", sdlc)):
-            recipe = text.split("\n" + target + ": ## ")[1].split("\n\n")[0]
+        for target in ("pull-request", "pull-request-merge"):
+            recipe = gh_mk.split("\n" + target + ": ## ")[1].split("\n\n")[0]
             self.assertNotIn("$(GH) pr ", recipe)
         branch = gh_mk.split("define SDLC_BRANCH\n")[1].split("\nendef")[0]
         self.assertIn('"$(DEFAULT_BRANCH)"', branch)
@@ -3267,6 +3267,7 @@ HELP_GROUP_OF = {
     "ci-scope": "Delivery",
     "pull-request": "Delivery",
     "pull-request-merge": "Delivery",
+    "merge-check": "Delivery",
     "cleanup-container-versions": "Delivery",
     "cleanup-actions-artifacts": "Delivery",
     "help": "Tools",
