@@ -1,56 +1,20 @@
 // The calls of the pages to the reelbox API (shared/openapi.json).
 
-export type JobKind = "download" | "sync" | "transcribe" | "model";
-export type JobStatus = "queued" | "running" | "done" | "failed";
+import type { components } from "../../shared/types";
 
+// The generated types of shared/openapi.json (docs/adr/ADR-0004.md). A type of
+// an answer or a request is a name of one of them and is not written here.
+type Schemas = components["schemas"];
+
+export type JobState = Schemas["JobState"];
 /** The result of a job that is done. Only a sync counts its files. */
-export interface JobResult {
-  exit_code: number;
-  new?: number;
-  skipped?: number;
-  failed?: number;
-  limit_reached?: boolean;
-}
-
-export interface JobState {
-  id: string;
-  kind: JobKind;
-  title: string;
-  state: JobStatus;
-  progress: number | null;
-  result: JobResult | null;
-  error: string | null;
-  created: string;
-  log: string[];
-}
-
-export type MediaKind = "video" | "audio" | "image";
-
-export interface MediaItem {
-  path: string;
-  title: string;
-  kind: MediaKind;
-  size: number;
-  modified: number;
-  transcript: boolean;
-}
-
-export interface Transcript {
-  path: string;
-  title: string;
-  text: string;
-}
-
-export interface SearchHit {
-  title: string;
-  text: string;
-  href: string;
-}
-
-export interface ModelState {
-  name: string;
-  present: boolean;
-}
+export type JobResult = NonNullable<Schemas["JobResult"]>;
+export type MediaItem = Schemas["MediaItem"];
+export type SearchHit = Schemas["SearchHit"];
+export type ModelState = Schemas["ModelState"];
+export type SyncRequest = Schemas["SyncJobRequest"];
+export type SyncSource = SyncRequest["source"];
+export type IncludeMode = NonNullable<SyncRequest["include"]>;
 
 /** The file that ?path= of the page address names, or "". */
 export function chosenPath(): string {
@@ -110,62 +74,52 @@ function send<T>(
 }
 
 export const listJobs = (apiBase: string) =>
-  call<{ jobs: JobState[] }>(apiBase, "/jobs").then((answer) => answer.jobs);
+  call<Schemas["JobList"]>(apiBase, "/jobs").then((answer) => answer.jobs);
 
 export const listMedia = (apiBase: string) =>
-  call<{ items: MediaItem[] }>(apiBase, "/media").then(
-    (answer) => answer.items,
-  );
+  call<Schemas["MediaList"]>(apiBase, "/media").then((answer) => answer.items);
 
 export const readTranscript = (apiBase: string, path: string) =>
-  call<Transcript>(
+  call<Schemas["Transcript"]>(
     apiBase,
     `/transcripts/text?path=${encodeURIComponent(path)}`,
   );
 
 export const searchTranscripts = (apiBase: string, words: string) =>
-  call<{ hits: SearchHit[] }>(
+  call<Schemas["SearchHits"]>(
     apiBase,
     `/search?q=${encodeURIComponent(words)}`,
   ).then((answer) => answer.hits);
 
 export const readAllowedHosts = (apiBase: string) =>
-  call<{ hosts: string[] }>(apiBase, "/settings/allowed-hosts").then(
+  call<Schemas["AllowedHosts"]>(apiBase, "/settings/allowed-hosts").then(
     (answer) => answer.hosts,
   );
 
 export const saveAllowedHosts = (apiBase: string, hosts: string[]) =>
-  send<{ hosts: string[] }>(apiBase, "PUT", "/settings/allowed-hosts", {
+  send<Schemas["AllowedHosts"]>(apiBase, "PUT", "/settings/allowed-hosts", {
     hosts,
-  }).then((answer) => answer.hosts);
+  } satisfies Schemas["AllowedHosts"]).then((answer) => answer.hosts);
 
 export const listModels = (apiBase: string) =>
-  call<{ models: ModelState[]; host: string }>(apiBase, "/models");
+  call<Schemas["ModelList"]>(apiBase, "/models");
 
 export const startDownload = (apiBase: string, url: string) =>
-  send<{ id: string }>(apiBase, "POST", "/jobs/download", { url });
-
-export type SyncSource = "instagram" | "youtube";
-export type IncludeMode = "reels" | "videos" | "all";
-
-export type SyncRequest =
-  | {
-      source: "instagram";
-      username: string;
-      collection?: string;
-      include: IncludeMode;
-      limit: number;
-    }
-  | { source: "youtube"; playlist: string; limit: number };
+  send<Schemas["JobStarted"]>(apiBase, "POST", "/jobs/download", {
+    url,
+  } satisfies Schemas["DownloadJobRequest"]);
 
 export const startSync = (apiBase: string, request: SyncRequest) =>
-  send<{ id: string }>(apiBase, "POST", "/jobs/sync", request);
+  send<Schemas["JobStarted"]>(apiBase, "POST", "/jobs/sync", request);
 
 export const startTranscribe = (apiBase: string, path: string, model: string) =>
-  send<{ id: string }>(apiBase, "POST", "/jobs/transcribe", { path, model });
+  send<Schemas["JobStarted"]>(apiBase, "POST", "/jobs/transcribe", {
+    path,
+    model,
+  } satisfies Schemas["TranscribeJobRequest"]);
 
 export const startModel = (apiBase: string, model: string) =>
-  send<{ id: string }>(apiBase, "POST", "/jobs/model", { model });
+  send<Schemas["JobStarted"]>(apiBase, "POST", "/jobs/model", { model });
 
 /** The host of an http or https address, or "" when text is no such address. */
 export function addressHost(text: string): string {

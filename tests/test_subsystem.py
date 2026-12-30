@@ -3,6 +3,7 @@
 import http.client
 import json
 import os
+import re
 import socket
 import ssl
 import stat
@@ -1013,6 +1014,22 @@ class PodApiTests(unittest.TestCase):
                 self.assertEqual(status, 400)
                 self.assertIn("control character", payload["error"])
         self.assertEqual(self.service.jobs.bodies(), [])
+
+
+class UiPackageTests(unittest.TestCase):
+    def test_the_ui_package_ships_each_file_that_its_pages_import(self) -> None:
+        """id: ADR-2026-12-14-vyu"""
+        shipped = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+        pages = ROOT / "ui" / "src"
+        outside = set()
+        for source in pages.rglob("*.ts*"):
+            text = source.read_text(encoding="utf-8")
+            for target in re.findall(r'from "(\.[^"]+)"', text):
+                path = (source.parent / target).resolve()
+                if not path.is_relative_to(pages):
+                    outside.add(f"{path.relative_to(ROOT).as_posix()}.ts")
+        self.assertIn("shared/types.ts", outside)
+        self.assertLessEqual(outside, set(shipped["files"]))
 
 
 class EntrypointTests(unittest.TestCase):
