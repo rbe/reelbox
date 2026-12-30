@@ -9,7 +9,7 @@ import { useCallback, useEffect } from "react";
 import { type JobResult, type JobState, listJobs } from "../api";
 import { useApiBase } from "../apiBase";
 import type { Translate } from "../language";
-import { Problem } from "../Problem";
+import { LoadState } from "../Problem";
 import { useLoad } from "../useLoad";
 
 /** While a job waits or runs, the page asks the local API again after this time. */
@@ -39,12 +39,7 @@ export function JobsPage({ t }: { t: Translate }) {
   return (
     <>
       <PageHead title={t("jobsTitle")} sub={t("jobsIntro")} />
-      {jobs.error !== undefined && (
-        <Problem error={jobs.error} t={t} retry={jobs.reload} />
-      )}
-      {jobs.data === undefined && jobs.error === undefined && (
-        <p role="status">{t("loadingJobs")}</p>
-      )}
+      <LoadState load={jobs} loading={t("loadingJobs")} t={t} />
       {jobs.data?.length === 0 && <EmptyState>{t("noJobs")}</EmptyState>}
       {jobs.data?.map((job) => (
         <JobCard key={job.id} job={job} t={t} />

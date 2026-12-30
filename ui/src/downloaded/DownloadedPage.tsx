@@ -2,6 +2,7 @@ import { Badge, Card, EmptyState, PageHead } from "@rbe/orgme-ui";
 import { useCallback, useState } from "react";
 import {
   type MediaItem,
+  chosenPath,
   downloadHref,
   listMedia,
   mediaFileUrl,
@@ -9,14 +10,11 @@ import {
 } from "../api";
 import { useApiBase } from "../apiBase";
 import type { Translate } from "../language";
-import { Problem } from "../Problem";
+import { LoadState, Problem } from "../Problem";
+import { TranscriptText } from "../TranscriptText";
 import { useSendTo } from "../sendTo";
 import { useLoad } from "../useLoad";
 import { SendBar } from "./SendBar";
-
-function chosenPath(): string {
-  return new URLSearchParams(window.location.search).get("path")?.trim() ?? "";
-}
 
 /** The size of a file in MB with one decimal. */
 export function megabytes(size: number): string {
@@ -45,12 +43,7 @@ export function DownloadedPage({ t }: { t: Translate }) {
         <PageHead title={item?.title ?? t("downloadsTitle")} sub={path}>
           <a href="downloads">{t("back")}</a>
         </PageHead>
-        {media.data === undefined && media.error === undefined && (
-          <p role="status">{t("loadingDownloads")}</p>
-        )}
-        {media.error !== undefined && (
-          <Problem error={media.error} t={t} retry={media.reload} />
-        )}
+        <LoadState load={media} loading={t("loadingDownloads")} t={t} />
         {media.data && !item && <EmptyState>{t("fileGone")}</EmptyState>}
         {item && <DownloadView t={t} item={item} />}
       </>
@@ -60,12 +53,7 @@ export function DownloadedPage({ t }: { t: Translate }) {
     <>
       <PageHead title={t("downloadsTitle")} sub={t("downloadsIntro")} />
       <Card>
-        {media.error !== undefined && (
-          <Problem error={media.error} t={t} retry={media.reload} />
-        )}
-        {media.data === undefined && media.error === undefined && (
-          <p role="status">{t("loadingDownloads")}</p>
-        )}
+        <LoadState load={media} loading={t("loadingDownloads")} t={t} />
         {media.data?.length === 0 && (
           <EmptyState>{t("noDownloads")}</EmptyState>
         )}
@@ -211,12 +199,7 @@ function TranscriptCard({ item, t }: { item: MediaItem; t: Translate }) {
       {item.transcript &&
         transcript.data === undefined &&
         !transcript.error && <p role="status">{t("loadingTranscript")}</p>}
-      {transcript.data &&
-        (transcript.data.text.trim() ? (
-          <p className="reelbox-text">{transcript.data.text}</p>
-        ) : (
-          <EmptyState>{t("emptyTranscript")}</EmptyState>
-        ))}
+      {transcript.data && <TranscriptText text={transcript.data.text} t={t} />}
     </Card>
   );
 }

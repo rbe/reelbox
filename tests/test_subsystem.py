@@ -206,7 +206,9 @@ class LibraryTests(unittest.TestCase):
 
     def test_a_transcript_search_skips_images(self):
         """id: ADR-2026-12-14-vyu"""
-        paths = [path.name for path in library.media_files(self.downloads)]
+        kinds = frozenset({"video", "audio"})
+        files = library.downloaded_files(self.downloads, kinds)
+        paths = [path.name for path in files]
         self.assertEqual(sorted(paths), ["Silent [def].mp3", "Talk one [abc].mp4"])
 
     def test_search_finds_every_word_and_links_the_downloads_page(self):

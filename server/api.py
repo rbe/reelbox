@@ -21,6 +21,7 @@ import sys
 import tempfile
 import threading
 import urllib.parse
+from collections.abc import Callable
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -38,6 +39,7 @@ from server.jobs import (
 from server.media_range import ByteRange, RangeNotSatisfiable, requested_range
 from server.subsystem import (
     HOST_PORT,
+    REPO_ROOT,
     SUBSYSTEM_HOST,
     SUBSYSTEM_PORT,
     Folders,
@@ -61,7 +63,6 @@ from shared.validate_openapi import (
     validate_response,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 MAX_BODY = 1_048_576
 #: The most bytes of an unread body that are read and dropped before the close,
 #: and the most seconds that one of these reads waits.
@@ -307,8 +308,6 @@ def get_transcript(service: Service, query: str) -> dict[str, Any]:
     path = query_value(query, "path")
     try:
         return library.transcript_text(service.folders.downloads, path)
-    except library.PathRefused as exc:
-        raise ApiError(400, "bad_request", str(exc)) from exc
     except FileNotFoundError as exc:
         raise ApiError(404, "not_found", "This file has no transcript.") from exc
 
@@ -317,8 +316,6 @@ def get_export(service: Service, query: str) -> dict[str, Any]:
     path = query_value(query, "path")
     try:
         return library.export_record(service.folders.downloads, path)
-    except library.PathRefused as exc:
-        raise ApiError(400, "bad_request", str(exc)) from exc
     except FileNotFoundError as exc:
         raise ApiError(404, "not_found", "No such file.") from exc
 
@@ -356,11 +353,16 @@ HOST_LIST_UNREADABLE = (
 )
 
 
-def get_allowed_hosts(service: Service, query: str) -> dict[str, Any]:
+def saved_hosts(service: Service) -> list[str]:
+    """The list of allowed hosts, or 500 when its file is damaged."""
     try:
-        return {"hosts": allowed_hosts.read_hosts(service.folders.allowed_hosts)}
+        return allowed_hosts.read_hosts(service.folders.allowed_hosts)
     except allowed_hosts.HostListInvalid as exc:
         raise ApiError(500, "internal", HOST_LIST_UNREADABLE) from exc
+
+
+def get_allowed_hosts(service: Service, query: str) -> dict[str, Any]:
+    return {"hosts": saved_hosts(service)}
 
 
 def get_models(service: Service, query: str) -> dict[str, Any]:
@@ -398,11 +400,7 @@ def require_allowed_host(service: Service, url: str) -> None:
         raise ApiError(
             400, "bad_request", "The address must start with http:// or https://."
         )
-    try:
-        hosts = allowed_hosts.read_hosts(service.folders.allowed_hosts)
-    except allowed_hosts.HostListInvalid as exc:
-        raise ApiError(500, "internal", HOST_LIST_UNREADABLE) from exc
-    if not allowed_hosts.host_allowed(host, hosts):
+    if not allowed_hosts.host_allowed(host, saved_hosts(service)):
         raise ApiError(
             403,
             "host_not_allowed",
@@ -446,10 +444,7 @@ def require_login(service: Service, saved: saved_posts.SavedList) -> None:
 
 def start_transcribe(service: Service, body: dict[str, Any]) -> Job:
     downloads = service.folders.downloads
-    try:
-        media = library.relative_media(downloads, body["path"])
-    except library.PathRefused as exc:
-        raise ApiError(400, "bad_request", str(exc)) from exc
+    media = library.relative_media(downloads, body["path"])
     if not media.is_file() or not library.transcriber().is_media(media):
         raise ApiError(404, "not_found", "No video or audio file has this path.")
     model, language = body.get("model"), body.get("language")
@@ -557,28 +552,24 @@ class Handler(BaseHTTPRequestHandler):
     do_HEAD = do_PATCH
 
     def answer(self, handle: Any) -> None:
-        """Check the token, run handle, and send its answer or its error body."""
-        try:
-            self.check_token()
-            status, payload = handle()
-            self.send_json(status, payload)
-        except ApiError as exc:
-            self.fail(exc.status, exc.code, exc.message, exc.headers)
-        except (ConnectionError, ssl.SSLError):
-            # The client is gone. TlsServer.handle_error prints one line.
-            raise
-        except Exception as exc:
-            self.fail_unexpected(exc)
+        """Run handle, and send its status and its JSON body."""
+        self.respond(lambda: self.send_json(*handle()))
 
     def answer_file(self) -> None:
-        """Check the token, then send the asked bytes of one file or the error body."""
+        """Send the asked bytes of one file."""
+        self.respond(lambda: self.send_file(*self.requested_file()))
+
+    def respond(self, send: Callable[[], None]) -> None:
+        """Check the token, then send the answer, or the error body of a failure."""
         try:
             self.check_token()
-            path, part = self.requested_file()
-            self.send_file(path, part)
+            send()
         except ApiError as exc:
             self.fail(exc.status, exc.code, exc.message, exc.headers)
+        except library.PathRefused as exc:
+            self.fail(400, "bad_request", str(exc))
         except (ConnectionError, ssl.SSLError):
+            # The client is gone. TlsServer.handle_error prints one line.
             raise
         except Exception as exc:
             self.fail_unexpected(exc)
@@ -610,11 +601,6 @@ class Handler(BaseHTTPRequestHandler):
             media = library.downloaded_file(
                 self.service.folders.downloads, query_value(query, "path")
             )
-        except library.PathRefused as exc:
-            raise ApiError(400, "bad_request", str(exc)) from exc
-        except FileNotFoundError as exc:
-            raise ApiError(404, "not_found", "No such file.") from exc
-        try:
             size = media.stat().st_size
         except FileNotFoundError as exc:
             raise ApiError(404, "not_found", "No such file.") from exc

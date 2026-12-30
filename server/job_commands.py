@@ -14,9 +14,10 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from server.allowed_hosts import url_host
+from server.allowed_hosts import host_allowed, url_host
 from server.subsystem import REPO_ROOT, Folders
 
+REELBOX = str(REPO_ROOT / "reelbox")
 YT_DLP_CONFIG = REPO_ROOT / "server" / "config" / "yt-dlp.conf"
 TRANSCRIBER = REPO_ROOT / "server" / "image" / "transcribe.py"
 CONTAINER_DOWNLOADS = "/downloads"
@@ -43,7 +44,7 @@ class Command:
 def provider_of(url: str) -> str | None:
     host = url_host(url) or ""
     for provider, roots in PROVIDER_ROOTS.items():
-        if any(host == root or host.endswith("." + root) for root in roots):
+        if host_allowed(host, roots):
             return provider
     return None
 
@@ -125,7 +126,7 @@ def pod_model(folders: Folders, model: str) -> Command:
 
 def host_download(folders: Folders, url: str) -> Command:
     """./reelbox adds only the Instagram archive itself, so YouTube is named here."""
-    argv = [str(REPO_ROOT / "reelbox"), "download"]
+    argv = [REELBOX, "download"]
     if provider_of(url) == "youtube":
         archive = download_archive(folders, "youtube").relative_to(folders.downloads)
         argv += ["--download-archive", f"{CONTAINER_DOWNLOADS}/{archive}"]
@@ -135,18 +136,10 @@ def host_download(folders: Folders, url: str) -> Command:
 def host_transcribe(
     relative: str, model: str | None, language: str | None, force: bool
 ) -> Command:
-    argv = [str(REPO_ROOT / "reelbox"), "transcribe", "--no-download"]
+    argv = [REELBOX, "transcribe", "--no-download"]
     argv += transcribe_options(model, language, force)
     return Command(argv=[*argv, "--", f"{CONTAINER_DOWNLOADS}/{relative}"])
 
 
 def host_model(model: str) -> Command:
-    return Command(
-        argv=[
-            str(REPO_ROOT / "reelbox"),
-            "transcribe",
-            "--fetch-model",
-            "--model",
-            model,
-        ]
-    )
+    return Command(argv=[REELBOX, "transcribe", "--fetch-model", "--model", model])

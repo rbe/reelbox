@@ -1,8 +1,10 @@
 import { Badge, Btn, Card, EmptyState, PageHead } from "@rbe/orgme-ui";
 import { type FormEvent, useCallback, useState } from "react";
 import {
+  ApiProblem,
   type MediaItem,
   type ModelState,
+  chosenPath,
   listMedia,
   listModels,
   readTranscript,
@@ -14,15 +16,12 @@ import {
 } from "../api";
 import { useApiBase } from "../apiBase";
 import type { Translate } from "../language";
-import { Problem, problemText } from "../Problem";
+import { LoadState, Problem, problemText } from "../Problem";
+import { TranscriptText } from "../TranscriptText";
 import { useLoad } from "../useLoad";
 
 /** The model that a new transcript uses until the reader picks another. */
 export const DEFAULT_MODEL = "medium";
-
-function chosenPath(): string {
-  return new URLSearchParams(window.location.search).get("path")?.trim() ?? "";
-}
 
 // The Transcripts page: the search, the files with their transcripts, and the
 // models. With ?path= it shows the transcript of one file.
@@ -39,9 +38,7 @@ function TranscriptView({ t, path }: { t: Translate; path: string }) {
   );
   const transcript = useLoad(load);
   const missing =
-    transcript.error instanceof Error &&
-    "status" in transcript.error &&
-    transcript.error.status === 404;
+    transcript.error instanceof ApiProblem && transcript.error.status === 404;
   return (
     <>
       <PageHead
@@ -57,11 +54,7 @@ function TranscriptView({ t, path }: { t: Translate; path: string }) {
       )}
       {transcript.data && (
         <Card>
-          {transcript.data.text.trim() ? (
-            <p className="reelbox-text">{transcript.data.text}</p>
-          ) : (
-            <EmptyState>{t("emptyTranscript")}</EmptyState>
-          )}
+          <TranscriptText text={transcript.data.text} t={t} />
         </Card>
       )}
     </>
@@ -101,12 +94,7 @@ function TranscriptList({ t }: { t: Translate }) {
         {models.data && !present && (
           <p className="reelbox-note">{t("modelMissing", { model })}</p>
         )}
-        {media.error !== undefined && (
-          <Problem error={media.error} t={t} retry={media.reload} />
-        )}
-        {media.data === undefined && media.error === undefined && (
-          <p role="status">{t("loadingMedia")}</p>
-        )}
+        <LoadState load={media} loading={t("loadingMedia")} t={t} />
         {sounds?.length === 0 && <EmptyState>{t("noMedia")}</EmptyState>}
         {sounds && sounds.length > 0 && (
           <ul className="reelbox-list">

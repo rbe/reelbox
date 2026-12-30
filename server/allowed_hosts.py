@@ -11,6 +11,7 @@ import os
 import re
 import threading
 import urllib.parse
+from collections.abc import Iterable
 from pathlib import Path
 
 # A host name of letters, digits, hyphens, and dots, without a port.
@@ -89,6 +90,6 @@ def url_host(url: str) -> str | None:
     return parts.hostname.lower()
 
 
-def host_allowed(host: str, hosts: list[str]) -> bool:
+def host_allowed(host: str, hosts: Iterable[str]) -> bool:
     """True when host is an entry of the list or a subdomain of an entry."""
     return any(host == entry or host.endswith("." + entry) for entry in hosts)

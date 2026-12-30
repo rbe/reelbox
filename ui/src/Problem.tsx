@@ -1,6 +1,7 @@
 import { ErrorState } from "@rbe/orgme-ui";
 import { ApiProblem } from "./api";
 import type { Translate } from "./language";
+import type { Loaded } from "./useLoad";
 
 /** The text for a failed call: the text of the API, or what to do when it did not answer. */
 export function problemText(error: unknown, t: Translate): string {
@@ -25,4 +26,19 @@ export function Problem({
       {problemText(error, t)}
     </ErrorState>
   );
+}
+
+/** The error of a load with its retry, or the loading text until the first answer. */
+export function LoadState({
+  load,
+  loading,
+  t,
+}: {
+  load: Loaded<unknown>;
+  loading: string;
+  t: Translate;
+}) {
+  if (load.error !== undefined)
+    return <Problem error={load.error} t={t} retry={load.reload} />;
+  return load.data === undefined ? <p role="status">{loading}</p> : null;
 }

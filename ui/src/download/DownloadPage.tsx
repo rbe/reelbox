@@ -9,7 +9,7 @@ import {
 } from "../api";
 import { useApiBase } from "../apiBase";
 import type { Translate } from "../language";
-import { Problem, problemText } from "../Problem";
+import { LoadState, problemText } from "../Problem";
 import { useLoad } from "../useLoad";
 import { SyncForm } from "./SyncForm";
 
@@ -19,19 +19,11 @@ export function DownloadPage({ t }: { t: Translate }) {
   const apiBase = useApiBase();
   const load = useCallback(() => readAllowedHosts(apiBase), [apiBase]);
   const hosts = useLoad(load);
-  if (hosts.error !== undefined && hosts.data === undefined) {
-    return (
-      <>
-        <PageHead title={t("downloadTitle")} />
-        <Problem error={hosts.error} t={t} retry={hosts.reload} />
-      </>
-    );
-  }
   if (hosts.data === undefined) {
     return (
       <>
         <PageHead title={t("downloadTitle")} />
-        <p role="status">{t("loadingHosts")}</p>
+        <LoadState load={hosts} loading={t("loadingHosts")} t={t} />
       </>
     );
   }

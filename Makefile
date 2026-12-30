@@ -77,7 +77,7 @@ NODE_WORKDIR = /work/ui
 # The check of @rbe/orgme-contract reads shared/openapi.json (contract rule 10).
 CONTRACT_CHECK_CMD = $(NODE) npm exec -- orgme-contract-check ../shared/openapi.json
 TYPECHECK_PROJECTS = tsconfig.json
-UI_TEST = $(NODE_DEPS) && $(NODE) npm exec -- vitest run && $(CONTRACT_CHECK_CMD)
+UI_TEST = $(NODE_DEPS) && $(NODE) npm exec -- vitest run --coverage && $(CONTRACT_CHECK_CMD)
 
 SETUP_CMD = $(THIS_MAKE) --no-print-directory _setup
 BUILD_CMD = true && $(MAKE) --no-print-directory image-ci
@@ -88,16 +88,20 @@ FORMAT_CMD = $(RUFF) format --check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) 
 FORMAT_FIX_CMD = $(RUFF) format $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- prettier --write .
 LINT_CMD = $(RUFF) check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- eslint . && $(NODE_TYPECHECK)
 TEST_CHANGED_CMD = $(PYTHON_TEST) .claude/skills/r-project-report/scripts/changed_tests.py
-# make test already ran the unit tests through cover_tests.py. The coverage
-# map is reused until a file under server/, tests/, or shared/ is newer.
+# make test already ran the unit tests through cover_tests.py, and the UI tests
+# with coverage. The coverage map is reused until a file under server/, tests/,
+# or shared/ is newer, and the UI report until a file of ui/ is newer.
 COVER_TESTS = -c 'import runpy, sys; sys.path[:0] = ["$(PYDEPS)"]; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' .claude/skills/r-project-report/scripts/cover_tests.py $(UNIT_TESTS)
 COVERAGE_CMD = set -eu; \
 	if [ ! -s build/coverage/coverage.xml ] || [ ! -s build/coverage/covered.json ] || \
 		[ -n "$$(find server tests shared Makefile .coveragerc -type f -newer build/coverage/coverage.xml 2>/dev/null)" ]; then \
 		$(COVERAGE_PYTHON) $(COVER_TESTS); \
 	fi; \
-	$(NODE_DEPS); \
-	$(NODE) npm exec -- vitest run --coverage; \
+	if [ ! -s ui/coverage/lcov.info ] || \
+		[ -n "$$(find ui/src ui/package.json ui/package-lock.json ui/vite.config.ts Makefile -type f -newer ui/coverage/lcov.info 2>/dev/null)" ]; then \
+		$(NODE_DEPS); \
+		$(NODE) npm exec -- vitest run --coverage; \
+	fi; \
 	$(DIFF_COVER_ALL)
 # diff-cover reads both reports. The paths in the lcov file are relative to ui/.
 COVERAGE_REPORTS = build/coverage/coverage.xml ui/coverage/lcov.info@ui

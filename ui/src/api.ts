@@ -52,6 +52,11 @@ export interface ModelState {
   present: boolean;
 }
 
+/** The file that ?path= of the page address names, or "". */
+export function chosenPath(): string {
+  return new URLSearchParams(window.location.search).get("path")?.trim() ?? "";
+}
+
 /** An answer of the API with a status of 400 or more, or no answer (status 0). */
 export class ApiProblem extends Error {
   readonly status: number;
