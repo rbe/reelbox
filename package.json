@@ -11,6 +11,7 @@
   },
   "files": [
     "ui/src",
+    "shared/types.ts",
     "!ui/src/**/*.test.*",
     "!ui/src/test-setup.ts"
   ],
