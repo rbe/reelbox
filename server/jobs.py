@@ -158,16 +158,11 @@ def stop_group(proc: subprocess.Popen) -> None:
 class JobQueue:
     """The jobs of this process and the one thread that runs them."""
 
-    def __init__(
-        self,
-        timeout: Callable[[], float | None],
-        env: Callable[[], dict[str, str]] = lambda: dict(os.environ),
-    ) -> None:
+    def __init__(self, timeout: Callable[[], float | None]) -> None:
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
         self._waiting: queue.Queue[Job] = queue.Queue()
         self._timeout = timeout
-        self._env = env
         self._worker = threading.Thread(target=self._work, daemon=True)
         self._worker.start()
 
@@ -198,7 +193,7 @@ class JobQueue:
             job = self._waiting.get()
             job.state = "running"
             try:
-                code = run_job(job, self._timeout(), self._env())
+                code = run_job(job, self._timeout(), dict(os.environ))
             except OSError as exc:
                 job.log.append(str(exc))
                 code = 127

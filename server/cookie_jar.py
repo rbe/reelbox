@@ -11,6 +11,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from server.allowed_hosts import host_allowed
+
 HTTP_ONLY_PREFIX = "#HttpOnly_"
 JAR_COLUMNS = 7
 
@@ -57,7 +59,7 @@ def cookie_expiries(text: str, domain: str) -> dict[str, int]:
         if line.startswith("#") or len(columns) < JAR_COLUMNS:
             continue
         host = columns[0].removeprefix(".").lower()
-        if host != domain and not host.endswith("." + domain):
+        if not host_allowed(host, [domain]):
             continue
         expiry = int(columns[4]) if columns[4].isdigit() else 0
         name = columns[5]

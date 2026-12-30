@@ -131,7 +131,6 @@ const TEXTS = {
     sentCount: "Sent files: {count}",
     sendProblem: "{path} was not sent: {detail}",
     sendFailed: "OrgMe did not send the files: {detail}",
-    size: "{size} MB",
   },
   de: {
     language: "Sprache",
@@ -261,7 +260,6 @@ const TEXTS = {
     sentCount: "Gesendete Dateien: {count}",
     sendProblem: "{path} wurde nicht gesendet: {detail}",
     sendFailed: "OrgMe hat die Dateien nicht gesendet: {detail}",
-    size: "{size} MB",
   },
 } as const;
 

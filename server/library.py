@@ -146,11 +146,6 @@ def downloaded_files(downloads: Path, kinds: frozenset[str]) -> list[Path]:
     return [path for path, _info in listed_files(downloads, kinds)]
 
 
-def media_files(downloads: Path) -> list[Path]:
-    """Video and audio files under downloads, newest first."""
-    return downloaded_files(downloads, frozenset({"video", "audio"}))
-
-
 def media_item(downloads: Path, path: Path, info: os.stat_result) -> dict:
     kind = media_kind(path)
     return {
@@ -225,11 +220,6 @@ def snippet(text: str, word: str) -> str:
         + part
         + ("…" if start + SNIPPET_CHARS < len(flat) else "")
     )
-
-
-def transcript_href(media_path: str) -> str:
-    """The page of one transcript, relative to the mount place of the UI package."""
-    return "transcripts?path=" + urllib.parse.quote(media_path, safe="/")
 
 
 def download_href(media_path: str) -> str:

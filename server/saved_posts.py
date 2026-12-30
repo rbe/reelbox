@@ -14,9 +14,9 @@ from pathlib import Path
 from typing import Any
 
 from server.allowed_hosts import url_host
-from server.job_commands import Command, download_archive, jar_copy
+from server.job_commands import REELBOX, Command, download_archive, jar_copy
 from server.library import media_kind
-from server.subsystem import REPO_ROOT, Folders
+from server.subsystem import Folders
 
 DEFAULT_LIMIT = 50
 DEFAULT_INCLUDE = "all"
@@ -202,7 +202,7 @@ def host_sync(folders: Folders, saved: SavedList) -> Command:
     known_files(folders, saved.provider)
     return Command(
         argv=[
-            str(REPO_ROOT / "reelbox"),
+            REELBOX,
             f"{saved.provider}-saved",
             saved.url,
             *saved.list_options,
