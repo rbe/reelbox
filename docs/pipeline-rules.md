@@ -23,7 +23,7 @@ The test job runs `make editorconfig`, `make format`, `make lint`, `make test`, 
 
 The image pipeline has no npm job and no GitHub release. The shippable download output is the container image.
 
-Tag `v1.0.0` on `main` only after this workflow is the workflow on `main`. Then start `publish-container` from the Actions tab. A tag push does not start a run, so the tag is not created from the pull request that adds the workflow.
+`TAG_VERSION_FILE` names `package.json`. After a merge to the default branch that raises the version there, the CI job `release-tag` creates the tag `vX.Y.Z`. The tag starts no workflow. A person starts `publish-container` from the Actions tab.
 
 ## Divergences
 
