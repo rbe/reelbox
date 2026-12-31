@@ -16,14 +16,19 @@ import { useSendTo } from "../sendTo";
 import { useLoad } from "../useLoad";
 import { SendBar } from "./SendBar";
 
-/** The size of a file in MB with one decimal. */
-export function megabytes(size: number): string {
-  return (size / 1_000_000).toFixed(1);
+/** The size of a file in MB with one decimal, as the locale writes it. */
+export function megabytes(size: number, locale: string): string {
+  return (size / 1_000_000).toLocaleString(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
 }
 
-/** The day of a file, from its modification time in seconds. */
-export function downloadDay(modified: number): string {
-  return new Date(modified * 1000).toLocaleDateString();
+/** The day of a file as the locale writes it, from its modification time in seconds. */
+export function downloadDay(modified: number, locale: string): string {
+  return new Date(modified * 1000).toLocaleDateString(locale, {
+    dateStyle: "medium",
+  });
 }
 
 // The Downloaded page: every downloaded file, newest first. With ?path= it
@@ -130,8 +135,8 @@ function DownloadRow({
       </span>
       <span className="reelbox-note">
         {t("downloadedOn", {
-          date: downloadDay(item.modified),
-          size: megabytes(item.size),
+          date: downloadDay(item.modified, t("locale")),
+          size: megabytes(item.size, t("locale")),
         })}
       </span>
     </li>
@@ -165,8 +170,8 @@ function DownloadView({ item, t }: { item: MediaItem; t: Translate }) {
         )}
         <p className="reelbox-note">
           {t("downloadedOn", {
-            date: downloadDay(item.modified),
-            size: megabytes(item.size),
+            date: downloadDay(item.modified, t("locale")),
+            size: megabytes(item.size, t("locale")),
           })}
         </p>
       </Card>
