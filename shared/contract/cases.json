@@ -970,7 +970,8 @@
             "transcript": true,
             "kind": "video"
           }
-        ]
+        ],
+        "total": 1
       },
       "valid": true
     },
@@ -1116,6 +1117,26 @@
             "size": 1,
             "modified": 1,
             "transcript": false
+          }
+        ],
+        "total": 1
+      },
+      "valid": false
+    },
+    {
+      "name": "media needs a total",
+      "path": "/media",
+      "method": "get",
+      "status": "200",
+      "body": {
+        "items": [
+          {
+            "path": "Youtube/ada/talk [x].mp4",
+            "title": "talk",
+            "size": 10,
+            "modified": 1765740000,
+            "transcript": true,
+            "kind": "video"
           }
         ]
       },

@@ -3,9 +3,9 @@ import { type FormEvent, useCallback, useState } from "react";
 import {
   ApiProblem,
   type MediaItem,
+  type MediaKind,
   type ModelState,
   chosenPath,
-  listMedia,
   listModels,
   readTranscript,
   searchTranscripts,
@@ -16,12 +16,16 @@ import {
 } from "../api";
 import { useApiBase } from "../apiBase";
 import type { Translate } from "../language";
-import { LoadState, Problem, problemText } from "../Problem";
+import { FirstMedia, MoreMedia } from "../MoreMedia";
+import { Problem, problemText } from "../Problem";
 import { TranscriptText } from "../TranscriptText";
 import { useLoad } from "../useLoad";
+import { useMedia } from "../useMedia";
 
 /** The model that a new transcript uses until the reader picks another. */
 export const DEFAULT_MODEL = "medium";
+
+const SOUNDS: readonly MediaKind[] = ["video", "audio"];
 
 // The Transcripts page: the search, the files with their transcripts, and the
 // models. With ?path= it shows the transcript of one file.
@@ -63,10 +67,9 @@ function TranscriptView({ t, path }: { t: Translate; path: string }) {
 
 function TranscriptList({ t }: { t: Translate }) {
   const apiBase = useApiBase();
-  const loadMedia = useCallback(() => listMedia(apiBase), [apiBase]);
   const loadModels = useCallback(() => listModels(apiBase), [apiBase]);
-  const media = useLoad(loadMedia);
-  const sounds = media.data?.filter((item) => item.kind !== "image");
+  const media = useMedia(SOUNDS);
+  const sounds = media.items;
   const models = useLoad(loadModels);
   const [model, setModel] = useState(DEFAULT_MODEL);
   const present =
@@ -94,7 +97,7 @@ function TranscriptList({ t }: { t: Translate }) {
         {models.data && !present && (
           <p className="reelbox-note">{t("modelMissing", { model })}</p>
         )}
-        <LoadState load={media} loading={t("loadingMedia")} t={t} />
+        <FirstMedia media={media} loading={t("loadingMedia")} t={t} />
         {sounds?.length === 0 && <EmptyState>{t("noMedia")}</EmptyState>}
         {sounds && sounds.length > 0 && (
           <ul className="reelbox-list">
@@ -109,6 +112,7 @@ function TranscriptList({ t }: { t: Translate }) {
             ))}
           </ul>
         )}
+        <MoreMedia media={media} t={t} />
       </Card>
       {models.error !== undefined && (
         <Problem error={models.error} t={t} retry={models.reload} />

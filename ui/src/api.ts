@@ -10,6 +10,7 @@ export type JobState = Schemas["JobState"];
 /** The result of a job that is done. Only a sync counts its files. */
 export type JobResult = NonNullable<Schemas["JobResult"]>;
 export type MediaItem = Schemas["MediaItem"];
+export type MediaKind = MediaItem["kind"];
 export type SearchHit = Schemas["SearchHit"];
 export type ModelState = Schemas["ModelState"];
 export type SyncRequest = Schemas["SyncJobRequest"];
@@ -76,8 +77,23 @@ function send<T>(
 export const listJobs = (apiBase: string) =>
   call<Schemas["JobList"]>(apiBase, "/jobs").then((answer) => answer.jobs);
 
-export const listMedia = (apiBase: string) =>
-  call<Schemas["MediaList"]>(apiBase, "/media").then((answer) => answer.items);
+/** The files of kinds, newest first: at most limit files after the first offset. */
+export function listMedia(
+  apiBase: string,
+  part: { kinds: readonly MediaKind[]; offset: number; limit: number },
+): Promise<Schemas["MediaList"]> {
+  const query = new URLSearchParams(part.kinds.map((kind) => ["kind", kind]));
+  query.set("offset", String(part.offset));
+  query.set("limit", String(part.limit));
+  return call<Schemas["MediaList"]>(apiBase, `/media?${query}`);
+}
+
+/** The one file at path, or null when it is not in the downloads folder. */
+export const findMedia = (apiBase: string, path: string) =>
+  call<Schemas["MediaList"]>(
+    apiBase,
+    `/media?path=${encodeURIComponent(path)}`,
+  ).then((answer) => answer.items[0] ?? null);
 
 export const readTranscript = (apiBase: string, path: string) =>
   call<Schemas["Transcript"]>(

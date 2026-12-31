@@ -300,7 +300,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Video, audio, and image files of the downloads folder, newest first. */
+        /** Video, audio, and image files of the downloads folder, newest first, one part for each request. */
         get: operations["listMedia"];
         put?: never;
         post?: never;
@@ -660,6 +660,8 @@ export interface components {
         };
         MediaList: {
             items: components["schemas"]["MediaItem"][];
+            /** @description The number of all files that match, also those outside this part. */
+            total: number;
         };
         Transcript: {
             path: string;
@@ -1213,7 +1215,16 @@ export interface operations {
     };
     listMedia: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The number of newest files to leave out. 0 when it is missing. */
+                offset?: number;
+                /** @description The most files of the answer. 2000 when it is missing. */
+                limit?: number;
+                /** @description Only files of this kind. Repeat it for more kinds. Every kind when it is missing. */
+                kind?: ("video" | "audio" | "image")[];
+                /** @description Only this file, relative to the downloads folder. The list is empty when the file is gone. The other parameters then do not count. */
+                path?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1229,6 +1240,7 @@ export interface operations {
                     "application/json": components["schemas"]["MediaList"];
                 };
             };
+            400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             405: components["responses"]["Error"];
         };

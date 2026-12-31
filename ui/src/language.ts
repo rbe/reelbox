@@ -117,6 +117,8 @@ const TEXTS = {
     noDownloads:
       "The downloads folder has no video, audio, or image file. Download a video first.",
     loadingDownloads: "Loading the files.",
+    shownFiles: "{shown} of {total} files",
+    showMoreFiles: "Show more files",
     openDownload: "Open {title}",
     kindLabel_video: "video",
     kindLabel_audio: "audio",
@@ -246,6 +248,8 @@ const TEXTS = {
     noDownloads:
       "Der Download-Ordner hat keine Video-, Audio- oder Bilddatei. Laden Sie zuerst ein Video.",
     loadingDownloads: "Die Dateien werden geladen.",
+    shownFiles: "{shown} von {total} Dateien",
+    showMoreFiles: "Weitere Dateien zeigen",
     openDownload: "{title} öffnen",
     kindLabel_video: "Video",
     kindLabel_audio: "Audio",

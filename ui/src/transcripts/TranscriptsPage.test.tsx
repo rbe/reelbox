@@ -36,6 +36,7 @@ describe("the Transcripts page", () => {
             item,
             { ...item, path: "b.mp3", title: "b", transcript: false },
           ],
+          total: 2,
         },
       },
       "GET /models": { body: models },
@@ -58,7 +59,7 @@ describe("the Transcripts page", () => {
 
   it("offers a model download that names the host, and no transcript without the model", async () => {
     const calls = fakeApi({
-      "GET /media": { body: { items: [item] } },
+      "GET /media": { body: { items: [item], total: 1 } },
       "GET /models": { body: models },
       "POST /jobs/model": { status: 202, body: { id: "c".repeat(32) } },
     });
@@ -90,7 +91,7 @@ describe("the Transcripts page", () => {
 
   it("finds transcripts by their words", async () => {
     fakeApi({
-      "GET /media": { body: { items: [item] } },
+      "GET /media": { body: { items: [item], total: 1 } },
       "GET /models": { body: models },
       "GET /search?q=hello%20world": {
         body: {
@@ -119,25 +120,37 @@ describe("the Transcripts page", () => {
 
   it("says when the downloads folder is empty", async () => {
     fakeApi({
-      "GET /media": { body: { items: [] } },
+      "GET /media": { body: { items: [], total: 0 } },
       "GET /models": { body: models },
     });
     render(<TranscriptsPackagePage apiBase="/api" />);
     expect(await screen.findByText(/has no video or audio file/)).toBeVisible();
   });
 
-  it("lists no image, because Whisper transcribes only video and audio", async () => {
-    fakeApi({
-      "GET /media": {
-        body: {
-          items: [{ ...item, path: "p.jpg", title: "p", kind: "image" }],
-        },
-      },
+  it("asks for no image, because Whisper transcribes only video and audio", async () => {
+    const calls = fakeApi({
+      "GET /media": { body: { items: [], total: 0 } },
       "GET /models": { body: models },
     });
     render(<TranscriptsPackagePage apiBase="/api" />);
     expect(await screen.findByText(/has no video or audio file/)).toBeVisible();
-    expect(screen.queryByText("p")).toBeNull();
+    const asked = calls.find((call) => call.url.startsWith("/api/media?"));
+    const query = new URLSearchParams(asked?.url.split("?")[1]);
+    expect(query.getAll("kind")).toEqual(["video", "audio"]);
+  });
+
+  it("loads more files only with the button, so the models stay in reach", async () => {
+    const observer = vi.fn();
+    vi.stubGlobal("IntersectionObserver", observer);
+    fakeApi({
+      "GET /media": { body: { items: [item], total: 2 } },
+      "GET /models": { body: models },
+    });
+    render(<TranscriptsPackagePage apiBase="/api" />);
+    expect(
+      await screen.findByRole("button", { name: "Show more files" }),
+    ).toBeEnabled();
+    expect(observer).not.toHaveBeenCalled();
   });
 
   it("shows one transcript with ?path=", async () => {

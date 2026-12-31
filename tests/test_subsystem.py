@@ -191,7 +191,9 @@ class LibraryTests(unittest.TestCase):
     def test_media_lists_video_audio_and_images_with_kind_and_transcript_flag(self):
         """id: ADR-2026-12-14-vyu"""
         (self.downloads / "Youtube" / "ada" / "notes.json").write_text("{}")
-        items = {item["path"]: item for item in library.media_list(self.downloads)}
+        items = {
+            item["path"]: item for item in library.media_page(self.downloads)["items"]
+        }
         self.assertEqual(
             {path: item["kind"] for path, item in items.items()},
             {
@@ -204,6 +206,21 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(items["Youtube/ada/Talk one [abc].mp4"]["title"], "Talk one")
         self.assertFalse(items["Youtube/ada/Silent [def].mp3"]["transcript"])
         self.assertFalse(items["Youtube/ada/photo.jpg"]["transcript"])
+
+    def test_every_file_of_a_large_folder_is_in_one_of_the_parts(self):
+        """id: ADR-2026-12-14-vyu"""
+        folder = temporary_folder(self)
+        count = library.MAX_MEDIA_PAGE + 1
+        for number in range(count):
+            path = folder / f"{number:04}.mp4"
+            path.touch()
+            os.utime(path, (number, number))
+        first = library.media_page(folder)
+        rest = library.media_page(folder, offset=library.MAX_MEDIA_PAGE)
+        self.assertEqual((first["total"], rest["total"]), (count, count))
+        self.assertEqual(first["items"][0]["title"], f"{count - 1:04}")
+        self.assertEqual([item["title"] for item in rest["items"]], ["0000"])
+        self.assertEqual(len(first["items"]), library.MAX_MEDIA_PAGE)
 
     def test_a_transcript_search_skips_images(self):
         """id: ADR-2026-12-14-vyu"""
@@ -331,7 +348,7 @@ class VanishingFileTests(unittest.TestCase):
         today = date.today()
         found = {}
         calls = {
-            "media": lambda: library.media_list(self.downloads),
+            "media": lambda: library.media_page(self.downloads)["items"],
             "timeline": lambda: library.timeline(self.downloads, today, today),
         }
         for key, call in calls.items():
@@ -851,12 +868,46 @@ class PodApiTests(unittest.TestCase):
             self.assertEqual(status, 400, query)
             self.assert_contract("/timeline", "get", 400, payload)
 
+    def test_media_answers_the_kinds_the_part_and_the_one_file_that_a_query_names(self):
+        """id: ADR-2026-12-14-vyu"""
+        for number, name in enumerate(("a.jpg", "b.mp3", "c.mp4")):
+            os.utime(write_media(self.folders.downloads, name, None), (number, number))
+        for query, names, total in (
+            ("", ["c.mp4", "b.mp3", "a.jpg"], 3),
+            ("?kind=video&kind=audio", ["c.mp4", "b.mp3"], 2),
+            ("?offset=1&limit=1", ["b.mp3"], 3),
+            ("?offset=9", [], 3),
+            ("?path=a.jpg", ["a.jpg"], 1),
+            ("?path=gone.mp4", [], 0),
+            ("?path=notes.json", [], 0),
+        ):
+            status, payload, _ = self.call("GET", f"/media{query}")
+            self.assertEqual(status, 200, query)
+            self.assert_contract("/media", "get", 200, payload)
+            paths = [item["path"] for item in payload["items"]]
+            self.assertEqual((paths, payload["total"]), (names, total), query)
+
+    def test_media_refuses_a_query_outside_the_contract(self):
+        """id: ADR-2026-12-14-vyu"""
+        for query in (
+            "limit=0",
+            "limit=2001",
+            "offset=-1",
+            "offset=x",
+            "kind=text",
+            "path=..%2Fx.mp4",
+        ):
+            status, payload, _ = self.call("GET", f"/media?{query}")
+            self.assertEqual(status, 400, query)
+            self.assert_contract("/media", "get", 400, payload)
+
     def test_media_transcript_and_search_answer_the_contract(self):
         """id: ADR-2026-12-14-vyu"""
         write_media(self.folders.downloads, "a/Talk [x].mp4", "Ein Satz über Bäume.")
         status, payload, _ = self.call("GET", "/media")
         self.assertEqual(status, 200)
         self.assert_contract("/media", "get", 200, payload)
+        self.assertEqual(payload["total"], 1)
         status, payload, _ = self.call(
             "GET", "/transcripts/text?path=a%2FTalk%20%5Bx%5D.mp4"
         )
@@ -965,7 +1016,7 @@ class PodApiTests(unittest.TestCase):
     def test_an_unexpected_error_answers_500(self):
         """id: ADR-2026-12-14-vyu"""
         with (
-            mock.patch.object(library, "media_list", side_effect=OSError("/private")),
+            mock.patch.object(library, "media_page", side_effect=OSError("/private")),
             mock.patch("builtins.print") as log,
         ):
             status, payload, _ = self.call("GET", "/media")
