@@ -20,8 +20,9 @@ The checks keep secrets, listeners, inputs, and commands inside the limits that 
 </questions>
 
 <checks>
-1. A secret is not in the tree, a log, or an error.
+1. A secret is not in the tree, a log, an error, or a file that a browser loads.
 2. A listener is the one the accepted ADR names.
 3. Input has a bound on size and on type. For a function that other code calls, a type in the signature is the bound on type.
 4. A command the program runs is the one the slice named.
+5. A path that the program builds from input stays inside its base folder. The program resolves `..` and symbolic links before it compares the two.
 </checks>

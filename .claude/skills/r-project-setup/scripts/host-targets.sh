@@ -16,6 +16,7 @@ for file in .github/workflows/*.yml .github/workflows/*.yaml; do
   if [ -f "$file" ]; then workflows="$workflows $file"; fi
 done
 
+# SC2086: $workflows is a list of files, so the shell must split it.
 # shellcheck disable=SC2086
 awk -v names="$names" '
   BEGIN { count = split(names, host, " "); for (i = 1; i <= count; i++) named[host[i]] = 1 }

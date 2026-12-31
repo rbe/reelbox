@@ -27,7 +27,7 @@ This skill gives the Make targets and the code rules for a shell script, a bats 
 - The tests are bats files, `tests/*.bats`. The coverage tool is kcov. Both run in Podman.
 - `SHELL_FILES` in the Makefile names each script. A script may have no file extension, so no tool finds it by its name.
 - `make format` fails when shfmt would change a file. shfmt reads `.editorconfig`, so `.editorconfig` owns the indent.
-- `make lint` runs shellcheck with `-x`. Fix the finding. A `# shellcheck disable=` line names the rule and the reason.
+- `make lint` runs shellcheck with `-x`. A `# shellcheck disable=` line has its reason on the line above it.
 - `make build` checks the syntax with `bash -n`. A shell script has nothing to compile.
 - A test runs a script as `bash ./script`, so the test does not depend on the execute bit. A test sets its own `HOME` and temporary folder under `BATS_TEST_TMPDIR`.
 - A bats test file has its `# id:` lines above the first `@test`, with one blank line between.

@@ -19,14 +19,20 @@ The general rules in `CLAUDE.md` apply.
    Write the line with the answers, as `security: no listener, no secret.`
 3. Ask the owner until the slice is one sentence with an out-of-scope line.
    Architectural patterns are part of these questions.
-   Before the slice closes, ask what the result looks like: the output or the interface, the empty case, and the error case. `r-develop` cannot ask the owner later.
+   Before the slice closes, ask what the result looks like: the output or the interface, the empty case, and the error case. A question to the owner in `r-develop` stops the work.
+   Then go through the edge cases, and leave out each one that the slice cannot meet:
+   - Values: a value at a limit, two equal values, the order, and rounding.
+   - Actions: the same action twice, a stop in the middle, and two actions at the same time.
+
+   If the code and the board do not answer a case, ask the owner and recommend an answer. The agent does not ask when only one answer makes sense. That answer is a decision without the owner, as `r-record` says.
    Ask `r-record` for a roadmap row for each question that the owner has not answered.
    If a proposal has no answers, do steps 2 to 4 for it in full now. The proposal keeps its text.
 4. Name the boundary and the pattern for this slice in one sentence: who owns state, and what may call what.
    If the boundary keeps the slice out of a package, name each existing function of that package that the slice needs. Say whether the slice moves it, exports it, or repeats it.
    If that sentence is missing, stop.
 5. Evaluate architecture, scalability, and code quality against the constraints of this system. Prefer the smallest design that stays operable and maintainable.
-   When a choice is expensive to reverse, name the options, recommend one, and wait. Otherwise implement it in small modules.
+   Before you plan a new function, look for one that the project, the standard library, or an installed dependency already has.
+   When a choice is expensive to reverse, name the options, recommend one, and wait. Otherwise choose the smallest design yourself and go on.
 6. If the owner answers a choice that must hold, ask `r-record` where it goes: a requirement row, a sentence in an ADR, or a new ADR.
    A storage format, a protocol, and the interface of a library are expensive to reverse, so each is an ADR. The project is a library when the entry file says it ships as a library package.
    For a library interface, the ADR is the public names and their signatures. What a function does is requirement rows.
@@ -34,7 +40,7 @@ The general rules in `CLAUDE.md` apply.
 7. If the Makefile is missing, or if the slice adds or overrides a target, invoke `r-project-setup`.
 8. If the slice needs a language and no `language` row of `docs/skill-index.toon` matches the files, stop. The index lists only installed skills.
 9. If the owner chooses to implement now: create the branch of the slice with `git checkout -b <slug>` and ask `r-record` for a history file.
-   Ask `r-record` to write the Plan section: the questions and answers, the boundary and the pattern, the lines of step 2, and each ADR id.
+   Ask `r-record` to write the Plan section. It starts with the sentence of the slice and its out-of-scope line, which `r-review` reads as the scope. It also holds the questions and answers, the boundary and the pattern, the lines of step 2, and each ADR id.
    Each answer that a test must prove becomes a requirement row, or an ADR as step 6 says. `r-develop` names those ids in the tests.
    Develop and Review read `Not invoked yet.`
 10. If the owner chooses to implement later: ask `r-record` for a proposal id and write `docs/proposals/<id>.md`. Ask `r-record` for the roadmap row that names the proposal. Create no history file.
@@ -44,5 +50,6 @@ The general rules in `CLAUDE.md` apply.
 - Ask the owner one question at a time. Ask only what the code and the board do not answer.
 - Do not ask a question that an accepted ADR, a requirement row in force, or an open proposal already answers.
 - If the code or the board answers a question of step 2, write that answer in the line of that row.
+- The code says what the system does, not what the owner wants. If the board does not state a business rule, ask the owner for it. Do not derive it from the code.
 - The roadmap row holds the kind, the title, and the proposal link. The questions and answers stay in the Plan section.
 </rules>

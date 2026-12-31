@@ -102,7 +102,7 @@ jobs:
       docs: ${{ steps.scope.outputs.docs }}
       tool-image: ${{ steps.tool-image-sum.outputs.sum }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Free artifact storage
@@ -124,14 +124,14 @@ jobs:
       - name: Restore the tool image
         if: steps.scope.outputs.board-only != 'true' && hashFiles('tools/Containerfile') != ''
         id: tool-image
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TOOL_IMAGE_TAR }}
           key: tool-image-${{ runner.os }}-${{ steps.tool-image-sum.outputs.sum }}
       - name: Restore the Gradle cache
         if: steps.scope.outputs.board-only != 'true' && hashFiles('gradlew') != ''
         id: gradle-cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/projects/*/caches
@@ -147,7 +147,7 @@ jobs:
       # Only setup saves the cache.
       - name: Save the Gradle cache
         if: steps.scope.outputs.board-only != 'true' && hashFiles('gradlew') != '' && steps.gradle-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/projects/*/caches
@@ -157,18 +157,18 @@ jobs:
       # that missed is saved once, so build and test only load it.
       - name: Save the tool image
         if: steps.scope.outputs.board-only != 'true' && hashFiles('tools/Containerfile') != '' && steps.tool-image.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TOOL_IMAGE_TAR }}
           key: ${{ steps.tool-image.outputs.cache-primary-key }}
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.scope.outputs.board-only != 'true' && hashFiles('build/deps/**') != ''
         with:
           name: deps
           path: build/deps/
           if-no-files-found: error
           retention-days: 1
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: report-setup
@@ -183,22 +183,22 @@ jobs:
     if: (github.event_name == 'push' && needs.setup.outputs.board-only != 'true') || contains(fromJSON('["build","publish-container","report"]'), inputs.job)
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # pattern, not name: a project without build/deps uploaded no artifact.
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: deps
           merge-multiple: true
           path: build/deps
       - name: Restore the tool image
         if: needs.setup.outputs.tool-image != ''
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TOOL_IMAGE_TAR }}
           key: tool-image-${{ runner.os }}-${{ needs.setup.outputs.tool-image }}
       - name: Restore the Gradle cache
         if: hashFiles('gradlew') != ''
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/projects/*/caches
@@ -208,7 +208,7 @@ jobs:
       - run: make build
         env:
           DEPS_TOKEN: ${{ secrets.DEPS_TOKEN }}
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: >-
           ((github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.AUTO_PUBLISH == 'true') ||
           inputs.job == 'publish-container') && hashFiles('build/dist/**') != ''
@@ -216,7 +216,7 @@ jobs:
           name: dist
           path: build/dist
           retention-days: 1
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: report-build
@@ -231,24 +231,24 @@ jobs:
     if: (github.event_name == 'push' && needs.setup.outputs.board-only != 'true') || contains(fromJSON('["test","publish-container","report"]'), inputs.job)
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       # pattern, not name: a project without build/deps uploaded no artifact.
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: deps
           merge-multiple: true
           path: build/deps
       - name: Restore the tool image
         if: needs.setup.outputs.tool-image != ''
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TOOL_IMAGE_TAR }}
           key: tool-image-${{ runner.os }}-${{ needs.setup.outputs.tool-image }}
       - name: Restore the Gradle cache
         if: hashFiles('gradlew') != ''
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/projects/*/caches
@@ -261,7 +261,7 @@ jobs:
       - run: make test
       - run: make integration
       - run: make coverage
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: report-test
@@ -286,21 +286,21 @@ jobs:
       ((github.event_name == 'push' && needs.setup.outputs.board-only != 'true') || contains(fromJSON('["docs","report"]'), inputs.job))
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # pattern, not name: a project without build/deps uploaded no artifact.
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: deps
           merge-multiple: true
           path: build/deps
       - run: make docs
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs
           path: build/docs
           if-no-files-found: ignore
           retention-days: 14
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: report-docs
@@ -320,12 +320,12 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           fetch-tags: true
       # pattern, not name: a build without build/dist uploaded no artifact.
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: dist
           merge-multiple: true
@@ -341,7 +341,7 @@ jobs:
       - run: make cleanup-container-versions
         env:
           GH_TOKEN: ${{ github.token }}
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: report-publish-container
@@ -362,7 +362,7 @@ jobs:
       pull-requests: write
       actions: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           token: ${{ secrets.SKILLS_TOKEN || github.token }}
@@ -381,8 +381,8 @@ jobs:
     if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.job != 'skills-update' }}
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with:
           pattern: report-*
@@ -391,7 +391,7 @@ jobs:
         env:
           DISPATCH_JOB: ${{ inputs.job }}
           NEEDS: ${{ toJSON(needs) }}
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: report
@@ -423,7 +423,7 @@ jobs:
       pull-requests: write
       actions: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: make skills-merge-ci
         env:
           GH_TOKEN: ${{ secrets.SKILLS_TOKEN || github.token }}
