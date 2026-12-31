@@ -2,16 +2,19 @@
 
 ## Jobs
 
-The job ids are `setup`, `build`, `test`, `docs`, `publish-container`, `skills-update`, `report`, and `skills-merge`. `skills-update` stands apart from the graph below: it needs no job, and `report` does not wait for it. `skills-merge` needs every job of the graph and runs only on a branch `ralfskills-vX.Y.Z`.
+The job ids are `setup`, `build`, `test`, `docs`, `publish-container`, `release-tag`, `skills-update`, `report`, and `skills-merge`. `skills-update` stands apart from the graph below: it needs no job, and `report` does not wait for it. `skills-merge` needs every job of the graph and runs only on a branch `ralfskills-vX.Y.Z`.
+
+`publish-container` needs only `build` and `test`.
 
 ```
 setup ──┬── build ──┬── publish-container ──┐
-        ├── test ───┘                       ├── report ── skills-merge
-        └── docs ───────────────────────────┘
+        ├── test ───┤                       ├── report ── skills-merge
+        └── docs ───┴── release-tag ────────┘
 ```
 
 - `test` runs beside `build`. The `test` job runs `make test`. `docs` runs beside them when the project sets `RENDER_DOCS = 1`: `make ci-scope` in `setup` prints `docs=true`. It needs `setup`, runs `make docs`, and uploads `build/docs` as the artifact `docs` for 14 days and its logs as `report-docs`.
 - If `make setup` packs the dependencies into `build/deps/`, such as Node with `node_modules.tar` or Python, `setup` uploads that directory as the artifact `deps`. `build`, `test`, and `docs` download it into `build/deps` when it exists.
+- `release-tag` needs `setup`, `build`, `test`, and `docs`. It runs on a push to the default branch when `make ci-scope` printed `release-tag=true` and no job failed. It has `!cancelled()` in its `if:`, because `docs` is skipped in most projects. It has the permission `contents: write` and runs `make release-tag`.
 - `report` has `if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.job != 'skills-update' }}` and is the last job, except for `skills-merge`.
 - `skills-merge` has `!cancelled()` in its `if:`, because `publish-container` is skipped and the implicit `success()` would skip the job. It runs when the branch starts with `ralfskills-v`, `report` passed, and the run is a push or a dispatch of the job `report`. It runs `make skills-merge-ci` with the permissions of `skills-update`, with `SKILLS_AUTO_MERGE` (the repository variable of the same name), and with `JOB_RESULTS`, the results of the jobs that it needs. So an update pull request merges at the end of its own CI run and does not wait for the scheduled run (R-2026-12-14-2n9).
 - `setup` runs `make cleanup-actions-artifacts` before it uploads.
@@ -31,7 +34,7 @@ setup ──┬── build ──┬── publish-container ──┐
 - The upload of the artifact `dist` in `build` has the same `if:`, and it needs a file in `build/dist`. A run that does not publish uploads nothing, so a push stores no `build/dist` in the Actions artifacts. `publish-container` downloads `dist` when it exists and builds the image from it.
 - A manual publish also runs `build` and `test`, and it needs both to succeed.
 - The workflow cancels a run in progress only when the push is not on the default branch. The concurrency group also holds `skills-update` for a scheduled run and for that job, so a scheduled run and a push run on the default branch never queue behind or replace each other.
-- Permissions: `contents: read` at the top, `actions: write` on `setup`, `packages: write` on `publish-container`.
+- Permissions: `contents: read` at the top, `actions: write` on `setup`, `packages: write` on `publish-container`, `contents: write` on `release-tag`.
 - The YAML contains no `./gradlew`, `npm`, `podman`, `python`, `tar`, `printf`, or `tee`. Gradle is `make build`. The registry login is `make login`.
 - `ci.yml` is the same file in every project, a copy of `templates/ci.yml`. A step that only some projects need has a condition that reads the project. The image name and the Node version stand only in the Makefile.
 - The workflow `env` holds `SDLC_DEFAULT_BRANCH`, which is `github.event.repository.default_branch`.
@@ -81,10 +84,15 @@ The Gradle cache steps run only when the project has a `gradlew`. Without the ca
 - The cleanup does not delete a GHCR version that carries `latest` or a tag other than `MAJOR.MINOR.PATCH-<run>`.
 - HTTP 404 for a missing package is an empty list, so the first cleanup does not fail the job.
 
+If the project sets `TAG_VERSION_FILE`, the merge of a pull request that raises the version creates the tag:
+
+- The job `release-tag` tags the merge commit after the other jobs passed. It pushes with the token of the workflow, and such a tag starts no workflow.
+- If CI does not run, the owner types `git pull` and `make release-tag` on the default branch.
+- With `AUTO_PUBLISH`, `publish-container` does not wait for `release-tag`. The image of that run can carry the previous version, and the next run carries the new one.
+
 To publish a new version, the owner does these steps:
 
-1. Tag the default branch with `vX.Y.Z`.
-2. Push the tag.
-3. Start `publish-container` on the Actions page of GitHub. The owner clicks it there. No command is typed.
+1. If the project sets no `TAG_VERSION_FILE`, tag the default branch with `vX.Y.Z` and push the tag.
+2. Start `publish-container` on the Actions page of GitHub. The owner clicks it there. No command is typed.
 
 A tag push does not publish. If it did, one commit would be published two times, and the cleanup would delete the real former version.

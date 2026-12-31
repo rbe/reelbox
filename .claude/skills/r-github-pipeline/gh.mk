@@ -21,7 +21,8 @@
 # then merge-check does not run. The checks on GitHub must pass in both
 # cases. A project sets before the include:
 #   MERGE_HOLD_FILES    Git pathspecs. A change of such a file waits for
-#                       the owner. Add the contract files of the project.
+#                       the owner, except an OpenAPI file with only a new
+#                       version. Add the contract files of the project.
 #   MERGE_COVERAGE_MIN  the percentage of the changed lines that tests must
 #                       run. Default 80.
 #   MERGE_WITHOUT_CI    1 accepts a failed check only when GitHub did not

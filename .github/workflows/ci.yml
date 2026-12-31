@@ -19,7 +19,9 @@
 # binary for each platform. build uploads build/dist, and publish-container
 # builds the image from it. Without build/dist, the image copies files of
 # the repository, and build uploads nothing.
-# There is no release job: delivery is the container image.
+# There is no GitHub Release: delivery is the container image.
+# release-tag creates the tag vX.Y.Z after a push to the default branch,
+# when the project sets TAG_VERSION_FILE and that version is new.
 # skills-update runs make skills-update-ci every night and on
 # workflow_dispatch with the job skills-update. It keeps the pin of
 # rbe/ralfskills in apm.yml on the newest tag. references/workflow.md of
@@ -100,6 +102,7 @@ jobs:
     outputs:
       board-only: ${{ steps.scope.outputs.board-only }}
       docs: ${{ steps.scope.outputs.docs }}
+      release-tag: ${{ steps.scope.outputs.release-tag }}
       tool-image: ${{ steps.tool-image-sum.outputs.sum }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,7 +113,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: make cleanup-actions-artifacts
       # Prints board-only=true for a push of board files only, so setup,
-      # build, and test skip. Prints docs=true when the project renders docs.
+      # build, and test skip. Prints docs=true when the project renders docs,
+      # and release-tag=true when it sets TAG_VERSION_FILE.
       - name: Read which jobs this run needs
         id: scope
         env:
@@ -351,6 +355,30 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
+  # The version tag of the project. It runs only when the project sets
+  # TAG_VERSION_FILE. !cancelled() is needed: docs is skipped in most
+  # projects, and build and test after a push of board files only, whose
+  # base commit passed. A tag that this job pushes starts no workflow.
+  release-tag:
+    needs:
+      - setup
+      - build
+      - test
+      - docs
+    if: >-
+      !cancelled() && needs.setup.outputs.release-tag == 'true' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
+      github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - run: make release-tag
+
   # The nightly update of the skills. It needs no other job, and report
   # does not wait for it. make skills-update-ci reads the pull requests
   # and pushes a branch, so it needs the permissions below.
@@ -378,6 +406,7 @@ jobs:
       - test
       - docs
       - publish-container
+      - release-tag
     if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.job != 'skills-update' }}
     runs-on: ubuntu-26.04
     steps:
@@ -413,6 +442,7 @@ jobs:
       - test
       - docs
       - publish-container
+      - release-tag
       - report
     if: >-
       !cancelled() && startsWith(github.ref_name, 'ralfskills-v') && needs.report.result == 'success' &&
