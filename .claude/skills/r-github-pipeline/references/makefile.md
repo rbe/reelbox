@@ -93,5 +93,5 @@ A project with `INSTALL_LAUNCHER = 1` has no native install. `make install` writ
 - `publish-container` pushes every line of `make publish-tags` and writes the version to `build/publish-version.txt`. On the default branch the lines are the version and `latest`. From any other ref the only line is the version, and the cleanup targets exit and delete nothing.
 - Delivery is the container image. The Containerfile compiles nothing. `make build` writes the tested output to `build/dist`, and `IMAGE_PREPARE` copies it into `IMAGE_CONTEXT`, which `make image` and `publish-container` build from.
 - The image Containerfile may stand in any folder of the repository. `IMAGE_PREPARE` copies it, and the files that it copies into the image, into `IMAGE_CONTEXT`. `CONTAINERFILE` names the copy. Another folder is no divergence.
-- In a Gradle project, `make build` runs Gradle: `BUILD_CMD` in the template runs `$(GRADLE) assemble`.
+- In a Gradle project, `make build` runs Gradle: `BUILD_CMD` in the template of `r-jvm` runs `$(GRADLE) assemble`. The Gradle JAR block of `templates/Makefile.image` runs `$(GRADLE) assemble distJar`, which writes the JAR of the current version to `build/dist` ([R-2026-12-31-49a](../../../../apm_modules/rbe/ralfskills/docs/requirements/jvm.md#r-2026-12-31-49a)).
 - A command for the laptop only gets its own name, for example `dev` or `verify`.

@@ -123,15 +123,13 @@ BUILD_CMD = set -eu; \
 # block "Image from the tested build output": make build writes the
 # tested JAR to build/dist, and the Containerfile copies it from dist/.
 # No Gradle runs in the image. Delete the BUILD_CMD += line above.
+# The task distJar of build.gradle copies the JAR of the current version
+# to build/dist. build/libs is no source, because it also keeps the JARs
+# of earlier versions. A build file without distJar gets the task from
+# the template build.gradle of r-jvm.
 JRE_IMAGE ?= docker.io/library/eclipse-temurin:25-jre
-JAR_GLOB ?= build/libs/$(NAME)-*.jar
 BUILD_CMD = set -eu; \
-	$(GRADLE) assemble; \
-	jars=$$(ls $(JAR_GLOB) 2>/dev/null | grep -v -- '-original.jar$$' || true); \
-	test "$$(printf '%s\n' "$$jars" | grep -c .)" -eq 1; \
-	rm -rf build/dist; \
-	mkdir -p build/dist; \
-	cp "$$jars" build/dist/$(NAME).jar; \
+	$(GRADLE) assemble distJar; \
 	$(THIS_MAKE) --no-print-directory image-ci
 IMAGE_BUILD_ARGS = --build-arg JRE_IMAGE=$(JRE_IMAGE)
 # End of Gradle JAR.
