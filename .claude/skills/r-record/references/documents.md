@@ -3,7 +3,7 @@
 ## Layout
 
 - The scripts read a table row for a requirement row.
-- A roadmap row is one file `docs/roadmap/<id>.md` with frontmatter only: `id`, `title`, `kind`, and `proposals`. The kind is `feature`, `defect`, or `question`. Copy `templates/roadmap.md`. A text below the frontmatter is allowed. `make roadmap` prints all rows as one table. Two branches never edit one common roadmap file.
+- A roadmap row is one file `docs/roadmap/<id>.md` with frontmatter only: `id`, `title`, `kind`, and `proposals`. The kind is `feature`, `defect`, or `question`. A low defect also has `severity: low`, as `defect-report.md` says. Copy `templates/roadmap.md`. A text below the frontmatter is allowed. `make roadmap` prints all rows as one table. Two branches never edit one common roadmap file.
 - `docs/requirements/<skill>.md` holds the rows of the skill that owns them, and `docs/requirements/collection.md` holds a row with no owning skill. Each file has the columns Id, Title, and Statement. A repository with no `docs/adr/` has the columns Id, Title, Status, and Statement, and no `docs/roadmap/`. The status is `planned` or `in force`. A planned row is open work, and its statement names the choices of an open question.
 - `docs/glossary.md` has the columns Term, Meaning, and Path. The meaning is one sentence. The path is a path in the project, or `none` for a thing that has no file, such as an actor. The rows stand in the order of the terms. A term is no id, so the row has no anchor.
 - The scripts read a frontmatter block for a roadmap row, an ADR, a proposal, and a history file.

@@ -40,6 +40,7 @@ The include is `.claude/skills/r-github-pipeline/sdlc.mk`. A root `sdlc.mk` is o
 | `build` uploads `image` or `jar` only under the condition of `publish-container` | | |
 | Version comes from a `vMAJOR.MINOR.PATCH` tag via `make version` | | |
 | `make setup`, `make build`, and `make test` each run a recipe after the include | | |
+| `release-tag` runs only on a push to the default branch with a set `TAG_VERSION_FILE`, and not after a failed job | | |
 | `report` is last and has `!cancelled()` | | |
 | Uploads set `retention-days`: 1 for intermediates, 14 for `report` and rendered docs | | |
 | The Makefile includes `.claude/skills/r-github-pipeline/sdlc.mk` before any target and leaves `project.mk` out | | |

@@ -33,7 +33,9 @@ The general rules in `CLAUDE.md` apply.
    Stop when `build/coverage/diff.md` is missing.
    If the change has only test files or documents, the report has no line. Write that in the Develop section.
 10. If the change alters what a user sees, types, or configures, update `README.md` or the manual that describes it in the same change. Describe the system as it is now, not what changed.
-11. Ask `r-record` to write the Develop section. It says that `r-review` runs the gates.
+11. If the Makefile sets `TAG_VERSION_FILE` and the change alters what a user or another repository gets, raise the version in that file. Do it in the same change, and in each file that repeats the version.
+    MAJOR is for a change that breaks a user or a caller, MINOR for a new ability, and PATCH for a fix. This collection itself raises its version only in the release pull request.
+12. Ask `r-record` to write the Develop section. It says that `r-review` runs the gates.
 </steps>
 
 <mode name="fault">
