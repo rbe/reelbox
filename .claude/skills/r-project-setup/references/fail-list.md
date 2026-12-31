@@ -5,7 +5,7 @@ Report mode records each condition in the skeleton `templates/contract-report.md
 The repository fails this contract when:
 
 - `make` with no goal runs anything other than `help`
-- `CLAUDE.md` is missing, or it does not hold the stages, the installed language skills and subskills, and the import line `@.claude/skills/r-project-setup/rules.md`, or it holds a copy of that file
+- `CLAUDE.md` is missing, or it does not have the import line `@.claude/skills/r-project-setup/rules.md`, or it repeats a sentence of that file or a list of the installed skills
 - `setup`, `build`, or `test` is missing, `docs` is missing while the repository renders docs, `login` is missing while an image is published, or one of those targets is not `.PHONY`
 - `doctor`, `skills-install`, or `skills-update` is missing
 - `SETUP_CMD`, `BUILD_CMD`, or `TEST_CMD` is empty, or a project keeps its own docs renderer instead of `scripts/render_docs.py`

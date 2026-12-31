@@ -30,6 +30,7 @@ def product(root, skill_text, makefile=""):
     write(root, ".claude/skills/r-alpha/index.mk", "toon:\n\techo toon\n")
     write(root, ".claude/skills/r-beta/SKILL.md", "---\nname: r-beta\n---\n")
     write(root, "Makefile", makefile)
+    write(root, "CLAUDE.md", f"# Orders\n\n{check_docs.RULES_IMPORT}\n")
 
 
 class CheckDocsTest(unittest.TestCase):
@@ -190,7 +191,38 @@ class CheckDocsTest(unittest.TestCase):
                     root / ".claude" / "skills",
                     ignore=shutil.ignore_patterns(left_out, "__pycache__"),
                 )
+                shutil.copy(
+                    ROOT / "skills/r-project-setup/templates/CLAUDE.md",
+                    root / "CLAUDE.md",
+                )
                 self.assertEqual(check_docs.problems(root), [])
+
+    def test_a_project_whose_entry_file_does_not_import_the_rules_once_fails(self):
+        """id: R-111"""
+        line = check_docs.RULES_IMPORT
+        for text, count in (
+            ("# Orders\n", 0),
+            (f"See `{line}`.\n", 0),
+            (f"{line}\n\n{line}\n", 2),
+        ):
+            with self.subTest(text), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                product(root, "")
+                write(root, "CLAUDE.md", text)
+                self.assertEqual(
+                    check_docs.problems(root),
+                    [f"CLAUDE.md: the line {line} must stand once, found {count}"],
+                )
+
+    def test_a_project_without_an_entry_file_fails(self):
+        """id: R-111"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            product(root, "")
+            (root / "CLAUDE.md").unlink()
+            self.assertEqual(
+                check_docs.problems(root), ["CLAUDE.md: the file is missing"]
+            )
 
     def test_the_makefiles_run_check_docs_before_the_tests(self):
         """id: R-111"""

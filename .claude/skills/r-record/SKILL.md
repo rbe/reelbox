@@ -38,7 +38,7 @@ The agent writes each document by hand from a template in `templates/` beside th
 - A history file follows `references/history.md`: it holds facts only. Open work is a roadmap row, or a planned row of `docs/requirements/`.
 - A defect and an open question are roadmap rows. A question row states the choices.
 - `docs/glossary.md` holds one row for each term: the term, its meaning in one sentence, and its path. A term has one row, and a thing has one term. If the thing goes, delete its row.
-- A defect that the owner reports gets a roadmap row of the kind `defect` through `r-record`, then starts at `r-develop`. A defect with no known expected behaviour starts at `r-plan`. Read `references/defect-report.md` before you write the report of a defect.
+- A defect that the owner reports gets a roadmap row of the kind `defect` through `r-record`, then starts at `r-plan`. Read `references/defect-report.md` before you write the report of a defect.
 - A question that the owner has not answered is never in a history file.
 - To read one requirement row or one ADR, run `make req ID=<ids>`. To find rows, run `make req Q=<word>`, `OWNER=<skill>`, or `STATUS=planned`. Do not open a whole file of `docs/requirements/` for one row.
 - A deleted id has no target. After the delete, run `make links`.

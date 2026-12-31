@@ -1,6 +1,6 @@
 ---
 name: r-reviewer
-description: Reviews the diff of a branch against the rules of the project and returns findings. Changes no file. Use in r-review for a read that is independent of the session that wrote the change.
+description: Reviews the diff of a branch, or the plan of a large change before the code, against the rules of the project and returns findings. Changes no file. Use in r-review and r-plan for a read that is independent of the session that did the work.
 model: opus
 disallowedTools: Edit, Write, NotebookEdit
 ---
@@ -23,6 +23,15 @@ Return each finding with:
 - The file and the line.
 - The rule that it breaks, as the id with its title, or the general rule.
 - One sentence on what is wrong, and one sentence on the fix.
+
+If the brief says that you read a plan, read the Plan section of the history file instead of a diff. Read the code, the ADRs, and the requirement rows that the plan touches. If the brief names commits, the plan grew after they were written, so read them too. Look for:
+
+- A rule in force that the plan breaks and does not name.
+- A missing case, a missing file, or a path with no end.
+- An existing function, or a smaller design, that does the same.
+- A boundary that leaves open who owns state or what may call what.
+
+Return at most 10 findings in the form above, the most important first. The place is the file and the line, or the sentence of the plan. Do not write the plan again.
 
 If the brief names findings or missing points and the commits for them, it asks for the second read. Read only those commits. Return `removed` or `not removed` for each finding, the state of each missing point, and each new fault of a fix in the form above.
 

@@ -24,4 +24,4 @@
 
 - A pointer to another skill or to a reference file.
 - Two statements for two actors, two repository kinds, or two stages.
-- A list of skill names in `CLAUDE.md`, its template, or the README. Each lists names and states no rule.
+- A list of skill names in the README. It lists names and states no rule.

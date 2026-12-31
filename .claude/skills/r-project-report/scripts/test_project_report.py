@@ -791,7 +791,8 @@ class ReviewRulesTest(unittest.TestCase):
     def test_a_fix_starts_with_the_cause(self):
         """id: R-2026-12-30-cfq"""
         develop = self.skill("r-develop")
-        self.assertIn("first do the mode `fault`", develop)
+        self.assertIn("steps 1 and 2 of the mode `fault`", self.skill("r-plan"))
+        self.assertIn("do step 3 of the mode `fault`", develop)
         for step in (
             "Make the fault appear on the code as it is.",
             "If it does not appear, change nothing.",
@@ -937,9 +938,9 @@ class GeneralRulesTest(unittest.TestCase):
     ):
         """id: R-76"""
         limits = {
-            "CLAUDE.md": 140,
-            "skills/r-project-setup/templates/CLAUDE.md": 210,
-            RULES_FILE: 870,
+            "CLAUDE.md": 50,
+            "skills/r-project-setup/templates/CLAUDE.md": 90,
+            RULES_FILE: 1000,
         }
         for name, limit in limits.items():
             text = (ROOT / name).read_text(encoding="utf-8")
@@ -974,18 +975,25 @@ class GeneralRulesTest(unittest.TestCase):
             for line in frontmatter.splitlines():
                 self.assertFalse(line.startswith("model:"), str(path))
 
-    def test_the_entry_file_and_its_template_state_the_stage_addendum_once(self):
+    def test_only_the_rules_file_states_the_stage_addendum(self):
         """id: R-112"""
         sentence = (
-            "If `CLAUDE.md` lists a project skill `<project>-<stage>`, the stage "
-            "reads it after its own steps. The addendum holds only what is true "
-            "for that project."
+            "If the project skill `<project>-<stage>` exists, the stage reads it "
+            "after its own steps. It holds only what is true for that project."
         )
+        self.assertEqual(rules_text().count(sentence), 1)
+        paths = [ROOT / name for name in ENTRY_FILES]
+        paths.extend((ROOT / "skills").glob("r-*/SKILL.md"))
+        for path in paths:
+            self.assertNotIn("<stage>", path.read_text(encoding="utf-8"), str(path))
+
+    def test_the_rules_file_and_no_entry_file_names_the_stages(self):
+        """id: R-60 R-76"""
+        self.assertIn("`r-plan`, `r-develop`, `r-review`, `r-release`.", rules_text())
+        self.assertIn("`docs/skill-index.toon` lists the installed", rules_text())
         for name in ENTRY_FILES:
             text = (ROOT / name).read_text(encoding="utf-8")
-            self.assertEqual(text.count(sentence), 1, name)
-        for path in (ROOT / "skills").glob("r-*/SKILL.md"):
-            self.assertNotIn("<stage>", path.read_text(encoding="utf-8"), str(path))
+            self.assertEqual(re.findall(r"`r-[a-z-]+`", text), [], name)
 
     def test_the_rules_file_holds_the_group_questions(self):
         """id: R-76"""
@@ -1950,10 +1958,6 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
             "`r-skills-review` covers skill files.",
             self.skill_text("r-board-merge-report"),
         )
-        for name in ENTRY_FILES:
-            self.assertIn(
-                "`r-skills-review`", (ROOT / name).read_text(encoding="utf-8")
-            )
 
     def run_gh_image(self, build_status, *args):
         root = Path(tempfile.mkdtemp())
