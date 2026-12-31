@@ -30,7 +30,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "list_media",
         "description": (
-            "Lists the newest 2000 downloaded video, audio, and image files. "
+            "Lists the newest 2000 downloaded video, audio, and image files, newest first. "
             "The total counts every file. "
             "Each item has its path, its kind, and whether it has a transcript."
         ),

@@ -2,7 +2,7 @@
 id: H-2026-12-31-media-parts
 title: The Downloaded page reaches every file
 adrs: [ADR-2026-12-14-vyu]
-skills: [r-plan, r-record, r-develop, r-python, r-node, r-review]
+skills: [r-plan, r-record, r-develop, r-python, r-node, r-review, r-security, r-privacy, r-ux-ui-design, r-api-design, r-observability, r-performance]
 roadmap: []
 proposals: []
 ---
@@ -11,18 +11,28 @@ proposals: []
 
 ## Plan
 
-The pages Downloaded and Transcripts reach every file of the downloads folder, because `GET /media` answers the list in parts. Out of scope: a search over more than the newest 2000 files.
+Downloaded and Transcripts reach every file, because `GET /media` answers in parts.
 
-- size: normal, because the public interface of `GET /media` changes.
-- boundary: `server/library.py` owns the list and its parts, and the pages only ask for the next part.
+- size: normal, a public interface changes.
+- boundary: `server/library.py` owns the parts.
 
 ## Develop
 
-`GET /media` takes `path`, `kind`, `offset`, and `limit`, and answers `total`. The pages load 500 files at a time. Downloaded loads the next part on scroll, and Transcripts loads it with a button. r-python and r-node were used.
+The pages load 500 files at a time.
 
-- Decided: a search still reads the newest 2000 files, because it opens each transcript. If wrong: an older transcript is not found.
-- Decided: `GET /timeline` now reads every file, because a day can be older than the newest 2000. If wrong: a day answers more items.
+- Decided: a search reads the newest 2000 files. If wrong: an older transcript is not found.
+- Decided: `GET /timeline` reads every file. If wrong: a day answers more items.
 
 ## Review
 
-Not invoked yet.
+`make gates` passed.
+
+- security: query values have bounds.
+- privacy: no new log.
+- ux-ui-design: focus ring fixed.
+- api-design: empty values answer 400.
+- observability: a failed part shows its error.
+- performance: 21000 files, 0.3 s for each part.
+- plan: proven: every file is reached, `test_every_file_of_a_large_folder_is_in_one_of_the_parts`.
+- Left alone: a file that goes while an older one comes can hide one file until a reload.
+- regression: `test_every_file_of_a_large_folder_is_in_one_of_the_parts` failed on the old code.

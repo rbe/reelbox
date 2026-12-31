@@ -41,7 +41,6 @@ export function MoreMedia({
       {hasMore && error === undefined && (
         <Btn
           variant="secondary"
-          aria-disabled={loading}
           onClick={() => {
             // A disabled button loses the focus of the keyboard.
             if (!loading) loadNext();
