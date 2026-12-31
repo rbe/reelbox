@@ -10,7 +10,7 @@ The general rules in `CLAUDE.md` apply.
 
 <rules>
 - WCAG is the Web Content Accessibility Guidelines.
-- The tokens, the type scale, and the component catalogue of a product stay in a project skill that `CLAUDE.md` names.
+- The tokens, the type scale, and the component catalogue of a product stay in a project skill.
 </rules>
 
 <questions>

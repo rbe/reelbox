@@ -10,7 +10,7 @@ The first sentence of the reply states the intent. A short count follows: the fi
 | Shorten | No, Ids, Repeated text, Words now, Words after, Kept in |
 | Covered by code | No, Ids, Facts the tests pin, Words now, Words after, Kept in the row |
 | Contradiction | No, Ids, Quote of each side, Evidence (path and line), False row, Corrected sentence or Question and choices |
-| Against code | No, Id, Quote, Evidence (path and line), Corrected sentence or Question and choices, Fix (row edit or task for `r-develop`) |
+| Against code | No, Id, Quote, Evidence (path and line), Corrected sentence or Question and choices, Fix (row edit or task for `r-plan`) |
 
 - The numbers continue across the tables, so that each finding has one number.
 - Words now is the sum of the rows. Words after is about, and it is your estimate.

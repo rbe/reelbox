@@ -1,6 +1,6 @@
 ---
 name: r-develop
-description: Implements a closed slice plan with its tests, using the installed language skill for the files in hand. Use after r-plan, or when a request names a source file, a failing test, or a defect row of the roadmap. A fix starts here.
+description: Implements a planned slice with its tests, using the installed language skill for the files in hand. Use after r-plan wrote the Plan section, for a feature or a fix. A request with no plan yet starts at r-plan.
 ---
 
 The general rules in `CLAUDE.md` apply.
@@ -11,8 +11,7 @@ The general rules in `CLAUDE.md` apply.
 
 <steps>
 1. Read the history file of the task.
-   If there is none, create the branch of the slice with `git checkout -b <slug>` and ask `r-record` for a history file. A fix after the owner's test stays on the branch of its pull request.
-   The Plan section then says why `r-plan` was not invoked, and it names the scope: the request of the owner, or the defect row.
+   If there is none, or if its Plan section has no line `size:`, edit nothing and go to `r-plan`.
    If the slice starts from a proposal, the Plan section cites the proposal id.
 2. Read `docs/skill-index.toon`. Invoke each row whose `stages` names `r-develop` and whose `files` or `names` match the files in hand.
    Stop when a file set has no matching row.
@@ -20,7 +19,7 @@ The general rules in `CLAUDE.md` apply.
 3. Read `docs/adr/index.toon`. Open each ADR whose status is `Accepted` and whose `skills` names a skill that this slice uses.
    Stop when the change would break one of them.
 4. If the files in hand have two languages, split them into two disjoint file sets. Finish one set before you edit the other.
-5. If the change fixes a fault, first do the mode `fault` below.
+5. If the change fixes a fault, do step 3 of the mode `fault` below. `r-plan` did the first two.
    Write the change, and write a unit test for each behaviour change.
    Give a part of normal work to the agent `r-implementer`, and a part of mechanical work to `r-mechanical`. Each brief names the goal, the files the agent owns, and the check that accepts the work. Run that check yourself before you accept the part.
    Stop when one target runs both unit tests and integration tests.
@@ -49,6 +48,7 @@ The general rules in `CLAUDE.md` apply.
 <rules>
 - Fix the cause of a fault, not the place where it shows. If a fix does not remove the fault, take it back and write it as `Failed:`.
   After three failed fixes, stop and go to `r-plan` with them, because the design can be the cause. Count the fixes of all agents together.
+- If the change outgrows the size in its plan, stop and go to `r-plan`, which changes the Plan section before the next edit.
 - A choice that the plan does not answer follows step 5 of `r-plan`. The line `Decided:` follows the history file rules of `r-record`.
 - The Develop section does not copy the proposal.
 - A method that first rejects bad input and then does one computation does one thing.

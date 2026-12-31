@@ -15,9 +15,9 @@ Step 3 reads this section before it sets a command variable, and when a recipe r
 
 Step 7 reads this section when the file exists.
 
-- Add each paragraph of the template that is missing. Keep its other text, except as the last bullet says.
-- If the file has no line `@.claude/skills/r-project-setup/rules.md`, add the last paragraph and that line of the template at the end of the file.
-- Delete each copy of the sections `## General rules`, `## Agents`, and `## Communication contract`, and each other sentence that `rules.md` states. Name each deleted sentence in the reply.
+- Add the ship sentence of the template if it is missing. Keep the other text, except as the last bullet says.
+- If the file has no line `@.claude/skills/r-project-setup/rules.md`, add that line at the end of the file.
+- Delete each sentence that `rules.md` states, also in other words: the entry file, the order of the stages, where a request starts, the lists of the installed skills, the project skill for a stage, the general rules, the Agents section, and the communication contract. Delete also a sentence that only explains the import line, and a sentence that repeats an installed skill. Keep what a project skill is for if its own description does not say it. Name each deleted sentence in the reply.
 
 ## A test with no id
 

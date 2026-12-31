@@ -31,6 +31,12 @@ test_start='^[[:space:]]*((async )?def test|func Test|@Test([^A-Za-z]|$)|@Parame
 test_skip='@(unittest\.)?skip|skipTest\(|SkipTest|pytest\.skip\(|mark\.(skip|xfail)|@(Disabled|Ignore)|(^|[^A-Za-z])assume(True|False|That|NoException)|(^|[^A-Za-z.])t\.([Ss]kip|todo)|(^|[^A-Za-z.])(it|test|describe|suite)\.(skip|todo|only)|(^|[^A-Za-z])x(it|describe)\(|(^|[^A-Za-z])(skip|todo|only): *[^f[:space:]]|^[[:space:]]*skip([[:space:]]|$)'
 # A line of the Review section, as "- plan: proven: ...", in any list form.
 plan_line='^[[:space:]]*([-*+]|[0-9]+[.)])?[[:space:]]*([[][ xX][]][[:space:]]*)?[*_`]*[Pp]lan[*_]*:'
+# The limits of the mode size of r-plan. A unit test compares them.
+small_files=3
+small_lines=50
+normal_files=20
+line_break='
+'
 waits=0
 
 git_plain() {
@@ -194,31 +200,106 @@ check_tests() {
   fi
 }
 
-# Prints the newest history text of the branch: each file that is still open,
-# or else the file that the last close deleted. An older text does not count,
-# because a point that was missing first can be built later. A file that the
-# base has too belongs to another task.
+# Prints the history texts that the branch closed as COMMIT^:FILE, the newest
+# first. COMMIT is the close. A file that the base has too belongs to another
+# task.
+closed_history() {
+  old=$(git_plain ls-tree -r --name-only "$base" -- docs/history/)
+  own=$(git_plain log --no-renames --diff-filter=D --name-only --format='@%H' "$base..HEAD" -- docs/history/)
+  printf '%s\n' "$own" | OLD=$old awk '
+    BEGIN { n = split(ENVIRON["OLD"], names, "\n"); for (i = 1; i <= n; i++) other[names[i]] = 1 }
+    /^@/ { close_commit = substr($0, 2); next }
+    NF && !($0 in other) { print close_commit "^:" $0 }'
+}
+
+# Prints the newest history texts of the branch as REVISION:FILE: each file
+# that is still open, or else the file that the last close deleted. An older
+# text does not count, because a point that was missing first can be built
+# later.
 last_history() {
   open=$(git_plain diff --no-renames --diff-filter=A --name-only "$base" HEAD -- docs/history/)
   if [ -n "$open" ]; then
-    printf '%s\n' "$open" | while IFS= read -r file; do git show "HEAD:$file"; done
+    printf '%s\n' "$open" | sed 's/^/HEAD:/'
     return 0
   fi
-  old=$(git_plain ls-tree -r --name-only "$base" -- docs/history/)
-  own=$(git_plain log --no-renames --diff-filter=D --name-only --format= "$base..HEAD" -- docs/history/)
-  own=$(printf '%s\n' "$own" | grep -vxF -e "$old" || true)
-  if [ -n "$own" ]; then
-    # The log starts with the newest close.
-    file=$(printf '%s\n' "$own" | head -n 1)
-    close=$(git log -1 --no-renames --diff-filter=D --format=%H "$base..HEAD" -- "$file")
-    closed=$(git show "$close^:$file")
-    printf '%s\n' "$closed"
+  closed=$(closed_history)
+  printf '%s\n' "$closed" | head -n 1
+}
+
+# Prints one section of a history text on stdin.
+section() {
+  awk -v heading="## $1" '/^## / { keep = ($0 == heading) } keep'
+}
+
+# Prints the text of the first line "- NAME: text" of stdin.
+line_named() {
+  sed -nE "s/^[[:space:]]*([-*+]|[0-9]+[.)])?[[:space:]]*[*_\`]*$1[*_\`]*:[*_\`[:space:]]*([^*_\`[:space:]].*)/\2/p" | head -n 1
+}
+
+# Counts the files and the lines that a task changed outside docs/. $1 is its
+# history text. The task ends at its close, and the newest one at HEAD. It
+# starts at the close before it. Without one, or after a merge of the default
+# branch, it starts where the branch starts, so it can only count too much.
+task_size() {
+  commit=${1%%[:^]*}
+  end=$commit
+  if [ "$commit" = "$newest_commit" ]; then end=HEAD; fi
+  closed=$(closed_history)
+  start=$(printf '%s\n' "$closed" | awk -v commit="$commit" '
+    BEGIN { seen = (commit == "HEAD") }
+    index($0, commit) == 1 { seen = 1; next }
+    seen { sub(/\^:.*/, ""); print; exit }')
+  if [ -z "$start" ] || ! git merge-base --is-ancestor "$base" "$start"; then
+    start=$(git merge-base "$base" "$end")
   fi
+  counts=$(git_plain diff -M --numstat "$start" "$end" -- . ':!docs/')
+  printf '%s\n' "$counts" | awk 'NF { files++; lines += $1 + $2 } END { print files + 0, lines + 0 }'
+}
+
+# Compares the finished task with the size in its plan.
+check_size() {
+  counts=$(task_size "$2")
+  files=${counts% *}
+  lines=${counts#* }
+  case "$1" in
+    small*) if [ "$files" -le "$small_files" ] && [ "$lines" -le "$small_lines" ]; then return 0; fi ;;
+    normal*) if [ "$files" -le "$normal_files" ]; then return 0; fi ;;
+    *) return 0 ;;
+  esac
+  wait_for_owner "the plan says ${1%%[!a-z]*}, but the change has $files files and $lines lines outside docs/: ${2#*:}"
+}
+
+# Reads the lines that r-plan writes into the Plan section.
+check_plan_section() {
+  text=$(git show "$1")
+  plan=$(printf '%s\n' "$text" | section Plan)
+  size=$(printf '%s\n' "$plan" | line_named '[Ss]ize' | tr '[:upper:]' '[:lower:]')
+  boundary=$(printf '%s\n' "$plan" | line_named '[Bb]oundary')
+  review=$(printf '%s\n' "$plan" | line_named '[Pp]lan review')
+  case "${size%%[!a-z]*}" in
+    small | normal | large) ;;
+    *)
+      wait_for_owner "the Plan section has no line 'size:' with small, normal, or large: ${1#*:}"
+      return 0
+      ;;
+  esac
+  case "$size" in
+    small*) ;;
+    *) if [ -z "$boundary" ]; then wait_for_owner "the Plan section has no line 'boundary:': ${1#*:}"; fi ;;
+  esac
+  case "$size" in
+    large*) if [ -z "$review" ]; then wait_for_owner "the plan is large and has no line 'plan review:': ${1#*:}"; fi ;;
+  esac
+  check_size "$size" "$1"
 }
 
 check_plan() {
-  text=$(last_history)
-  points=$(printf '%s\n' "$text" | awk '/^## /{ keep = /^## Review/ } keep' | only "$plan_line")
+  points=
+  for source in $newest; do
+    text=$(git show "$source")
+    points=$points$(printf '%s\n' "$text" | section Review | only "$plan_line")$line_break
+  done
+  points=$(printf '%s\n' "$points" | only .)
   if [ -z "$points" ]; then
     wait_for_owner "the Review section has no line 'plan:'."
     return 0
@@ -237,7 +318,15 @@ check_review() {
   if [ -z "$regression" ]; then
     wait_for_owner "the Review section has no line 'regression:'."
   fi
-  check_plan
+  newest=$(last_history)
+  if [ -z "$newest" ]; then
+    wait_for_owner "the branch has no history file, so no plan."
+  else
+    newest_commit=${newest%%[:^]*}
+    all=$(printf '%s\n' "$newest" | only '^HEAD:'; closed_history)
+    for source in $all; do check_plan_section "$source"; done
+    check_plan
+  fi
   defects=$(git diff --no-renames --diff-filter=A --unified=0 "$base" HEAD -- docs/roadmap/)
   defects=$(printf '%s\n' "$defects" | only '^\+kind: *defect')
   # Without docs/adr/, a planned requirement row replaces a roadmap row.

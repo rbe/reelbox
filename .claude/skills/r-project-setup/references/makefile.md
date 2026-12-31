@@ -36,7 +36,7 @@ Make reads `RENDER_DOCS` and `PUBLISH_IMAGE` while it parses `project.mk`. Set t
 | `integration` | Always | Runs the one integration entry |
 | `coverage` | Always | Writes the diff-cover report of the lines that this change touched |
 | `test-changed` | Always | Runs the tests that cover the files in the diff |
-| `check-docs` | Always | Fails when a skill text names a path under `skills/r-*/` or `.claude/skills/r-*/` that does not exist, or a `make` target that no makefile defines. `test` runs it first |
+| `check-docs` | Always | Fails when a skill text names a path under `skills/r-*/` or `.claude/skills/r-*/` that does not exist, or a `make` target that no makefile defines. In a project it also fails when `CLAUDE.md` does not import `rules.md` once. `test` runs it first |
 | `skills-install` | Always | Installs the skills that `apm.yml` names. `DRY_RUN=1` prints the plan and changes nothing |
 | `skills-update` | Always | Updates the skills to the version that `apm.yml` allows. `DRY_RUN=1` prints the plan and changes nothing |
 | `skills-bump` | Always | Moves the `ref` of `rbe/ralfskills` in `apm.yml` to the newest `vMAJOR.MINOR.PATCH` tag, found with `git ls-remote --tags --refs` on `SKILLS_REPO_URL`, and runs `apm install --force`. `SKILLS_TAG` names a tag in place of the newest. Prints the old and the new tag. If the pin is current, it changes nothing |

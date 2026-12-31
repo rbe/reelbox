@@ -34,7 +34,7 @@
 - One row states something that the code does not do or does differently. A row that names a file, a target, a variable, or a skill that does not exist counts.
 - Search the code for each name. Quote the path and line, or say that the search found none.
 - If the code is right, name the evidence and the corrected sentence. The fix is a row edit.
-- If the row may be right and the code wrong, the finding is a question to the owner with the choices. The fix is then a task for `r-develop`, not a row edit.
+- If the row may be right and the code wrong, the finding is a question to the owner with the choices. The fix is then a task for `r-plan`, not a row edit.
 
 ## Refutation
 

@@ -13,7 +13,7 @@ One part of the questions and of the checks is HTTP. The other part is what a mo
 </purpose>
 
 <rules>
-- The list of routes for one product stays in a project skill that `CLAUDE.md` names.
+- The list of routes for one product stays in a project skill.
 </rules>
 
 <questions>
