@@ -106,6 +106,10 @@ COVERAGE_CMD = set -eu; \
 # diff-cover reads both reports. The paths in the lcov file are relative to ui/.
 COVERAGE_REPORTS = build/coverage/coverage.xml ui/coverage/lcov.info@ui
 
+# After a push to the default branch passed, the CI job release-tag tags the
+# version of this file, if it is higher than the newest v* tag.
+TAG_VERSION_FILE = package.json
+
 include .claude/skills/r-github-pipeline/sdlc.mk
 include .claude/skills/r-python/python.mk
 include .claude/skills/r-node/node.mk
