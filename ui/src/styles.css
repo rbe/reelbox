@@ -1,16 +1,12 @@
 /* The few styles of the reelbox pages. Colours and fonts come from @rbe/orgme-ui. */
 .reelbox-ui {
   display: grid;
-  gap: 12px;
+  gap: 16px;
 }
-.reelbox-languages {
-  display: flex;
-  gap: 4px;
-  justify-content: flex-end;
-}
-.reelbox-languages button[aria-pressed="true"] {
-  font-weight: 600;
-  text-decoration: underline;
+/* The shell gives a paragraph a margin. In a grid, the gap is enough. */
+.reelbox-ui .reelbox-send p,
+.reelbox-ui .reelbox-sync p {
+  margin: 0;
 }
 .reelbox-row {
   display: flex;
@@ -45,7 +41,7 @@
   align-items: center;
 }
 .reelbox-note {
-  color: var(--ink-2, inherit);
+  color: var(--muted);
 }
 .reelbox-log {
   max-height: 16rem;

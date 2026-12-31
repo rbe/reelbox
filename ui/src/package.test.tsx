@@ -4,7 +4,13 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeApi } from "./fakeApi";
 import { missingKeys } from "./language";
-import { JobsPackagePage, navGroup, reelboxUi, routes } from "./package";
+import {
+  JobsPackagePage,
+  navGroup,
+  navGroups,
+  reelboxUi,
+  routes,
+} from "./package";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -23,7 +29,33 @@ describe("the UI package of reelbox", () => {
       "jobs",
       "transcripts",
     ]);
-    expect(reelboxUi).toEqual({ navGroup, routes });
+    expect(reelboxUi).toEqual({ navGroup, navGroups, routes });
+  });
+
+  it("has the same items in German and in English, with the labels of each language", () => {
+    const places = (group: typeof navGroup) =>
+      group.items.map(({ id, href }) => ({ id, href }));
+
+    expect(navGroup).toBe(navGroups.de);
+    expect(places(navGroups.en)).toEqual(places(navGroups.de));
+    expect(navGroups.de.items[1]?.label).not.toBe(navGroups.en.items[1]?.label);
+  });
+
+  it("follows the language of the shell and shows no switch then", async () => {
+    window.localStorage.setItem("reelbox.language", "en");
+    fakeApi({ "GET /jobs": { body: { jobs: [] } } });
+
+    const { rerender } = render(
+      <JobsPackagePage apiBase="/api" language="de" />,
+    );
+    expect(await screen.findByText(/keinen Auftrag/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "English" })).toBeNull();
+
+    rerender(<JobsPackagePage apiBase="/api" language="en" />);
+    expect(
+      await screen.findByText(/No job since the start/),
+    ).toBeInTheDocument();
+    expect(window.localStorage.getItem("reelbox.language")).toBe("en");
   });
 
   it("has every text in German and English", () => {

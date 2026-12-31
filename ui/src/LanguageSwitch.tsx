@@ -28,11 +28,12 @@ export function LanguageSwitch({
   t: Translate;
 }) {
   return (
-    <div className="reelbox-languages" role="group" aria-label={t("language")}>
+    <div className="ui-chips" role="group" aria-label={t("language")}>
       {LANGUAGES.map((code) => (
         <button
           key={code}
           type="button"
+          className="ui-chip"
           lang={code}
           aria-pressed={code === language}
           onClick={() => choose(code)}

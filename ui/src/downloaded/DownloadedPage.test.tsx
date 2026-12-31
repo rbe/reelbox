@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeApi } from "../fakeApi";
 import { DownloadedPackagePage } from "../package";
-import { megabytes, toggled } from "./DownloadedPage";
+import { downloadDay, megabytes, toggled } from "./DownloadedPage";
 
 beforeEach(() => {
   window.localStorage.setItem("reelbox.language", "en");
@@ -198,7 +198,14 @@ describe("the Downloaded page", () => {
   });
 
   it("shows the size in MB with one decimal", () => {
-    expect(megabytes(12_345_678)).toBe("12.3");
-    expect(megabytes(0)).toBe("0.0");
+    expect(megabytes(12_345_678, "en-GB")).toBe("12.3");
+    expect(megabytes(12_345_678, "de-DE")).toBe("12,3");
+    expect(megabytes(0, "en-GB")).toBe("0.0");
+  });
+
+  it("writes the day of a file as the language does", () => {
+    const noon = Date.UTC(2026, 11, 24, 12) / 1000;
+    expect(downloadDay(noon, "de-DE")).toBe("24.12.2026");
+    expect(downloadDay(noon, "en-GB")).toBe("24 Dec 2026");
   });
 });
