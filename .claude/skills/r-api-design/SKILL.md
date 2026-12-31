@@ -36,7 +36,7 @@ If the slice changes what callers can import, answer questions 6 to 8. If not, a
 If the answer was `not HTTP`, skip checks 1 to 8. If the answer was `not a module`, skip checks 9 to 11.
 
 1. The route matches the answers, including the failure status and the error body.
-2. The contract and the handler changed together.
+2. The contract and the handler changed together. If the project has a contract file, a test compares a real answer of the handler with that file.
 3. A new failure mode has a status and a body. A success body is not an error shape.
 4. A thrown error that carries a status keeps that status. A body over the size limit answers 413, not 500.
 5. A 5xx body has a fixed generic message. The detail goes to the log once.

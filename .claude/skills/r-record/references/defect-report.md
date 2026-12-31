@@ -10,9 +10,12 @@ A defect report lets a person who was not in the conversation act on it. A findi
 6. Fix options: what you would do, what else could work, a precedent in the tree, and what must not change.
 7. Acceptance check: one command or one action that anyone can run without interpretation, and the test that fails without the fix. Name what the test asserts.
 8. Documents to update: the board rows that mention the defect as a known gap, and when each update applies.
+9. Missed check: the check that should have caught the defect, and why it did not. It is a test, a gate, a question of `r-plan`, or a check of `r-review`. Write this part only for a defect that reached the owner or the default branch.
 
 ## Where it stands
 
 - A defect that waits is a roadmap row of the kind `defect`. Its proposal file holds the report.
 - A finding that is fixed in the change has parts 1 to 5 as sentences in the Review section of the history file, and so in the pull request.
+- The fix adds the missed check when the project owns it. If an installed skill owns it, tell the owner. If the check costs more than the defect, say that instead.
+- The fix writes part 9 into the Develop section, as `Missed check: <check>, because <reason>.` The proposal is deleted at the close, and the pull request keeps the line.
 - A report that hands the defect to an agent also gives the files that the agent owns, as the Agents section of `CLAUDE.md` says.

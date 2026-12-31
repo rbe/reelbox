@@ -11,7 +11,7 @@ proposals: []
 
 ## Plan
 
-[The questions and answers, the boundary, and the pattern. Or one sentence that says why `r-plan` was not invoked.]
+[The sentence of the slice with its out-of-scope line, the questions and answers, the boundary, and the pattern. Or why `r-plan` was not invoked, and the scope: the request of the owner, or the defect row.]
 
 ## Develop
 

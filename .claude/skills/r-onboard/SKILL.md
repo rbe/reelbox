@@ -16,7 +16,7 @@ This skill is the order of the other skills. Each skill named in a step owns the
    - Name the language from the manifest and the file types: `package.json`, `build.gradle`, `go.mod`, `pyproject.toml`, `*.py`, a shell script with a `#!` line, or a shell recipe.
    - Read each of `Makefile`, `CLAUDE.md`, `README.md`, and `.github/workflows/` that exists.
    - Run `git remote get-url origin`. Take the host, the owner, and the name from the result. If there is no remote `origin`, name that in the reply. Ask the owner for the owner and the name only if step 7 runs.
-   - Run `git branch --show-current` to read the default branch.
+   - Run `git ls-remote --symref origin HEAD`. The line that starts with `ref:` names the default branch. If there is no such line or no remote `origin`, run `git branch --show-current`. Ask the owner whether that branch is the default branch.
 4. Ask the owner how the project ships, as setup step 1 of `r-project-setup` says. That step does not ask again in this run. A project on `github.com` that ships an image publishes through GitHub. If the project does not publish through GitHub, leave `r-github-pipeline` out of `apm.yml` and out of the skill list of `CLAUDE.md`.
 5. Run `r-project-setup` in report mode. If the project publishes through GitHub, also run `r-github-pipeline` in report mode. Write both reports in the reply before any change to the Makefile, `CLAUDE.md`, or `.claude/skills/`.
 6. Run `r-project-setup` in setup mode. If the language has no installed skill, no template exists. Stop, name the language, and ask the owner whether to write the Makefile by hand.

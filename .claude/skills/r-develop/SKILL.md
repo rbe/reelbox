@@ -12,7 +12,7 @@ The general rules in `CLAUDE.md` apply.
 <steps>
 1. Read the history file of the task.
    If there is none, create the branch of the slice with `git checkout -b <slug>` and ask `r-record` for a history file. A fix after the owner's test stays on the branch of its pull request.
-   The Plan section is then one sentence that says why `r-plan` was not invoked.
+   The Plan section then says why `r-plan` was not invoked, and it names the scope: the request of the owner, or the defect row.
    If the slice starts from a proposal, the Plan section cites the proposal id.
 2. Read `docs/skill-index.toon`. Invoke each row whose `stages` names `r-develop` and whose `files` or `names` match the files in hand.
    Stop when a file set has no matching row.
@@ -20,7 +20,8 @@ The general rules in `CLAUDE.md` apply.
 3. Read `docs/adr/index.toon`. Open each ADR whose status is `Accepted` and whose `skills` names a skill that this slice uses.
    Stop when the change would break one of them.
 4. If the files in hand have two languages, split them into two disjoint file sets. Finish one set before you edit the other.
-5. Write the change, and write a unit test for each behaviour change.
+5. If the change fixes a fault, first do the mode `fault` below.
+   Write the change, and write a unit test for each behaviour change.
    Give a part of normal work to the agent `r-implementer`, and a part of mechanical work to `r-mechanical`. Each brief names the goal, the files the agent owns, and the check that accepts the work. Run that check yourself before you accept the part.
    Stop when one target runs both unit tests and integration tests.
 6. Give each test its `id:` line. The test rules of `r-record` state which id the line names and the form of the line in each language.
@@ -36,9 +37,26 @@ The general rules in `CLAUDE.md` apply.
 11. Ask `r-record` to write the Develop section. It says that `r-review` runs the gates.
 </steps>
 
+<mode name="fault">
+<steps>
+1. Make the fault appear on the code as it is. If it appears only elsewhere, such as in CI, the log from there is the evidence.
+   If it does not appear, change nothing. Tell the owner what you ran and what came back, and stop.
+2. Find the cause. Test one assumption at a time, with the check that would disprove it. Remove what you added for the search.
+3. If the defect reached the owner or the default branch, do what the defect report form of `r-record` says about the missed check.
+</steps>
+</mode>
+
 <rules>
+- Fix the cause of a fault, not the place where it shows. If a fix does not remove the fault, take it back and write it as `Failed:`.
+  After three failed fixes, stop and go to `r-plan` with them, because the design can be the cause. Count the fixes of all agents together.
+- A choice that the plan does not answer follows step 5 of `r-plan`. The line `Decided:` follows the history file rules of `r-record`.
 - The Develop section does not copy the proposal.
 - A method that first rejects bad input and then does one computation does one thing.
+- The expected value of a test comes from the requirement, not from the output of the code. A copied output also keeps a fault.
+- Before a refactoring, the behaviour that must stay has tests, and they pass. If tests are missing, write them first and run them on the old code.
+- Before you delete code that looks unused, search the whole repository for its name, also in strings, configuration, and templates. Look for imports and calls whose name the program builds at run time.
+  A search does not find a user outside the repository. If the code belongs to a published interface, such as a package, a route, or a command, ask the owner before you delete it.
+- A test that writes, changes, or deletes data uses an instance that the test created, such as a temporary folder or a test database. It never uses the data of a user or of a running system.
 - A regression test fails on the code before the fix. Run it once against the old code to prove this.
 - A test of a product repository proves the facts of that project. It does not test what this skill collection installs or owns.
   That covers `.claude/skills/`, the included makefiles, the parts of `ci.yml` from the template, the targets of `make help`, and `apm.lock.yaml`.

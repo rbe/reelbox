@@ -735,7 +735,7 @@ class ReviewRulesTest(unittest.TestCase):
     def skill(self, name):
         return (ROOT / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
 
-    def test_the_defect_report_form_has_eight_parts_with_one_owner(self):
+    def test_the_defect_report_form_has_nine_parts_with_one_owner(self):
         """id: R-113"""
         form = (ROOT / "skills/r-record/references/defect-report.md").read_text(
             encoding="utf-8"
@@ -750,10 +750,13 @@ class ReviewRulesTest(unittest.TestCase):
                 "Fix options:",
                 "Acceptance check:",
                 "Documents to update:",
+                "Missed check:",
             ),
             1,
         ):
             self.assertIn(f"\n{number}. {part}", form)
+        self.assertIn("The fix adds the missed check", form)
+        self.assertIn("says about the missed check", self.skill("r-develop"))
         self.assertIn("references/defect-report.md", self.skill("r-record"))
         review = self.skill("r-review")
         self.assertIn("the defect report form of `r-record`", review)
@@ -769,6 +772,59 @@ class ReviewRulesTest(unittest.TestCase):
             "that `README.md` or the manual does not describe is a finding",
             self.skill("r-review"),
         )
+
+    def test_the_plan_asks_about_edge_cases(self):
+        """id: R-2026-12-30-7vr"""
+        plan = self.skill("r-plan")
+        for case in (
+            "a value at a limit",
+            "two equal values",
+            "the order",
+            "rounding",
+            "the same action twice",
+            "a stop in the middle",
+            "two actions at the same time",
+        ):
+            self.assertIn(case, plan)
+        self.assertLess(plan.index("a value at a limit"), plan.index("\n4. Name"))
+
+    def test_a_fix_starts_with_the_cause(self):
+        """id: R-2026-12-30-cfq"""
+        develop = self.skill("r-develop")
+        self.assertIn("first do the mode `fault`", develop)
+        for step in (
+            "Make the fault appear on the code as it is.",
+            "If it does not appear, change nothing.",
+            "Test one assumption at a time",
+            "After three failed fixes, stop and go to `r-plan`",
+        ):
+            self.assertIn(step, develop)
+
+    def test_the_history_file_lists_the_decisions_without_the_owner(self):
+        """id: R-2026-12-30-yp5"""
+        history = (ROOT / "skills/r-record/references/history.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            "`- Decided: <choice>, because <reason>. If wrong: <harm>.`", history
+        )
+        self.assertIn("The line `Decided:` follows", self.skill("r-develop"))
+        self.assertIn("nor a line `Decided:` names, is a finding", self.reviewer())
+
+    def reviewer(self):
+        return (ROOT / ".apm/agents/r-reviewer.agent.md").read_text(encoding="utf-8")
+
+    def test_the_review_looks_for_each_point_of_the_plan(self):
+        """id: R-2026-12-30-3td"""
+        self.assertIn("one line for each point of the plan", self.reviewer())
+        self.assertIn("`- plan: <state>: <point>, <evidence>.`", self.skill("r-review"))
+
+    def test_the_review_compares_a_second_way_with_the_existing_way(self):
+        """id: R-2026-12-30-8ke"""
+        self.assertIn(
+            "A check that the new way leaves out is a finding", self.reviewer()
+        )
+        self.assertIn("a new way to do an existing action", self.skill("r-review"))
 
     def test_only_the_release_skill_states_the_staging_rule(self):
         """id: R-114"""
@@ -1769,10 +1825,26 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
             "6. A decorative icon is hidden from assistive technology."
             " An icon-only control has an accessible name.",
             "7. No content flashes more than three times in one second.",
-            "8. A dialog returns focus to the control that opened it.",
+            "The area of a control that reacts to a pointer is at least 24 by 24 CSS"
+            " pixels.",
+            "8. While a modal dialog is open, the keyboard focus stays inside it, and"
+            " the keyboard can close it. A dialog returns focus to the control that"
+            " opened it.",
         ):
             self.assertIn(sentence, text)
         self.assertEqual(text.count("contrast"), 1)
+
+    def test_develop_searches_for_hidden_uses_before_it_deletes_code(self):
+        """id: R-2026-12-29-r5m"""
+        text = self.skill_text("r-develop")
+        for sentence in (
+            "- Before you delete code that looks unused, search the whole repository"
+            " for its name, also in strings, configuration, and templates.",
+            "Look for imports and calls whose name the program builds at run time.",
+            "If the code belongs to a published interface, such as a package, a route,"
+            " or a command, ask the owner before you delete it.",
+        ):
+            self.assertIn(sentence, text)
 
     def test_upgrade_skills_update_one_component_with_a_baseline(self):
         """id: R-104"""

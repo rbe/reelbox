@@ -36,6 +36,8 @@ setup ──┬── build ──┬── publish-container ──┐
 - `ci.yml` is the same file in every project, a copy of `templates/ci.yml`. A step that only some projects need has a condition that reads the project. The image name and the Node version stand only in the Makefile.
 - The workflow `env` holds `SDLC_DEFAULT_BRANCH`, which is `github.event.repository.default_branch`.
 - The workflow pins one runner label, `ubuntu-26.04`.
+- Each `uses:` names an action by its commit, with the version in a comment: `actions/checkout@<commit> # v7.0.1`. The owner of an action can move a tag, but not a commit. So a changed tag cannot run new code with the token of a project.
+- `r-component-upgrade` updates such a pin in the skill collection. A project gets the new pin with `make workflow-sync`.
 
 ## Artifacts and retention
 

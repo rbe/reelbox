@@ -92,7 +92,7 @@
 #                 the local store is left out with one line, not an error
 #   POD_MEMBER_ARGS  extra podman run arguments of each member. The shell
 #                 variable $$name holds the member name, such as
-#                 -v "$(DATA_PATH)/$$name:/data:Z"
+#                 -v "$(CURDIR)/data/$$name:/data:Z"
 #   POD_MEMBER_PREPARE  shell commands that run before each member
 #                 starts, and may use $$name and $$image. Default: true
 #   POD_TEST_CMD  the command and its arguments that run the integration

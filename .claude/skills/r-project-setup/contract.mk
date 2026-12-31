@@ -72,6 +72,10 @@ LOG_RUN_STATUS = $(if $(LOG_DRY_RUN),$(MAKE) --no-print-directory $(2); st=$$?,$
 # and the log. The report of r-github-pipeline collects these files. A
 # command that writes more facts to that file, such as the coverage in
 # percent, keeps them: they follow the status. Their first heading goes.
+# For a target of SKIP_COUNT_TARGETS, the line and the summary also say how
+# many tests the run skipped, because a skipped test did not run.
+SKIP_COUNT_TARGETS = test integration pod-test
+SKIP_COUNT = $(if $(filter $(1),$(SKIP_COUNT_TARGETS)),skips=" Skipped tests: $$(sh $(CONTRACT_DIR)/scripts/skipped-tests.sh "$$log" "$$log.start" || echo unknown).",skips=)
 define LOG_RUN_LOGGED
 mkdir -p build/logs build/summaries; \
 log=build/logs/$(1).log; \
@@ -79,7 +83,7 @@ nested=0; case "$${RALFSKILLS_LOG:-}" in "$(CURDIR)"/*) nested=1 ;; esac; \
 if [ "$$nested" = 1 ]; then \
   $(THIS_MAKE) --no-print-directory $(2); st=$$?; \
 else \
-  summary=build/summaries/$(1).md; rm -f "$$summary"; start=$$(date +%s); \
+  summary=build/summaries/$(1).md; rm -f "$$summary"; start=$$(date +%s); : > "$$log.start"; \
   if [ "$(LOG_QUIET)" = 1 ]; then \
     RALFSKILLS_LOG="$(CURDIR)/$$log" $(THIS_MAKE) --no-print-directory $(2) > "$$log" 2>&1; st=$$?; \
   else \
@@ -90,12 +94,13 @@ else \
   if [ "$$st" -eq 0 ]; then word=passed; else word="failed with exit $$st"; fi; \
   facts=$$(sed '1{/^[#] /d;}' "$$summary" 2>/dev/null || true); \
   mkdir -p build/summaries; \
-  printf '\043 %s\n\nStatus: %s after %s s. Log: %s (%s lines).\n%s\n' '$(1)' "$$word" "$$secs" "$$log" "$$lines" "$$facts" > "$$summary"; \
+  $(SKIP_COUNT); rm -f "$$log.start"; \
+  printf '\043 %s\n\nStatus: %s after %s s.%s Log: %s (%s lines).\n%s\n' '$(1)' "$$word" "$$secs" "$$skips" "$$log" "$$lines" "$$facts" > "$$summary"; \
   if [ "$(LOG_QUIET)" != 1 ]; then :; \
   elif [ "$$st" -eq 0 ]; then \
-    printf '%s: passed in %s s. Log: %s (%s lines).\n' '$(1)' "$$secs" "$$log" "$$lines"; \
+    printf '%s: passed in %s s.%s Log: %s (%s lines).\n' '$(1)' "$$secs" "$$skips" "$$log" "$$lines"; \
   else \
-    printf '%s: failed with exit %s after %s s. Log: %s (%s lines). The last %s lines:\n' '$(1)' "$$st" "$$secs" "$$log" "$$lines" '$(LOG_TAIL)' >&2; \
+    printf '%s: failed with exit %s after %s s.%s Log: %s (%s lines). The last %s lines:\n' '$(1)' "$$st" "$$secs" "$$skips" "$$log" "$$lines" '$(LOG_TAIL)' >&2; \
     tail -n $(LOG_TAIL) "$$log" >&2; \
   fi; \
 fi

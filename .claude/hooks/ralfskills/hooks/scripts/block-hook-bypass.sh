@@ -3,23 +3,51 @@
 # The rule is R-127 of rbe/ralfskills.
 #
 # The pre-push hook refuses a push of content that make gates did not
-# check. `git push --no-verify`, `git commit --no-verify`, and
-# `git -c core.hooksPath=...` skip it. The owner may still use them in an
-# own terminal. An agent runs make gates instead.
+# check. `git push --no-verify`, `git commit --no-verify`, and a changed
+# core.hooksPath skip it. The owner may still use them in an own terminal.
+# An agent runs make gates instead.
 
-. "$(dirname "$0")/hook-command.sh"
+. "$(dirname "$0")/git-command.sh"
 
-command=$(read_hook_command) || exit 2
+checks='
+function names_hooks_path(word) {
+  return tolower(word) ~ /(^|[=\047])core\.hookspath([=\047]|$)/
+}
 
-# Start of a command: line start, or a shell separator, then optional sudo.
-start='(^|[;&|(]|&&|\|\|)[[:space:]]*(sudo[[:space:]]+)?'
-# Git with optional -C <dir> and -c <key=value> options.
-git='git([[:space:]]+-[Cc][[:space:]]+[^[:space:];&|]+)*[[:space:]]+'
+function check_variable(word) {
+  if (word ~ /^GIT_CONFIG_/ && names_hooks_path(word)) found = 1
+}
 
-no_verify="${start}${git}(push|commit)([[:space:]]+[^;&|[:space:]]+)*[[:space:]]+--no-verify([[:space:]]|$|[;&|)])"
-hooks_path="${start}git([[:space:]]+-[Cc][[:space:]]+[^[:space:];&|]+)*[[:space:]]+-c[[:space:]]+core\.hooks[Pp]ath="
+function check_setting(word) {
+  if (names_hooks_path(word)) found = 1
+}
 
-if printf '%s\n' "$command" | grep -Eq -e "$no_verify" -e "$hooks_path"; then
-  deny 'This command skips the git hooks. The pre-push hook refuses a push of content that make gates did not check. Run make gates, then commit exactly the checked content and push. Rule R-127 of rbe/ralfskills.'
-fi
-exit 0
+function check_subcommand(list, count, i, name) {
+  if (name == "config") check_git_config(list, count, i)
+  if (name == "push" || name == "commit") check_git_options(list, count, i, name)
+}
+
+# Reading or removing the setting restores the hooks, so both pass.
+function check_git_config(list, count, i,    key) {
+  for (; i <= count; i++) {
+    if (list[i] ~ /^(get|unset|--get|--get-all|--unset|--unset-all)$/) return
+    if (redirection_end(list, i)) { i = redirection_end(list, i); continue }
+    if (key) found = 1
+    if (tolower(list[i]) == "core.hookspath") key = 1
+  }
+}
+
+# The value of an option, such as a commit message, is no option. Git
+# takes a short form of --no-verify. -n skips the hooks of a commit only.
+function check_git_options(list, count, i, name) {
+  for (; i <= count && list[i] != "--"; i++) {
+    if (length(list[i]) > 5 && index("--no-verify", list[i]) == 1) found = 1
+    if (name == "commit") {
+      if (list[i] ~ /^-[aeiopqsvz]*n/) found = 1
+      if (list[i] ~ /^(-[aeiopqsvz]*[mFCct]|--(message|file|author|date|template|trailer|fixup|squash|cleanup|reuse-message|reedit-message|pathspec-from-file))$/) i++
+    } else if (list[i] ~ /^(-o|--push-option|--repo|--receive-pack|--exec)$/) i++
+  }
+}
+'
+
+refuse_git_command "$checks" 'This command skips the git hooks. The pre-push hook refuses a push of content that make gates did not check. Run make gates, then commit exactly the checked content and push. Rule R-127 of rbe/ralfskills.'

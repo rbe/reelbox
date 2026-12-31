@@ -55,7 +55,7 @@ The agent writes each document by hand from a template in `templates/` beside th
 - `references/adr.md`: where a choice goes, and the sections, the status, and `skills` of an ADR. Read it before you record a choice or write or supersede an ADR.
 - `references/history.md`: the rules and the content of the history file and of each section. Read it before you create a history file or write a section, and when you are not sure what a section holds.
 - `references/close.md`: the steps of close mode. Read it in close mode.
-- `references/defect-report.md`: the eight parts of a defect report and where it stands. Read it when you record a defect or when `r-review` writes a finding.
+- `references/defect-report.md`: the nine parts of a defect report and where it stands. Read it when you record a defect or when `r-review` writes a finding.
 - `references/test-ids.md`: the form of the `id:` line in each language. Read it when you write or check an `id:` line.
 - `references/indexes.md`: the files `make toon` writes, their columns, and why `make toon` fails. Read it when `make toon` fails or when a question is about an index.
 </references>

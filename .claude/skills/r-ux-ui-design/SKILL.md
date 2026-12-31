@@ -24,13 +24,13 @@ The general rules in `CLAUDE.md` apply.
 
 <checks>
 1. The screen matches the answers, including the empty state and the error state.
-2. Focus is visible. Text and controls meet contrast level AA of WCAG 2.2.
+2. Focus is visible. Text and controls meet contrast level AA of WCAG 2.2. The area of a control that reacts to a pointer is at least 24 by 24 CSS pixels. A smaller one needs an exception of success criterion 2.5.8, such as enough free space around it, or a link inside a sentence. Name the exception.
 3. Each input has a programmatic label.
 4. A validation error is text next to its field, not only a colour.
 5. No state shows by colour alone.
 6. A decorative icon is hidden from assistive technology. An icon-only control has an accessible name.
 7. No content flashes more than three times in one second.
-8. A dialog returns focus to the control that opened it.
+8. While a modal dialog is open, the keyboard focus stays inside it, and the keyboard can close it. A dialog returns focus to the control that opened it.
 9. A token that belongs to one product was not copied into this skill.
 
 If the answer to question 6 was `no visible text, date, or number`, skip checks 10 to 14.

@@ -1,6 +1,6 @@
 ---
 name: r-api-design-check
-description: Runs the checks of the skill r-api-design on the diff of a branch and returns one result line and the findings. Changes no file. Use in step 1 of r-review, in parallel with the other check agents.
+description: Runs the checks of the skill r-api-design on the diff of a branch and returns one result line and the findings. Changes no file. Use in step 2 of r-review, in parallel with the other check agents.
 model: sonnet
 disallowedTools: Edit, Write, NotebookEdit
 skills: [r-api-design]
@@ -14,7 +14,7 @@ You run the checks of the skill `r-api-design` on one change. The skill is loade
 
 Return:
 
-- The result line of step 1 of `r-review`. If no check applies to this change, the line says why.
+- The result line of step 2 of `r-review`. If no check applies to this change, the line says why.
 - Each finding, with the file and the line, the number of the check that it breaks, one sentence on what is wrong, and one sentence on the fix.
 
 If you find nothing, say which files you checked. Do not praise the change, and do not repeat what the diff does.
