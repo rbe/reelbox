@@ -50,6 +50,8 @@
 #   SDLC_CI          targets `ci` runs. Default includes editorconfig,
 #                    format, lint, test, integration, and coverage, and
 #                    docs when RENDER_DOCS is 1.
+#   TAG_VERSION_FILE the file whose version the CI job release-tag tags. See
+#                    tag.mk. Empty: the owner tags by hand.
 #   HELP_LEAD        first line of `make help`
 #   GH_VERSION       the GitHub CLI release in the image
 #   GH_BASE_IMAGE    the base of that image
@@ -98,6 +100,9 @@ SDLC_CI ?= setup build editorconfig format lint test integration coverage $(if $
 # pull-request, merge-check, and pull-request-merge, and the values and
 # macros that they share with this file.
 include $(SDLC_MK_DIR)gh.mk
+
+# tag.mk holds check-tag and release-tag.
+include $(SDLC_MK_DIR)tag.mk
 CI_BOARD_FILES ?= $(BOARD_FILES)
 
 # The GitHub login of this machine sits in the keyring of the host, which
@@ -258,7 +263,7 @@ ci-log: ## Write the log of each failed job of the CI run of HEAD (SHA=<sha> or 
 	  tail -n 40 "$$file"; \
 	done < build/logs/ci-jobs.txt
 
-ci-scope: ## Match CI: print board-only=true when the push changes only board files and the CI run of its base passed, and docs=true when the project renders docs
+ci-scope: ## Match CI: print board-only=true when the push changes only board files and the CI run of its base passed, docs=true when the project renders docs, and release-tag=true when it sets TAG_VERSION_FILE
 	@set -eu; \
 	mkdir -p build/logs build/summaries; \
 	scope=false; base="$${CI_BEFORE:-}"; \
@@ -290,7 +295,8 @@ ci-scope: ## Match CI: print board-only=true when the push changes only board fi
 	printf '# ci-scope\n\n%s\n' "$$line" > build/summaries/ci-scope.md; \
 	echo "board-only=$$scope"; \
 	docs=false; if [ "$(RENDER_DOCS)" = 1 ]; then docs=true; fi; echo "docs=$$docs"; \
-	if [ -n "$${GITHUB_OUTPUT:-}" ]; then printf 'board-only=%s\ndocs=%s\n' "$$scope" "$$docs" >> "$$GITHUB_OUTPUT"; fi
+	tags=false; if [ -n "$(TAG_VERSION_FILE)" ]; then tags=true; fi; echo "release-tag=$$tags"; \
+	if [ -n "$${GITHUB_OUTPUT:-}" ]; then printf 'board-only=%s\ndocs=%s\nrelease-tag=%s\n' "$$scope" "$$docs" "$$tags" >> "$$GITHUB_OUTPUT"; fi
 
 # skills-update-ci is the nightly update of the skills (R-175, R-183). It
 # opens a pull request for a new tag. It merges nothing: skills-merge-ci
@@ -401,32 +407,6 @@ version: ## Print MAJOR.MINOR.PATCH-run. PRINT=tag prints the vX.Y.Z tag
 	printf '%s\n' "$(GITHUB_RUN_NUMBER)" | grep -Eq '^[1-9][0-9]*$$' \
 	  || { echo "GITHUB_RUN_NUMBER must be a positive integer. Refusing to invent a build number." >&2; exit 1; }; \
 	printf '%s-%s\n' "$${tag#v}" "$(GITHUB_RUN_NUMBER)"
-
-check-tag: ## Fail when TAG is not a new vMAJOR.MINOR.PATCH at the tip of the default branch. Run it before the tag is pushed
-	@set -eu; \
-	tag="$${TAG:-}"; \
-	if [ -z "$$tag" ]; then echo "check-tag: set TAG=vMAJOR.MINOR.PATCH." >&2; exit 1; fi; \
-	printf '%s\n' "$$tag" | grep -Eq '$(SEMVER_RE)' \
-	  || { echo "check-tag: '$$tag' is not vMAJOR.MINOR.PATCH." >&2; exit 1; }; \
-	pushed="$${PUSHED:-}"; \
-	strict=$$(git tag -l 'v[0-9]*' | grep -E '$(SEMVER_RE)' || true); \
-	if printf '%s\n' "$$strict" | grep -qx "$$tag"; then \
-	  if [ -z "$$pushed" ] || [ "$$(git rev-parse "$$tag^{commit}")" != "$$(git rev-parse "$$pushed^{commit}")" ]; then echo "check-tag: the tag $$tag exists." >&2; exit 1; fi; \
-	fi; \
-	newest=$$(printf '%s\n%s\n' "$$strict" "$$tag" | grep . | sed 's/^v//' | $(SEMVER_MAX)); \
-	if [ "v$$newest" != "$$tag" ]; then echo "check-tag: $$tag is not newer than v$$newest." >&2; exit 1; fi; \
-	tip=$$(git rev-parse -q --verify "origin/$(DEFAULT_BRANCH)" || git rev-parse -q --verify "$(DEFAULT_BRANCH)" || true); \
-	if [ -n "$$pushed" ]; then \
-	  if [ -z "$$tip" ] || [ "$$(git rev-parse "$$pushed^{commit}")" != "$$tip" ]; then \
-	    echo "check-tag: the tag $$tag does not point to the tip of $(DEFAULT_BRANCH)." >&2; exit 1; \
-	  fi; \
-	else \
-	  branch=$$(git rev-parse --abbrev-ref HEAD); \
-	  if [ "$$branch" != "$(DEFAULT_BRANCH)" ] || [ -z "$$tip" ] || [ "$$(git rev-parse HEAD)" != "$$tip" ]; then \
-	    echo "check-tag: check out the tip of $(DEFAULT_BRANCH) before the tag. HEAD is on '$$branch'." >&2; exit 1; \
-	  fi; \
-	fi; \
-	printf '%s\n' "check-tag: $$tag is a new tag at the tip of $(DEFAULT_BRANCH)."
 
 # help-group: Gates
 ci: ## Run the CI steps from setup to report on this machine, in order. Does not publish

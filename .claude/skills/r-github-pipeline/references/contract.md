@@ -19,6 +19,7 @@ The test of the repository reads the workflow, the Makefile, and `sdlc.mk`. Repo
 
 - `ci.yml` or `publish-client.yml` is not equal to its template
 - the workflows are not `ci.yml` alone, or `ci.yml` and `publish-client.yml` for a project with `client/package.json`, or the job ids and `needs` differ from the graph in `references/workflow.md`. The job `skills-update` is part of the graph and is in no `needs`
+- `release-tag` can run on another event than a push to the default branch, or after a failed job
 - a `run:` step is not `make <target>`. This includes a step that runs `./gradlew`, `npm`, `podman login`, `python`, or `tar` in place of `make build`, `make login`, `make setup`, `make test`, `make docs`, or `make publish-container`
 - an upload has no `retention-days`, or an intermediate artifact is kept more than 1 day, or `report` is kept more than 14 days
 - `publish-*` is not limited to the dispatch input and to a push to the default branch with `vars.AUTO_PUBLISH == 'true'`, or it does not need `build` and `test`

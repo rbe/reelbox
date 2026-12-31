@@ -904,8 +904,16 @@ class ReviewRulesTest(unittest.TestCase):
         )
         self.assertIn(commands, self.merge_order())
         release = self.skill("r-release")
+        self.assertIn("`git pull` and `make release-tag`", self.merge_order())
         self.assertIn("tell the owner the tag and the commands", release)
-        self.assertIn("This skill creates none.", release)
+
+    def test_ci_or_the_owner_creates_the_tag_and_the_agent_waits_for_it(self):
+        """id: R-2026-12-31-2yj"""
+        release = self.skill("r-release")
+        self.assertIn("The agent creates no `v*` tag.", release)
+        self.assertIn("`TAG_VERSION_FILE`", release)
+        self.assertIn("the tag must exist on GitHub", release)
+        self.assertIn("raise the version", self.skill("r-develop"))
 
     def test_the_merge_order_puts_owner_steps_before_the_first_merge(self):
         """id: R-168"""
@@ -940,7 +948,7 @@ class GeneralRulesTest(unittest.TestCase):
         limits = {
             "CLAUDE.md": 50,
             "skills/r-project-setup/templates/CLAUDE.md": 90,
-            RULES_FILE: 1000,
+            RULES_FILE: 1050,
         }
         for name, limit in limits.items():
             text = (ROOT / name).read_text(encoding="utf-8")
@@ -2750,13 +2758,16 @@ PACKAGE_VERSIONS = (
 
 
 def expand_make_recipe(target, variables):
-    """The shell text that Make hands to sh for a recipe of sdlc.mk.
+    """The shell text that Make hands to sh for a recipe of sdlc.mk or tag.mk.
 
     Make is not in the test image. This reads the recipe of the target and
     the two define blocks it expands, and replaces `$(NAME)` from
     `variables` and `$$` with `$`. An unknown `$(NAME)` fails the test.
     """
-    text = PIPELINE_MK.read_text(encoding="utf-8")
+    text = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (PIPELINE_MK, PIPELINE_MK.with_name("tag.mk"))
+    )
     recipe = text.split("\n" + target + ": ## ")[1].split("\n\n")[0]
     recipe = recipe.split("\n", 1)[1]
     lines = [line[1:] if line.startswith("\t") else line for line in recipe.split("\n")]
@@ -2800,7 +2811,7 @@ esac
 
 
 class CheckTagRecipeTest(unittest.TestCase):
-    """Runs the real check-tag recipe of sdlc.mk in sh against a fake git."""
+    """Runs the real check-tag recipe of tag.mk in sh against a fake git."""
 
     def check(
         self,
@@ -2926,7 +2937,15 @@ class CiScopeRecipeTest(unittest.TestCase):
 
     BOARD = "docs/history/ docs/ROADMAP.md docs/proposals/"
 
-    def scope(self, files, before="a1", event="push", passed=True, base=""):
+    def scope(
+        self,
+        files,
+        before="a1",
+        event="push",
+        passed=True,
+        base="",
+        version_file="package.json",
+    ):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "bin").mkdir()
@@ -2945,6 +2964,7 @@ class CiScopeRecipeTest(unittest.TestCase):
                     "DEFAULT_BRANCH": "main",
                     "CI_BOARD_FILES": self.BOARD,
                     "RENDER_DOCS": "1",
+                    "TAG_VERSION_FILE": version_file,
                     "THIS_MAKE": str(root / "bin" / "status"),
                 },
             )
@@ -2977,7 +2997,7 @@ class CiScopeRecipeTest(unittest.TestCase):
             ["docs/history/H-1.md", "docs/ROADMAP.md", "docs/proposals/P-1.md"]
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(written, "board-only=true\ndocs=true\n")
+        self.assertEqual(written, "board-only=true\ndocs=true\nrelease-tag=true\n")
         self.assertEqual(calls, "--no-print-directory ci-status SHA=a1\n")
         self.assertIn("setup, build, and test skip", summary)
 
@@ -2987,7 +3007,7 @@ class CiScopeRecipeTest(unittest.TestCase):
             ["docs/history/H-1.md"], before="0" * 40, base="m1"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(written, "board-only=true\ndocs=true\n")
+        self.assertEqual(written, "board-only=true\ndocs=true\nrelease-tag=true\n")
         self.assertEqual(calls, "--no-print-directory ci-status SHA=m1\n")
 
     def test_every_other_push_runs_the_jobs_and_names_the_reason(self):
@@ -3005,9 +3025,17 @@ class CiScopeRecipeTest(unittest.TestCase):
         for kwargs, reason in cases:
             result, written, _calls, summary = self.scope(**kwargs)
             self.assertEqual(result.returncode, 0, f"{kwargs} {result.stderr}")
-            self.assertEqual(written, "board-only=false\ndocs=true\n", str(kwargs))
+            self.assertEqual(
+                written, "board-only=false\ndocs=true\nrelease-tag=true\n", str(kwargs)
+            )
             self.assertIn("setup, build, and test run", summary, str(kwargs))
             self.assertIn(reason, summary, str(kwargs))
+
+    def test_a_project_without_a_version_file_starts_no_tag_job(self):
+        """id: R-2026-12-31-2yj"""
+        result, written, _calls, _summary = self.scope(["a.go"], version_file="")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(written, "board-only=false\ndocs=true\nrelease-tag=false\n")
 
     def test_the_workflow_templates_skip_the_jobs_only_on_a_push(self):
         """id: R-123"""
@@ -3331,6 +3359,7 @@ HELP_GROUP_OF = {
     "test-ids": "Board",
     "version": "Delivery",
     "check-tag": "Delivery",
+    "release-tag": "Delivery",
     "publish-tags": "Delivery",
     "report": "Delivery",
     "login": "Delivery",

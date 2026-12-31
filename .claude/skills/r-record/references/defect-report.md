@@ -15,6 +15,7 @@ A defect report lets a person who was not in the conversation act on it. A findi
 ## Where it stands
 
 - A defect that waits is a roadmap row of the kind `defect`. Its proposal file holds the report.
+- A defect is low when all of these are true: the change in hand did not cause it, it loses or changes no data, it shows or exports no wrong result, it opens no gap in security or privacy, and the user can still finish the work. Write `severity: low` into its roadmap row. `make merge-check` waits for the owner when a branch adds a defect without that line.
 - A finding that is fixed in the change has parts 1 to 5 as sentences in the Review section of the history file, and so in the pull request.
 - The fix adds the missed check when the project owns it. If an installed skill owns it, tell the owner. If the check costs more than the defect, say that instead.
 - The fix writes part 9 into the Develop section, as `Missed check: <check>, because <reason>.` The proposal is deleted at the close, and the pull request keeps the line.
