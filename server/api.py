@@ -286,8 +286,13 @@ def service_from(env: dict[str, str]) -> Service:
     return Service(folders_from(env), token_from(env))
 
 
+def query_values(query: str, name: str) -> list[str]:
+    """Each value of the query parameter name, an empty value too."""
+    return urllib.parse.parse_qs(query, keep_blank_values=True).get(name, [])
+
+
 def query_value(query: str, name: str) -> str:
-    values = urllib.parse.parse_qs(query, keep_blank_values=True).get(name)
+    values = query_values(query, name)
     return values[0] if values else ""
 
 
@@ -302,9 +307,10 @@ def get_jobs(service: Service, query: str) -> dict[str, Any]:
 
 def query_number(query: str, name: str, default: int, least: int, most: int) -> int:
     """The whole number of the query parameter name, default when it is missing, or 400."""
-    text = query_value(query, name)
-    if not text:
+    given = query_values(query, name)
+    if not given:
         return default
+    text = given[0]
     if NUMBER.fullmatch(text) and least <= int(text) <= most:
         return int(text)
     raise ApiError(
@@ -314,7 +320,7 @@ def query_number(query: str, name: str, default: int, least: int, most: int) -> 
 
 def query_kinds(query: str) -> frozenset[str]:
     """The kinds of each query parameter kind, every kind when it is missing, or 400."""
-    kinds = frozenset(urllib.parse.parse_qs(query).get("kind", library.EVERY_KIND))
+    kinds = frozenset(query_values(query, "kind") or library.EVERY_KIND)
     if not kinds <= library.EVERY_KIND:
         raise ApiError(400, "bad_request", "Give kind as video, audio, or image.")
     return kinds
@@ -322,9 +328,9 @@ def query_kinds(query: str) -> frozenset[str]:
 
 def get_media(service: Service, query: str) -> dict[str, Any]:
     downloads = service.folders.downloads
-    path = query_value(query, "path")
-    if path:
-        return library.media_named(downloads, path)
+    paths = query_values(query, "path")
+    if paths:
+        return library.media_named(downloads, paths[0])
     most = library.MAX_MEDIA_PAGE
     return library.media_page(
         downloads,

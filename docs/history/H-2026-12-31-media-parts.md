@@ -21,6 +21,7 @@ The pages Downloaded and Transcripts reach every file of the downloads folder, b
 `GET /media` takes `path`, `kind`, `offset`, and `limit`, and answers `total`. The pages load 500 files at a time. Downloaded loads the next part on scroll, and Transcripts loads it with a button. r-python and r-node were used.
 
 - Decided: a search still reads the newest 2000 files, because it opens each transcript. If wrong: an older transcript is not found.
+- Decided: `GET /timeline` now reads every file, because a day can be older than the newest 2000. If wrong: a day answers more items.
 
 ## Review
 

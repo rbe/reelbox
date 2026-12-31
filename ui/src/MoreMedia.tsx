@@ -39,7 +39,14 @@ export function MoreMedia({
       </p>
       {error !== undefined && <Problem error={error} t={t} retry={loadNext} />}
       {hasMore && error === undefined && (
-        <Btn variant="secondary" disabled={loading} onClick={loadNext}>
+        <Btn
+          variant="secondary"
+          aria-disabled={loading}
+          onClick={() => {
+            // A disabled button loses the focus of the keyboard.
+            if (!loading) loadNext();
+          }}
+        >
           {loading ? t("loadingDownloads") : t("showMoreFiles")}
         </Btn>
       )}

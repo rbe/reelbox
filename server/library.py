@@ -140,7 +140,9 @@ def listed_files(
         if not path.name.startswith(".") and media_kind(path) in kinds
     )
     found = [(path, info) for path in named if (info := file_status(path))]
-    found.sort(key=lambda entry: entry[1].st_mtime, reverse=True)
+    # The path decides between files of the same time, so each part of the list
+    # has the same order.
+    found.sort(key=lambda entry: (-entry[1].st_mtime, entry[0]))
     return found
 
 
@@ -178,10 +180,20 @@ def media_page(
     }
 
 
+def named_status(path: Path) -> os.stat_result | None:
+    """file_status of a path from a request; no file has a name that is too long."""
+    try:
+        return file_status(path)
+    except OSError as exc:
+        if exc.errno == errno.ENAMETOOLONG:
+            return None
+        raise
+
+
 def media_named(downloads: Path, raw: str) -> dict:
     """The one media file that raw names, in the form of media_page; empty when it is gone."""
     path = relative_media(downloads, raw)
-    info = file_status(path) if media_kind(path) else None
+    info = named_status(path) if media_kind(path) else None
     items = [media_item(downloads, path, info)] if info else []
     return {"items": items, "total": len(items)}
 

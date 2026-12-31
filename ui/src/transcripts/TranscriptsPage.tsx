@@ -100,7 +100,7 @@ function TranscriptList({ t }: { t: Translate }) {
         <FirstMedia media={media} loading={t("loadingMedia")} t={t} />
         {sounds?.length === 0 && <EmptyState>{t("noMedia")}</EmptyState>}
         {sounds && sounds.length > 0 && (
-          <ul className="reelbox-list">
+          <ul className="reelbox-list reelbox-media">
             {sounds.map((item) => (
               <MediaRow
                 key={item.path}

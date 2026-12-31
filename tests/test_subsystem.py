@@ -222,6 +222,26 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual([item["title"] for item in rest["items"]], ["0000"])
         self.assertEqual(len(first["items"]), library.MAX_MEDIA_PAGE)
 
+    def test_files_of_the_same_time_have_one_order(self):
+        """id: ADR-2026-12-14-vyu"""
+        folder = temporary_folder(self)
+        for name in ("b.mp4", "c.mp4", "a.mp4"):
+            (folder / name).touch()
+            os.utime(folder / name, (1, 1))
+        items = library.media_page(folder)["items"]
+        self.assertEqual([item["title"] for item in items], ["a", "b", "c"])
+
+    def test_a_search_reads_only_the_newest_files(self):
+        """id: ADR-2026-12-14-vyu"""
+        folder = temporary_folder(self)
+        for number in (1, 2):
+            os.utime(
+                write_media(folder, f"{number}.mp4", "same words"), (number, number)
+            )
+        with mock.patch.object(library, "MAX_SEARCHED", 1):
+            hits = library.search(folder, "words")
+        self.assertEqual([hit["title"] for hit in hits], ["2"])
+
     def test_a_transcript_search_skips_images(self):
         """id: ADR-2026-12-14-vyu"""
         kinds = frozenset({"video", "audio"})
@@ -894,8 +914,12 @@ class PodApiTests(unittest.TestCase):
             "limit=2001",
             "offset=-1",
             "offset=x",
+            "offset=",
+            "limit=",
             "kind=text",
+            "kind=",
             "path=..%2Fx.mp4",
+            "path=",
         ):
             status, payload, _ = self.call("GET", f"/media?{query}")
             self.assertEqual(status, 400, query)
@@ -1052,6 +1076,8 @@ class PodApiTests(unittest.TestCase):
             "POST", "/jobs/transcribe", {"path": f"{long}.mp4"}
         )
         self.assertEqual(status, 404)
+        status, payload, _ = self.call("GET", f"/media?path={long}.mp4")
+        self.assertEqual((status, payload), (200, {"items": [], "total": 0}))
 
     def test_a_control_character_in_a_program_argument_is_400(self):
         """id: ADR-2026-12-14-vyu"""

@@ -84,7 +84,7 @@ function DownloadList({ t }: { t: Translate }) {
           />
         )}
         {files.length > 0 && (
-          <ul className="reelbox-list">
+          <ul className="reelbox-list reelbox-media">
             {files.map((entry) => (
               <DownloadRow
                 key={entry.path}

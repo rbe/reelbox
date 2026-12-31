@@ -40,8 +40,10 @@
   gap: 8px;
   align-items: center;
 }
-/* The browser skips the layout of a row that is off the screen. */
-.reelbox-list li {
+/* The browser may skip a row that is off the screen. It clips what a row
+   paints outside its box, so the padding holds the focus ring. */
+.reelbox-media li {
+  padding: 4px;
   content-visibility: auto;
   contain-intrinsic-size: auto 24px;
 }

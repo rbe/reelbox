@@ -30,7 +30,24 @@ const NOTHING: Parts = { items: undefined, next: 0, total: 0 };
 // next part can repeat a file that the page already has.
 function joined(known: MediaItem[], part: MediaItem[]): MediaItem[] {
   const paths = new Set(known.map((item) => item.path));
-  return [...known, ...part.filter((item) => !paths.has(item.path))];
+  const fresh = part.filter((item) => !paths.has(item.path));
+  return [...known, ...fresh].sort((a, b) => b.modified - a.modified);
+}
+
+// A file that goes while the page is open moves the older files up, past the
+// start of this part. The next part goes back by the number of these files.
+function withPart(
+  known: Parts,
+  offset: number,
+  { items, total }: { items: MediaItem[]; total: number },
+): Parts {
+  const gone = offset === 0 ? 0 : Math.max(0, known.total - total);
+  return {
+    items: joined(known.items ?? [], items),
+    next: gone > 0 ? Math.max(0, offset - gone) : offset + items.length,
+    // An empty part ends the list when no file is gone.
+    total: items.length === 0 && gone === 0 ? offset : total,
+  };
 }
 
 /** The downloaded files of kinds in parts of MEDIA_PART. kinds must be a constant. */
@@ -50,14 +67,9 @@ export function useMedia(kinds: readonly MediaKind[]): LoadedMedia {
     let current = true;
     const { offset } = request;
     listMedia(apiBase, { kinds, offset, limit: MEDIA_PART }).then(
-      ({ items, total }) => {
+      (part) => {
         if (!current) return;
-        setParts((known) => ({
-          items: joined(known.items ?? [], items),
-          next: offset + items.length,
-          // An empty part ends the list, also when files are gone since.
-          total: items.length === 0 ? offset : total,
-        }));
+        setParts((known) => withPart(known, offset, part));
         setLoading(false);
       },
       (problem: unknown) => {

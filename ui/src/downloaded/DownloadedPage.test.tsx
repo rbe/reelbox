@@ -81,6 +81,31 @@ describe("the Downloaded page", () => {
     ).toBeNull();
   });
 
+  it("reaches every file when a file goes between two parts", async () => {
+    // The list was talk, b, p, q. talk goes, so p moves up before the next part.
+    const last = { ...photo, path: "q.jpg", title: "q", modified: 1 };
+    const part = (offset: number) => `GET /media?${KINDS}&offset=${offset}&`;
+    fakeApi({
+      [part(0)]: { body: { items: [video, song], total: 4 } },
+      [part(2)]: { body: { items: [last], total: 3 } },
+      [part(1)]: { body: { items: [photo, last], total: 3 } },
+    });
+    render(<DownloadedPackagePage apiBase="/api" />);
+    const more = () => screen.getByRole("button", { name: "Show more files" });
+    await screen.findByRole("link", { name: "Open talk" });
+    await userEvent.click(more());
+    await screen.findByRole("link", { name: "Open q" });
+    await userEvent.click(more());
+    expect(await screen.findByRole("link", { name: "Open p" })).toBeVisible();
+    const links = screen.getAllByRole("link", { name: /^Open / });
+    expect(links.map((link) => link.textContent)).toEqual([
+      "talk",
+      "b",
+      "p",
+      "q",
+    ]);
+  });
+
   it("loads the next part when the reader reaches the end of the list", async () => {
     let reachEnd = () => {};
     vi.stubGlobal(
