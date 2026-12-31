@@ -2,18 +2,21 @@ import { Badge, Card, EmptyState, PageHead } from "@rbe/orgme-ui";
 import { useCallback, useState } from "react";
 import {
   type MediaItem,
+  type MediaKind,
   chosenPath,
   downloadHref,
-  listMedia,
+  findMedia,
   mediaFileUrl,
   readTranscript,
 } from "../api";
 import { useApiBase } from "../apiBase";
 import type { Translate } from "../language";
+import { FirstMedia, MoreMedia } from "../MoreMedia";
 import { LoadState, Problem } from "../Problem";
 import { TranscriptText } from "../TranscriptText";
 import { useSendTo } from "../sendTo";
 import { useLoad } from "../useLoad";
+import { useMedia } from "../useMedia";
 import { SendBar } from "./SendBar";
 
 /** The size of a file in MB with one decimal, as the locale writes it. */
@@ -31,38 +34,48 @@ export function downloadDay(modified: number, locale: string): string {
   });
 }
 
+const EVERY_KIND: readonly MediaKind[] = ["video", "audio", "image"];
+
 // The Downloaded page: every downloaded file, newest first. With ?path= it
-// shows one file with its player and its transcript. When the shell gives
-// targets, the owner selects files and sends them to another subsystem.
+// shows one file with its player and its transcript.
 export function DownloadedPage({ t }: { t: Translate }) {
-  const apiBase = useApiBase();
-  const sendTo = useSendTo();
-  const load = useCallback(() => listMedia(apiBase), [apiBase]);
-  const media = useLoad(load);
-  const [selected, setSelected] = useState<string[]>([]);
   const path = chosenPath();
-  if (path) {
-    const item = media.data?.find((entry) => entry.path === path);
-    return (
-      <>
-        <PageHead title={item?.title ?? t("downloadsTitle")} sub={path}>
-          <a href="downloads">{t("back")}</a>
-        </PageHead>
-        <LoadState load={media} loading={t("loadingDownloads")} t={t} />
-        {media.data && !item && <EmptyState>{t("fileGone")}</EmptyState>}
-        {item && <DownloadView t={t} item={item} />}
-      </>
-    );
-  }
+  return path ? <DownloadedFile t={t} path={path} /> : <DownloadList t={t} />;
+}
+
+function DownloadedFile({ t, path }: { t: Translate; path: string }) {
+  const apiBase = useApiBase();
+  const load = useCallback(() => findMedia(apiBase, path), [apiBase, path]);
+  const file = useLoad(load);
+  return (
+    <>
+      <PageHead title={file.data?.title ?? t("downloadsTitle")} sub={path}>
+        <a href="downloads">{t("back")}</a>
+      </PageHead>
+      <LoadState load={file} loading={t("loadingDownloads")} t={t} />
+      {file.data === null && <EmptyState>{t("fileGone")}</EmptyState>}
+      {file.data && <DownloadView t={t} item={file.data} />}
+    </>
+  );
+}
+
+// The list loads its next part when the reader scrolls to its end. When the
+// shell gives targets, the owner selects files and sends them to another
+// subsystem.
+function DownloadList({ t }: { t: Translate }) {
+  const sendTo = useSendTo();
+  const media = useMedia(EVERY_KIND);
+  const [selected, setSelected] = useState<string[]>([]);
+  const files = media.items ?? [];
   return (
     <>
       <PageHead title={t("downloadsTitle")} sub={t("downloadsIntro")} />
       <Card>
-        <LoadState load={media} loading={t("loadingDownloads")} t={t} />
-        {media.data?.length === 0 && (
+        <FirstMedia media={media} loading={t("loadingDownloads")} t={t} />
+        {media.items?.length === 0 && (
           <EmptyState>{t("noDownloads")}</EmptyState>
         )}
-        {media.data && media.data.length > 0 && sendTo && (
+        {files.length > 0 && sendTo && (
           <SendBar
             sendTo={sendTo}
             selected={selected}
@@ -70,9 +83,9 @@ export function DownloadedPage({ t }: { t: Translate }) {
             t={t}
           />
         )}
-        {media.data && media.data.length > 0 && (
-          <ul className="reelbox-list">
-            {media.data.map((entry) => (
+        {files.length > 0 && (
+          <ul className="reelbox-list reelbox-media">
+            {files.map((entry) => (
               <DownloadRow
                 key={entry.path}
                 item={entry}
@@ -87,6 +100,7 @@ export function DownloadedPage({ t }: { t: Translate }) {
             ))}
           </ul>
         )}
+        <MoreMedia media={media} onScroll t={t} />
       </Card>
     </>
   );

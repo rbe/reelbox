@@ -24,7 +24,10 @@ MAX_HITS = 20
 #: The most items of GET /timeline (rule 14 of rbe/orgme-contract).
 MAX_TIMELINE_ITEMS = 200
 SNIPPET_CHARS = 160
-MAX_MEDIA = 2000
+#: The most items of one answer of GET /media, and the number without a limit.
+MAX_MEDIA_PAGE = 2000
+#: GET /search reads the transcripts of this many files, the newest ones.
+MAX_SEARCHED = 2000
 #: Suffixes of the video files. Every other suffix of MEDIA_SUFFIXES of the
 #: image program is audio.
 VIDEO_SUFFIXES = frozenset({".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi"})
@@ -128,7 +131,7 @@ def file_status(path: Path) -> os.stat_result | None:
 def listed_files(
     downloads: Path, kinds: frozenset[str]
 ) -> list[tuple[Path, os.stat_result]]:
-    """The files of kinds under downloads with their status, newest first, at most MAX_MEDIA."""
+    """The files of kinds under downloads with their status, newest first."""
     if not downloads.is_dir():
         return []
     named = (
@@ -137,8 +140,10 @@ def listed_files(
         if not path.name.startswith(".") and media_kind(path) in kinds
     )
     found = [(path, info) for path in named if (info := file_status(path))]
-    found.sort(key=lambda entry: entry[1].st_mtime, reverse=True)
-    return found[:MAX_MEDIA]
+    # The path decides between files of the same time, so each part of the list
+    # has the same order.
+    found.sort(key=lambda entry: (-entry[1].st_mtime, entry[0]))
+    return found
 
 
 def downloaded_files(downloads: Path, kinds: frozenset[str]) -> list[Path]:
@@ -158,12 +163,39 @@ def media_item(downloads: Path, path: Path, info: os.stat_result) -> dict:
     }
 
 
-def media_list(downloads: Path) -> list[dict]:
-    """Video, audio, and image files under downloads, newest first."""
-    return [
-        media_item(downloads, path, info)
-        for path, info in listed_files(downloads, EVERY_KIND)
-    ]
+def media_page(
+    downloads: Path,
+    kinds: frozenset[str] = EVERY_KIND,
+    offset: int = 0,
+    limit: int = MAX_MEDIA_PAGE,
+) -> dict:
+    """At most limit files of kinds after the newest offset files, and the number of all."""
+    files = listed_files(downloads, kinds)
+    return {
+        "items": [
+            media_item(downloads, path, info)
+            for path, info in files[offset : offset + limit]
+        ],
+        "total": len(files),
+    }
+
+
+def named_status(path: Path) -> os.stat_result | None:
+    """file_status of a path from a request; no file has a name that is too long."""
+    try:
+        return file_status(path)
+    except OSError as exc:
+        if exc.errno == errno.ENAMETOOLONG:
+            return None
+        raise
+
+
+def media_named(downloads: Path, raw: str) -> dict:
+    """The one media file that raw names, in the form of media_page; empty when it is gone."""
+    path = relative_media(downloads, raw)
+    info = named_status(path) if media_kind(path) else None
+    items = [media_item(downloads, path, info)] if info else []
+    return {"items": items, "total": len(items)}
 
 
 def downloaded_file(downloads: Path, raw: str) -> Path:
@@ -256,12 +288,12 @@ def search_hit(downloads: Path, path: Path, words: list[str]) -> dict | None:
 
 
 def search(downloads: Path, query: str) -> list[dict]:
-    """The downloaded files whose title and transcript hold every word of query, at most MAX_HITS."""
+    """The files of the newest MAX_SEARCHED that hold every word of query, at most MAX_HITS."""
     words = search_words(query)
     if not words:
         return []
     hits = []
-    for path in downloaded_files(downloads, EVERY_KIND):
+    for path in downloaded_files(downloads, EVERY_KIND)[:MAX_SEARCHED]:
         hit = search_hit(downloads, path, words)
         if hit is not None:
             hits.append(hit)

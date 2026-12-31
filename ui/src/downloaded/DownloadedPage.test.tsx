@@ -1,5 +1,5 @@
 // id: ADR-2026-12-14-vyu
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeApi } from "../fakeApi";
@@ -35,6 +35,8 @@ const photo = {
   transcript: false,
 };
 
+const KINDS = "kind=video&kind=audio&kind=image";
+
 function open(path: string) {
   window.history.pushState(
     {},
@@ -45,7 +47,9 @@ function open(path: string) {
 
 describe("the Downloaded page", () => {
   it("lists every downloaded file with its kind, size, and a link to its page", async () => {
-    fakeApi({ "GET /media": { body: { items: [video, song, photo] } } });
+    fakeApi({
+      "GET /media": { body: { items: [video, song, photo], total: 3 } },
+    });
     render(<DownloadedPackagePage apiBase="/api" />);
     const link = await screen.findByRole("link", { name: "Open talk" });
     expect(link).toHaveAttribute(
@@ -58,10 +62,97 @@ describe("the Downloaded page", () => {
     expect(screen.getAllByText("transcript")).toHaveLength(1);
   });
 
+  it("shows the files of the next part below the first ones, each file once", async () => {
+    const part = (offset: number) => `GET /media?${KINDS}&offset=${offset}&`;
+    fakeApi({
+      [part(0)]: { body: { items: [video, song], total: 3 } },
+      [part(2)]: { body: { items: [song, photo], total: 4 } },
+    });
+    render(<DownloadedPackagePage apiBase="/api" />);
+    expect(await screen.findByText("2 of 3 files")).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show more files" }),
+    );
+    expect(await screen.findByRole("link", { name: "Open p" })).toBeVisible();
+    const links = screen.getAllByRole("link", { name: /^Open / });
+    expect(links.map((link) => link.textContent)).toEqual(["talk", "b", "p"]);
+    expect(
+      screen.queryByRole("button", { name: "Show more files" }),
+    ).toBeNull();
+  });
+
+  it("reaches every file when a file goes between two parts", async () => {
+    // The list was talk, b, p, q. talk goes, so p moves up before the next part.
+    const last = { ...photo, path: "q.jpg", title: "q", modified: 1 };
+    const part = (offset: number) => `GET /media?${KINDS}&offset=${offset}&`;
+    fakeApi({
+      [part(0)]: { body: { items: [video, song], total: 4 } },
+      [part(2)]: { body: { items: [last], total: 3 } },
+      [part(1)]: { body: { items: [photo, last], total: 3 } },
+    });
+    render(<DownloadedPackagePage apiBase="/api" />);
+    const more = () => screen.getByRole("button", { name: "Show more files" });
+    await screen.findByRole("link", { name: "Open talk" });
+    await userEvent.click(more());
+    await screen.findByRole("link", { name: "Open q" });
+    await userEvent.click(more());
+    expect(await screen.findByRole("link", { name: "Open p" })).toBeVisible();
+    const links = screen.getAllByRole("link", { name: /^Open / });
+    expect(links.map((link) => link.textContent)).toEqual([
+      "talk",
+      "b",
+      "p",
+      "q",
+    ]);
+  });
+
+  it("loads the next part when the reader reaches the end of the list", async () => {
+    let reachEnd = () => {};
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(seen: (entries: { isIntersecting: boolean }[]) => void) {
+          reachEnd = () => seen([{ isIntersecting: true }]);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    fakeApi({
+      [`GET /media?${KINDS}&offset=0&`]: { body: { items: [video], total: 2 } },
+      [`GET /media?${KINDS}&offset=1&`]: { body: { items: [photo], total: 2 } },
+    });
+    render(<DownloadedPackagePage apiBase="/api" />);
+    await screen.findByRole("link", { name: "Open talk" });
+    act(() => reachEnd());
+    expect(await screen.findByRole("link", { name: "Open p" })).toBeVisible();
+    expect(screen.getByText("2 of 2 files")).toBeVisible();
+  });
+
+  it("keeps the files and loads the part again after an error", async () => {
+    let failed = false;
+    fakeApi({
+      [`GET /media?${KINDS}&offset=0&`]: { body: { items: [video], total: 2 } },
+      [`GET /media?${KINDS}&offset=1&`]: () => {
+        if (failed) return { body: { items: [photo], total: 2 } };
+        failed = true;
+        return { status: 500, body: { error: "It broke.", code: "internal" } };
+      },
+    });
+    render(<DownloadedPackagePage apiBase="/api" />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Show more files" }),
+    );
+    expect(await screen.findByText("It broke.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open talk" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Load again" }));
+    expect(await screen.findByRole("link", { name: "Open p" })).toBeVisible();
+  });
+
   it("plays a video from the file route and shows its transcript", async () => {
     open(video.path);
     fakeApi({
-      "GET /media": { body: { items: [video] } },
+      "GET /media": { body: { items: [video], total: 1 } },
       "GET /transcripts/text": {
         body: { path: video.path, title: "talk", text: "Hello world." },
       },
@@ -79,7 +170,9 @@ describe("the Downloaded page", () => {
 
   it("plays audio and points to the Transcripts page when there is no transcript", async () => {
     open(song.path);
-    const calls = fakeApi({ "GET /media": { body: { items: [song] } } });
+    const calls = fakeApi({
+      "GET /media": { body: { items: [song], total: 1 } },
+    });
     const { container } = render(<DownloadedPackagePage apiBase="/api" />);
     expect(
       await screen.findByRole("link", {
@@ -90,12 +183,12 @@ describe("the Downloaded page", () => {
       "src",
       "/api/media/file?path=b.mp3",
     );
-    expect(calls.map((call) => call.url)).toEqual(["/api/media"]);
+    expect(calls.map((call) => call.url)).toEqual(["/api/media?path=b.mp3"]);
   });
 
   it("shows an image and no transcript part", async () => {
     open(photo.path);
-    fakeApi({ "GET /media": { body: { items: [photo] } } });
+    fakeApi({ "GET /media": { body: { items: [photo], total: 1 } } });
     render(<DownloadedPackagePage apiBase="/api" />);
     expect(await screen.findByRole("img", { name: "p" })).toHaveAttribute(
       "src",
@@ -106,7 +199,7 @@ describe("the Downloaded page", () => {
 
   it("says when the file is gone and when the folder is empty", async () => {
     open("gone.mp4");
-    fakeApi({ "GET /media": { body: { items: [] } } });
+    fakeApi({ "GET /media": { body: { items: [], total: 0 } } });
     const first = render(<DownloadedPackagePage apiBase="/api" />);
     expect(
       await screen.findByText("This file is not in the downloads folder."),
@@ -120,7 +213,7 @@ describe("the Downloaded page", () => {
   });
 
   it("shows no selection when the shell gives no target", async () => {
-    fakeApi({ "GET /media": { body: { items: [video] } } });
+    fakeApi({ "GET /media": { body: { items: [video], total: 1 } } });
     render(<DownloadedPackagePage apiBase="/api" />);
     await screen.findByRole("link", { name: "Open talk" });
     expect(screen.queryByRole("checkbox")).toBeNull();
@@ -132,7 +225,9 @@ describe("the Downloaded page", () => {
   });
 
   it("sends the selected files only when the owner presses the button", async () => {
-    fakeApi({ "GET /media": { body: { items: [video, song, photo] } } });
+    fakeApi({
+      "GET /media": { body: { items: [video, song, photo], total: 3 } },
+    });
     const send = vi.fn(async () => ({
       sent: [
         {
@@ -172,7 +267,7 @@ describe("the Downloaded page", () => {
   });
 
   it("shows the text of a failed send", async () => {
-    fakeApi({ "GET /media": { body: { items: [video] } } });
+    fakeApi({ "GET /media": { body: { items: [video], total: 1 } } });
     const send = vi.fn(async () => {
       throw new Error("emailtodisk did not answer.");
     });

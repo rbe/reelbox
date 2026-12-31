@@ -40,6 +40,22 @@
   gap: 8px;
   align-items: center;
 }
+/* The browser may skip a row that is off the screen. */
+/* It clips what a row paints outside, so the padding holds the focus ring. */
+.reelbox-media li {
+  padding: 4px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 24px;
+}
+.reelbox-more {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-top: 12px;
+}
+.reelbox-more p {
+  margin: 0;
+}
 .reelbox-note {
   color: var(--muted);
 }

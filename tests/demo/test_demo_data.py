@@ -3,7 +3,7 @@ import unittest
 from datetime import date, timedelta
 from pathlib import Path
 
-from server.library import export_record, media_list, search, timeline
+from server.library import export_record, media_page, search, timeline
 from tests.demo.demo_data import DEMO_MARKER_FILE, NotADemoFolder, write_demo_data
 
 TODAY = date(2026, 3, 2)
@@ -19,7 +19,7 @@ class DemoDataTests(unittest.TestCase):
     def test_the_downloads_are_of_every_kind_with_one_transcript(self):
         """id: ADR-2026-12-14-vyu"""
         write_demo_data(self.demo, TODAY)
-        items = media_list(self.downloads)
+        items = media_page(self.downloads)["items"]
         self.assertEqual(
             sorted(item["kind"] for item in items),
             ["audio", "image", "video", "video"],
@@ -44,7 +44,7 @@ class DemoDataTests(unittest.TestCase):
         write_demo_data(self.demo, TODAY)
         records = {
             item["title"]: export_record(self.downloads, item["path"])
-            for item in media_list(self.downloads)
+            for item in media_page(self.downloads)["items"]
         }
         self.assertEqual(
             records["Küchenfront lackieren"]["origin"],

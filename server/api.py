@@ -286,8 +286,13 @@ def service_from(env: dict[str, str]) -> Service:
     return Service(folders_from(env), token_from(env))
 
 
+def query_values(query: str, name: str) -> list[str]:
+    """Each value of the query parameter name, an empty value too."""
+    return urllib.parse.parse_qs(query, keep_blank_values=True).get(name, [])
+
+
 def query_value(query: str, name: str) -> str:
-    values = urllib.parse.parse_qs(query, keep_blank_values=True).get(name)
+    values = query_values(query, name)
     return values[0] if values else ""
 
 
@@ -300,8 +305,39 @@ def get_jobs(service: Service, query: str) -> dict[str, Any]:
     return {"jobs": service.jobs.bodies()}
 
 
+def query_number(query: str, name: str, default: int, least: int, most: int) -> int:
+    """The whole number of the query parameter name, default when it is missing, or 400."""
+    given = query_values(query, name)
+    if not given:
+        return default
+    text = given[0]
+    if NUMBER.fullmatch(text) and least <= int(text) <= most:
+        return int(text)
+    raise ApiError(
+        400, "bad_request", f"Give {name} as a whole number from {least} to {most}."
+    )
+
+
+def query_kinds(query: str) -> frozenset[str]:
+    """The kinds of each query parameter kind, every kind when it is missing, or 400."""
+    kinds = frozenset(query_values(query, "kind") or library.EVERY_KIND)
+    if not kinds <= library.EVERY_KIND:
+        raise ApiError(400, "bad_request", "Give kind as video, audio, or image.")
+    return kinds
+
+
 def get_media(service: Service, query: str) -> dict[str, Any]:
-    return {"items": library.media_list(service.folders.downloads)}
+    downloads = service.folders.downloads
+    paths = query_values(query, "path")
+    if paths:
+        return library.media_named(downloads, paths[0])
+    most = library.MAX_MEDIA_PAGE
+    return library.media_page(
+        downloads,
+        query_kinds(query),
+        query_number(query, "offset", 0, 0, MAX_OFFSET),
+        query_number(query, "limit", most, 1, most),
+    )
 
 
 def get_transcript(service: Service, query: str) -> dict[str, Any]:
@@ -389,6 +425,9 @@ GET_ROUTES = {
     "/models": get_models,
 }
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+#: A whole number of a query, with a bound on its length.
+NUMBER = re.compile(r"[0-9]{1,9}")
+MAX_OFFSET = 999_999_999
 JOB_PATH = re.compile(r"^/jobs/([0-9a-f]{32})$")
 
 

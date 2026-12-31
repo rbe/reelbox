@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Reelbox",
-    "version": "1.7.0",
+    "version": "1.8.0",
     "description": "HTTP API of reelbox. The command routes run one ./reelbox command each and answer when it ends. The OrgMe routes follow contract version 4 of rbe/orgme-contract: GET /health, jobs for downloads, transcripts, and models, the list of allowed hosts, the media files, and the transcript search (docs/adr/ADR-2026-12-14-vyu.md). When ORGME_TOKEN_FILE is set, every route needs the bearer token. Requests do not carry cookies."
   },
   "servers": [
@@ -705,7 +705,7 @@
     "/media": {
       "get": {
         "operationId": "listMedia",
-        "summary": "Video, audio, and image files of the downloads folder, newest first.",
+        "summary": "Video, audio, and image files of the downloads folder, newest first, one part for each request.",
         "responses": {
           "200": {
             "description": "The files.",
@@ -717,13 +717,63 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
           "401": {
             "$ref": "#/components/responses/Error"
           },
           "405": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "The number of newest files to leave out. 0 when it is missing.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 999999999
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most files of the answer. 2000 when it is missing.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only files of this kind. Repeat it for more kinds. Every kind when it is missing.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "video",
+                  "audio",
+                  "image"
+                ]
+              }
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "description": "Only this file, relative to the downloads folder. The list is empty when the file is gone. The other parameters then do not count.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
       }
     },
     "/media/file": {
@@ -1966,10 +2016,16 @@
             "items": {
               "$ref": "#/components/schemas/MediaItem"
             }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The number of all files that match, also those outside this part."
           }
         },
         "required": [
-          "items"
+          "items",
+          "total"
         ]
       },
       "Transcript": {
