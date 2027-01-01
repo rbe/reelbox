@@ -968,10 +968,12 @@
             "size": 10,
             "modified": 1765740000,
             "transcript": true,
-            "kind": "video"
+            "kind": "video",
+            "creator": "Ada"
           }
         ],
-        "total": 1
+        "total": 1,
+        "unread": 0
       },
       "valid": true
     },
@@ -1119,7 +1121,8 @@
             "transcript": false
           }
         ],
-        "total": 1
+        "total": 1,
+        "unread": 0
       },
       "valid": false
     },
@@ -1138,7 +1141,8 @@
             "transcript": true,
             "kind": "video"
           }
-        ]
+        ],
+        "unread": 0
       },
       "valid": false
     },

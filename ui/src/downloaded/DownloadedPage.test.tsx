@@ -1,5 +1,5 @@
 // id: ADR-2026-12-14-vyu
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeApi } from "../fakeApi";
@@ -7,6 +7,8 @@ import { DownloadedPackagePage } from "../package";
 import { downloadDay, megabytes, toggled } from "./DownloadedPage";
 
 beforeEach(() => {
+  window.localStorage.clear();
+  window.sessionStorage.clear();
   window.localStorage.setItem("reelbox.language", "en");
   window.history.pushState({}, "", "/downloads");
 });
@@ -48,7 +50,9 @@ function open(path: string) {
 describe("the Downloaded page", () => {
   it("lists every downloaded file with its kind, size, and a link to its page", async () => {
     fakeApi({
-      "GET /media": { body: { items: [video, song, photo], total: 3 } },
+      "GET /media": {
+        body: { items: [video, song, photo], total: 3, unread: 0 },
+      },
     });
     render(<DownloadedPackagePage apiBase="/api" />);
     const link = await screen.findByRole("link", { name: "Open talk" });
@@ -65,8 +69,8 @@ describe("the Downloaded page", () => {
   it("shows the files of the next part below the first ones, each file once", async () => {
     const part = (offset: number) => `GET /media?${KINDS}&offset=${offset}&`;
     fakeApi({
-      [part(0)]: { body: { items: [video, song], total: 3 } },
-      [part(2)]: { body: { items: [song, photo], total: 4 } },
+      [part(0)]: { body: { items: [video, song], total: 3, unread: 0 } },
+      [part(2)]: { body: { items: [song, photo], total: 3, unread: 0 } },
     });
     render(<DownloadedPackagePage apiBase="/api" />);
     expect(await screen.findByText("2 of 3 files")).toBeVisible();
@@ -86,9 +90,9 @@ describe("the Downloaded page", () => {
     const last = { ...photo, path: "q.jpg", title: "q", modified: 1 };
     const part = (offset: number) => `GET /media?${KINDS}&offset=${offset}&`;
     fakeApi({
-      [part(0)]: { body: { items: [video, song], total: 4 } },
-      [part(2)]: { body: { items: [last], total: 3 } },
-      [part(1)]: { body: { items: [photo, last], total: 3 } },
+      [part(0)]: { body: { items: [video, song], total: 4, unread: 0 } },
+      [part(2)]: { body: { items: [last], total: 3, unread: 0 } },
+      [part(1)]: { body: { items: [photo, last], total: 3, unread: 0 } },
     });
     render(<DownloadedPackagePage apiBase="/api" />);
     const more = () => screen.getByRole("button", { name: "Show more files" });
@@ -106,6 +110,33 @@ describe("the Downloaded page", () => {
     ]);
   });
 
+  it("reaches a file that a search finds only after the first part", async () => {
+    // The API reads the names behind the list, so "new" matches later.
+    const added = { ...photo, path: "n.jpg", title: "new", modified: 2e9 };
+    const part = (offset: number, limit: number) =>
+      `GET /media?${KINDS}&offset=${offset}&limit=${limit}`;
+    window.localStorage.setItem("reelbox.downloads.part", "50");
+    const calls = fakeApi({
+      [part(0, 50)]: () => ({
+        body:
+          calls.length === 1
+            ? { items: [video], total: 2, unread: 9 }
+            : { items: [added, video, song], total: 3, unread: 0 },
+      }),
+      [part(1, 50)]: { body: { items: [video, song], total: 3, unread: 0 } },
+    });
+    render(<DownloadedPackagePage apiBase="/api" />);
+    await screen.findByRole("link", { name: "Open talk" });
+    // One press brings the file from the front and the rest of the list.
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show more files" }),
+    );
+    expect(await screen.findByRole("link", { name: "Open new" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open b" })).toBeVisible();
+    expect(screen.getByText("3 of 3 files")).toBeVisible();
+    expect(calls).toHaveLength(3);
+  });
+
   it("loads the next part when the reader reaches the end of the list", async () => {
     let reachEnd = () => {};
     vi.stubGlobal(
@@ -119,8 +150,12 @@ describe("the Downloaded page", () => {
       },
     );
     fakeApi({
-      [`GET /media?${KINDS}&offset=0&`]: { body: { items: [video], total: 2 } },
-      [`GET /media?${KINDS}&offset=1&`]: { body: { items: [photo], total: 2 } },
+      [`GET /media?${KINDS}&offset=0&`]: {
+        body: { items: [video], total: 2, unread: 0 },
+      },
+      [`GET /media?${KINDS}&offset=1&`]: {
+        body: { items: [photo], total: 2, unread: 0 },
+      },
     });
     render(<DownloadedPackagePage apiBase="/api" />);
     await screen.findByRole("link", { name: "Open talk" });
@@ -132,9 +167,11 @@ describe("the Downloaded page", () => {
   it("keeps the files and loads the part again after an error", async () => {
     let failed = false;
     fakeApi({
-      [`GET /media?${KINDS}&offset=0&`]: { body: { items: [video], total: 2 } },
+      [`GET /media?${KINDS}&offset=0&`]: {
+        body: { items: [video], total: 2, unread: 0 },
+      },
       [`GET /media?${KINDS}&offset=1&`]: () => {
-        if (failed) return { body: { items: [photo], total: 2 } };
+        if (failed) return { body: { items: [photo], total: 2, unread: 0 } };
         failed = true;
         return { status: 500, body: { error: "It broke.", code: "internal" } };
       },
@@ -149,10 +186,85 @@ describe("the Downloaded page", () => {
     expect(await screen.findByRole("link", { name: "Open p" })).toBeVisible();
   });
 
+  it("shows the creator of each file, and says when it is not known", async () => {
+    const items = [{ ...video, creator: "Ada" }, song];
+    fakeApi({ "GET /media": { body: { items, total: 2, unread: 0 } } });
+    render(<DownloadedPackagePage apiBase="/api" />);
+    expect(await screen.findByText("Ada")).toBeVisible();
+    expect(screen.getAllByText("Creator not known")).toHaveLength(1);
+  });
+
+  it("asks for 25 files at once, or for the number that the owner chose", async () => {
+    const calls = fakeApi({
+      "GET /media": { body: { items: [video], total: 1, unread: 0 } },
+    });
+    const first = render(<DownloadedPackagePage apiBase="/api" />);
+    await screen.findByRole("link", { name: "Open talk" });
+    await userEvent.selectOptions(
+      screen.getByLabelText("Files at once"),
+      "100",
+    );
+    await screen.findByRole("link", { name: "Open talk" });
+    first.unmount();
+    render(<DownloadedPackagePage apiBase="/api" />);
+    await screen.findByRole("link", { name: "Open talk" });
+    expect(calls.map((call) => call.url)).toEqual([
+      `/api/media?${KINDS}&offset=0&limit=25`,
+      `/api/media?${KINDS}&offset=0&limit=100`,
+      `/api/media?${KINDS}&offset=0&limit=100`,
+    ]);
+  });
+
+  it("filters by type and by name, and keeps both on the way back", async () => {
+    const none = { items: [], total: 0, unread: 0 };
+    const calls = fakeApi({
+      "GET /media": { body: { items: [video], total: 1, unread: 0 } },
+      "GET /media?kind=image": { body: none },
+    });
+    const first = render(<DownloadedPackagePage apiBase="/api" />);
+    await userEvent.type(await screen.findByRole("searchbox"), "ada shelf");
+    await waitFor(() =>
+      expect(calls.at(-1)?.url).toBe(
+        `/api/media?${KINDS}&offset=0&limit=25&q=ada+shelf`,
+      ),
+    );
+    // One call for the whole search, not one for each letter.
+    expect(calls).toHaveLength(2);
+    await userEvent.click(screen.getByRole("button", { name: "Images" }));
+    expect(
+      await screen.findByText("No file matches the search and the type."),
+    ).toBeVisible();
+    first.unmount();
+    render(<DownloadedPackagePage apiBase="/api" />);
+    expect(screen.getByRole("searchbox")).toHaveValue("ada shelf");
+    expect(screen.getByRole("button", { name: "Images" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(calls.at(-1)?.url).toBe(
+      "/api/media?kind=image&offset=0&limit=25&q=ada+shelf",
+    );
+  });
+
+  it("says that a search is not complete and searches again", async () => {
+    let unread = 1200;
+    fakeApi({
+      "GET /media": () => ({ body: { items: [video], total: 1, unread } }),
+    });
+    window.sessionStorage.setItem("reelbox.downloads.name", "talk");
+    render(<DownloadedPackagePage apiBase="/api" />);
+    expect(await screen.findByText(/creators of 1,200 files/)).toBeVisible();
+    unread = 0;
+    await userEvent.click(screen.getByRole("button", { name: "Search again" }));
+    await screen.findByRole("link", { name: "Open talk" });
+    expect(screen.queryByText(/still reads/)).toBeNull();
+    expect(screen.getByRole("searchbox")).toHaveFocus();
+  });
+
   it("plays a video from the file route and shows its transcript", async () => {
     open(video.path);
     fakeApi({
-      "GET /media": { body: { items: [video], total: 1 } },
+      "GET /media": { body: { items: [video], total: 1, unread: 0 } },
       "GET /transcripts/text": {
         body: { path: video.path, title: "talk", text: "Hello world." },
       },
@@ -171,7 +283,7 @@ describe("the Downloaded page", () => {
   it("plays audio and points to the Transcripts page when there is no transcript", async () => {
     open(song.path);
     const calls = fakeApi({
-      "GET /media": { body: { items: [song], total: 1 } },
+      "GET /media": { body: { items: [song], total: 1, unread: 0 } },
     });
     const { container } = render(<DownloadedPackagePage apiBase="/api" />);
     expect(
@@ -188,7 +300,9 @@ describe("the Downloaded page", () => {
 
   it("shows an image and no transcript part", async () => {
     open(photo.path);
-    fakeApi({ "GET /media": { body: { items: [photo], total: 1 } } });
+    fakeApi({
+      "GET /media": { body: { items: [photo], total: 1, unread: 0 } },
+    });
     render(<DownloadedPackagePage apiBase="/api" />);
     expect(await screen.findByRole("img", { name: "p" })).toHaveAttribute(
       "src",
@@ -199,7 +313,7 @@ describe("the Downloaded page", () => {
 
   it("says when the file is gone and when the folder is empty", async () => {
     open("gone.mp4");
-    fakeApi({ "GET /media": { body: { items: [], total: 0 } } });
+    fakeApi({ "GET /media": { body: { items: [], total: 0, unread: 0 } } });
     const first = render(<DownloadedPackagePage apiBase="/api" />);
     expect(
       await screen.findByText("This file is not in the downloads folder."),
@@ -213,7 +327,9 @@ describe("the Downloaded page", () => {
   });
 
   it("shows no selection when the shell gives no target", async () => {
-    fakeApi({ "GET /media": { body: { items: [video], total: 1 } } });
+    fakeApi({
+      "GET /media": { body: { items: [video], total: 1, unread: 0 } },
+    });
     render(<DownloadedPackagePage apiBase="/api" />);
     await screen.findByRole("link", { name: "Open talk" });
     expect(screen.queryByRole("checkbox")).toBeNull();
@@ -226,7 +342,9 @@ describe("the Downloaded page", () => {
 
   it("sends the selected files only when the owner presses the button", async () => {
     fakeApi({
-      "GET /media": { body: { items: [video, song, photo], total: 3 } },
+      "GET /media": {
+        body: { items: [video, song, photo], total: 3, unread: 0 },
+      },
     });
     const send = vi.fn(async () => ({
       sent: [
@@ -267,7 +385,9 @@ describe("the Downloaded page", () => {
   });
 
   it("shows the text of a failed send", async () => {
-    fakeApi({ "GET /media": { body: { items: [video], total: 1 } } });
+    fakeApi({
+      "GET /media": { body: { items: [video], total: 1, unread: 0 } },
+    });
     const send = vi.fn(async () => {
       throw new Error("emailtodisk did not answer.");
     });

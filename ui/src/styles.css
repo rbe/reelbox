@@ -40,12 +40,23 @@
   gap: 8px;
   align-items: center;
 }
+.reelbox-filter {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.reelbox-row [role="status"] {
+  margin: 0;
+}
+.reelbox-creator {
+  display: block;
+}
 /* The browser may skip a row that is off the screen. */
 /* It clips what a row paints outside, so the padding holds the focus ring. */
 .reelbox-media li {
   padding: 4px;
   content-visibility: auto;
-  contain-intrinsic-size: auto 24px;
+  contain-intrinsic-size: auto 48px;
 }
 .reelbox-more {
   display: grid;

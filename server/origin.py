@@ -33,7 +33,7 @@ def read_info(path: Path) -> dict[str, Any]:
     """The JSON object of path. A missing or damaged file is an unknown origin, not an error."""
     try:
         info = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
     return info if isinstance(info, dict) else {}
 

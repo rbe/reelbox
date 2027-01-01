@@ -26,6 +26,8 @@ import { useMedia } from "../useMedia";
 export const DEFAULT_MODEL = "medium";
 
 const SOUNDS: readonly MediaKind[] = ["video", "audio"];
+/** The number of files that one press of the button brings. */
+const MEDIA_PART = 100;
 
 // The Transcripts page: the search, the files with their transcripts, and the
 // models. With ?path= it shows the transcript of one file.
@@ -68,7 +70,7 @@ function TranscriptView({ t, path }: { t: Translate; path: string }) {
 function TranscriptList({ t }: { t: Translate }) {
   const apiBase = useApiBase();
   const loadModels = useCallback(() => listModels(apiBase), [apiBase]);
-  const media = useMedia(SOUNDS);
+  const media = useMedia({ kinds: SOUNDS, part: MEDIA_PART });
   const sounds = media.items;
   const models = useLoad(loadModels);
   const [model, setModel] = useState(DEFAULT_MODEL);

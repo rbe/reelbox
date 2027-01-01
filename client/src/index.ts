@@ -114,10 +114,11 @@ export function createReelboxClient(options: ReelboxClientOptions) {
     startModel(body: Schemas["ModelJobRequest"]) {
       return call<Schemas["JobStarted"]>("/jobs/model", body);
     },
-    /** Files of the downloads folder, newest first, 2000 without a limit. */
-    media(part: { offset?: number; limit?: number } = {}) {
-      const { offset = 0, limit = 2000 } = part;
-      return get<Schemas["MediaList"]>(`/media?offset=${offset}&limit=${limit}`, "/media");
+    /** Files of the downloads folder, newest first, 2000 without a limit. name filters by title, creator, and file name. */
+    media(part: { offset?: number; limit?: number; name?: string } = {}) {
+      const { offset = 0, limit = 2000, name } = part;
+      const words = name ? `&q=${encodeURIComponent(name)}` : "";
+      return get<Schemas["MediaList"]>(`/media?offset=${offset}&limit=${limit}${words}`, "/media");
     },
     transcript(mediaPath: string) {
       return get<Schemas["Transcript"]>(`/transcripts/text${query("path", mediaPath)}`);

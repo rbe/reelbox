@@ -33,6 +33,7 @@ from server.allowed_hosts import (  # noqa: E402
 )
 from server.job_commands import Command  # noqa: E402
 from server.jobs import Job, JobQueue, failure_text  # noqa: E402
+from server.media_catalog import MAX_MEDIA_PAGE, MediaCatalog  # noqa: E402
 from server.media_range import ByteRange  # noqa: E402
 from server.tls import certificate_files, server_context  # noqa: E402
 from shared.validate_openapi import load_spec, validate_response  # noqa: E402
@@ -192,7 +193,7 @@ class LibraryTests(unittest.TestCase):
         """id: ADR-2026-12-14-vyu"""
         (self.downloads / "Youtube" / "ada" / "notes.json").write_text("{}")
         items = {
-            item["path"]: item for item in library.media_page(self.downloads)["items"]
+            item["path"]: item for item in MediaCatalog(self.downloads).page()["items"]
         }
         self.assertEqual(
             {path: item["kind"] for path, item in items.items()},
@@ -210,17 +211,18 @@ class LibraryTests(unittest.TestCase):
     def test_every_file_of_a_large_folder_is_in_one_of_the_parts(self):
         """id: ADR-2026-12-14-vyu"""
         folder = temporary_folder(self)
-        count = library.MAX_MEDIA_PAGE + 1
+        count = MAX_MEDIA_PAGE + 1
         for number in range(count):
             path = folder / f"{number:04}.mp4"
             path.touch()
             os.utime(path, (number, number))
-        first = library.media_page(folder)
-        rest = library.media_page(folder, offset=library.MAX_MEDIA_PAGE)
+        catalog = MediaCatalog(folder)
+        first = catalog.page()
+        rest = catalog.page(offset=MAX_MEDIA_PAGE)
         self.assertEqual((first["total"], rest["total"]), (count, count))
         self.assertEqual(first["items"][0]["title"], f"{count - 1:04}")
         self.assertEqual([item["title"] for item in rest["items"]], ["0000"])
-        self.assertEqual(len(first["items"]), library.MAX_MEDIA_PAGE)
+        self.assertEqual(len(first["items"]), MAX_MEDIA_PAGE)
 
     def test_files_of_the_same_time_have_one_order(self):
         """id: ADR-2026-12-14-vyu"""
@@ -228,7 +230,7 @@ class LibraryTests(unittest.TestCase):
         for name in ("b.mp4", "c.mp4", "a.mp4"):
             (folder / name).touch()
             os.utime(folder / name, (1, 1))
-        items = library.media_page(folder)["items"]
+        items = MediaCatalog(folder).page()["items"]
         self.assertEqual([item["title"] for item in items], ["a", "b", "c"])
 
     def test_a_search_reads_only_the_newest_files(self):
@@ -368,7 +370,7 @@ class VanishingFileTests(unittest.TestCase):
         today = date.today()
         found = {}
         calls = {
-            "media": lambda: library.media_page(self.downloads)["items"],
+            "media": lambda: MediaCatalog(self.downloads).page()["items"],
             "timeline": lambda: library.timeline(self.downloads, today, today),
         }
         for key, call in calls.items():
@@ -897,6 +899,8 @@ class PodApiTests(unittest.TestCase):
             ("?kind=video&kind=audio", ["c.mp4", "b.mp3"], 2),
             ("?offset=1&limit=1", ["b.mp3"], 3),
             ("?offset=9", [], 3),
+            ("?q=B", ["b.mp3"], 1),
+            ("?q=b&kind=video", [], 0),
             ("?path=a.jpg", ["a.jpg"], 1),
             ("?path=gone.mp4", [], 0),
             ("?path=notes.json", [], 0),
@@ -920,6 +924,9 @@ class PodApiTests(unittest.TestCase):
             "kind=",
             "path=..%2Fx.mp4",
             "path=",
+            "q=",
+            "q=%20",
+            f"q={'a' * 201}",
         ):
             status, payload, _ = self.call("GET", f"/media?{query}")
             self.assertEqual(status, 400, query)
@@ -1040,7 +1047,7 @@ class PodApiTests(unittest.TestCase):
     def test_an_unexpected_error_answers_500(self):
         """id: ADR-2026-12-14-vyu"""
         with (
-            mock.patch.object(library, "media_page", side_effect=OSError("/private")),
+            mock.patch.object(MediaCatalog, "page", side_effect=OSError("/private")),
             mock.patch("builtins.print") as log,
         ):
             status, payload, _ = self.call("GET", "/media")
@@ -1077,7 +1084,9 @@ class PodApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 404)
         status, payload, _ = self.call("GET", f"/media?path={long}.mp4")
-        self.assertEqual((status, payload), (200, {"items": [], "total": 0}))
+        self.assertEqual(
+            (status, payload), (200, {"items": [], "total": 0, "unread": 0})
+        )
 
     def test_a_control_character_in_a_program_argument_is_400(self):
         """id: ADR-2026-12-14-vyu"""
