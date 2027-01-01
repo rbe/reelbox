@@ -193,6 +193,8 @@ dependencies:
   - .claude/skills/r-system-state-report
   - .claude/skills/r-system-state-report/SKILL.md
   - .claude/skills/r-system-state-report/references/cold-reader.md
+  - .claude/skills/r-upgrade-all
+  - .claude/skills/r-upgrade-all/SKILL.md
   - .claude/skills/r-ux-ui-design
   - .claude/skills/r-ux-ui-design/SKILL.md
   deployed_file_hashes:
@@ -356,6 +358,7 @@ dependencies:
     .claude/skills/r-skills-review/references/finding-kinds.md: sha256:3414cb7c4a1325f6b5bdd8964f90c633c985ea32b936aa35ed52ef28c4b76216
     .claude/skills/r-system-state-report/SKILL.md: sha256:d4e877d892feba1bc6d616be3aef31559730bff05a94e887fe90d460b6eb2d6b
     .claude/skills/r-system-state-report/references/cold-reader.md: sha256:ed50761d096ae7e2b8f65888d7b76fc64a3cde0224d736f4f9b3fe453447c7ea
+    .claude/skills/r-upgrade-all/SKILL.md: sha256:6e321d7f6d44a051b88f04521e07cba612a9875ba250202c766c5cdb817c2b1f
     .claude/skills/r-ux-ui-design/SKILL.md: sha256:6df8435d1e20099067232fd761efdb574918abb23b6c56d0cd84110ac7ebbca5
   content_hash: sha256:7adcc52f9dbb200b2bbbe19dfeba976a9153b9cc8da5a368bdadf5299b09c895
   skill_subset:
@@ -381,6 +384,7 @@ dependencies:
   - r-shell
   - r-skills-review
   - r-system-state-report
+  - r-upgrade-all
   - r-ux-ui-design
 deployments:
 - kind: project-relative
@@ -2021,6 +2025,24 @@ deployments:
   - rbe/ralfskills
   active_owner: rbe/ralfskills
   content_hash: sha256:ed50761d096ae7e2b8f65888d7b76fc64a3cde0224d736f4f9b3fe453447c7ea
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-upgrade-all
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-upgrade-all/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:6e321d7f6d44a051b88f04521e07cba612a9875ba250202c766c5cdb817c2b1f
 - kind: project-relative
   target: claude
   value: .claude/skills/r-ux-ui-design
