@@ -3,7 +3,8 @@ apm_version: 0.39.4
 manifest_targets:
 - claude
 dependencies:
-- repo_url: rbe/ralfskills
+- repo_url: rbe/regelwerk
+  materialization_repo_url: rbe/Regelwerk
   name: regelwerk
   host: github.com
   resolved_commit: 0a7242d67a1a70b591aced67be8cdca08ca767f2
@@ -21,12 +22,12 @@ dependencies:
   - .claude/agents/r-reviewer.md
   - .claude/agents/r-security-check.md
   - .claude/agents/r-ux-ui-design-check.md
-  - .claude/hooks/ralfskills/hooks/scripts/block-bare-git-add.sh
-  - .claude/hooks/ralfskills/hooks/scripts/block-destructive-git.sh
-  - .claude/hooks/ralfskills/hooks/scripts/block-hook-bypass.sh
-  - .claude/hooks/ralfskills/hooks/scripts/block-python-file-write.sh
-  - .claude/hooks/ralfskills/hooks/scripts/git-command.sh
-  - .claude/hooks/ralfskills/hooks/scripts/hook-command.sh
+  - .claude/hooks/Regelwerk/hooks/scripts/block-bare-git-add.sh
+  - .claude/hooks/Regelwerk/hooks/scripts/block-destructive-git.sh
+  - .claude/hooks/Regelwerk/hooks/scripts/block-hook-bypass.sh
+  - .claude/hooks/Regelwerk/hooks/scripts/block-python-file-write.sh
+  - .claude/hooks/Regelwerk/hooks/scripts/git-command.sh
+  - .claude/hooks/Regelwerk/hooks/scripts/hook-command.sh
   - .claude/skills/r-api-design
   - .claude/skills/r-api-design/SKILL.md
   - .claude/skills/r-board-merge
@@ -208,12 +209,12 @@ dependencies:
     .claude/agents/r-reviewer.md: sha256:cb7da21bf61e76502d27a0bca766f3f863cf4ade35237990b0b45508dad646ed
     .claude/agents/r-security-check.md: sha256:8dc32519a515c0098c494dd0c25949acfa869d22be6d2669603922b28303dede
     .claude/agents/r-ux-ui-design-check.md: sha256:9d98712b4af96843fbc4e72c57711e274be80537733e9078847767d1a786e197
-    .claude/hooks/ralfskills/hooks/scripts/block-bare-git-add.sh: sha256:6ebdba67486a808132f9cca21b1d9421b391c8d3171642cb176815c4a8efdd71
-    .claude/hooks/ralfskills/hooks/scripts/block-destructive-git.sh: sha256:fd52f3c554cf291332a52036f950d1610cbcba2fdc9685ec7ebd95f54288fa3b
-    .claude/hooks/ralfskills/hooks/scripts/block-hook-bypass.sh: sha256:75b11d8b857498879a19f9bd8fbf094cfbd83abe41b6f2947f31ea662f905d9d
-    .claude/hooks/ralfskills/hooks/scripts/block-python-file-write.sh: sha256:80c9900a313d614b06103ff4fd26d9c2ca467159f9a0fdc0adcd615f61ea4351
-    .claude/hooks/ralfskills/hooks/scripts/git-command.sh: sha256:fcae1cfa1a2e9dd72486e5213f68e0d66977a4479e69c22f3480c6f220f41054
-    .claude/hooks/ralfskills/hooks/scripts/hook-command.sh: sha256:ca2964f8001c9cecf1fc1280e4afeb6a6c369efb5b9a4c653c33f940090d91ed
+    .claude/hooks/Regelwerk/hooks/scripts/block-bare-git-add.sh: sha256:6ebdba67486a808132f9cca21b1d9421b391c8d3171642cb176815c4a8efdd71
+    .claude/hooks/Regelwerk/hooks/scripts/block-destructive-git.sh: sha256:fd52f3c554cf291332a52036f950d1610cbcba2fdc9685ec7ebd95f54288fa3b
+    .claude/hooks/Regelwerk/hooks/scripts/block-hook-bypass.sh: sha256:75b11d8b857498879a19f9bd8fbf094cfbd83abe41b6f2947f31ea662f905d9d
+    .claude/hooks/Regelwerk/hooks/scripts/block-python-file-write.sh: sha256:80c9900a313d614b06103ff4fd26d9c2ca467159f9a0fdc0adcd615f61ea4351
+    .claude/hooks/Regelwerk/hooks/scripts/git-command.sh: sha256:fcae1cfa1a2e9dd72486e5213f68e0d66977a4479e69c22f3480c6f220f41054
+    .claude/hooks/Regelwerk/hooks/scripts/hook-command.sh: sha256:ca2964f8001c9cecf1fc1280e4afeb6a6c369efb5b9a4c653c33f940090d91ed
     .claude/skills/r-api-design/SKILL.md: sha256:dc99a1a6233e2c804bbe04977c1973f52ef4eed9f5998ca8fa5805a455e2340e
     .claude/skills/r-board-merge-report/SKILL.md: sha256:b7cd943644a31a34166d0d7e157d7d8ff388c14084ddd0c9c7881b60bbca799e
     .claude/skills/r-board-merge-report/merge-report.mk: sha256:41f3398cb3e7b92986eb68c3cb2de5a1d5fab9efa390b9bc83c25ed1434ddac2
@@ -225,12 +226,12 @@ dependencies:
     .claude/skills/r-board-merge/references/recheck.md: sha256:b85ce090f41b4c5a352e270361ed56f1ddd2c37a9964af0b08ab71c7a4ceb4ab
     .claude/skills/r-component-upgrade/SKILL.md: sha256:6cf3e776dfdb78837a7eb8626fd60c5018154b2d578ef740661a31878d7fd5ac
     .claude/skills/r-develop/SKILL.md: sha256:bc591f19d337a2aa9d7a8d4152dd70ada5ac638424c825c9ef2e497f28c11ab3
-    .claude/skills/r-github-pipeline/SKILL.md: sha256:c86379162a19c4df08d63701975975dc40d8cc7cf47521e6117c7f997eea23e4
+    .claude/skills/r-github-pipeline/SKILL.md: sha256:d732753c995a5d72e020fa979947c3db1294f6d3c6641251b1a76cecab363f9b
     .claude/skills/r-github-pipeline/container.mk: sha256:f71ee64ae0e5c49b0d5628b57765e3dd17a2cc1368cf846019a39d507d75f419
     .claude/skills/r-github-pipeline/gh.mk: sha256:22b6d74dd14667067890a5d8528c665a3fa148031082926b6b7fd746d2e05c58
     .claude/skills/r-github-pipeline/references/contract.md: sha256:6ca5053f9ab9f8d316cb4746bb38c7bbf9249ab72ff1dfd0e73284bfe5ebcb10
-    .claude/skills/r-github-pipeline/references/makefile.md: sha256:3db061e0289c7872110191ff350f22e9f132d4e2dcfe5bc773d241352af5ae2c
-    .claude/skills/r-github-pipeline/references/ports.md: sha256:a5b6991b73abe5abc6362fac3a346de4c8bd74169adf3d072b14fdf50d96d24a
+    .claude/skills/r-github-pipeline/references/makefile.md: sha256:63f2ee3c47f46a733449655c6652ad958800c66e2769417a048a81783499d42e
+    .claude/skills/r-github-pipeline/references/ports.md: sha256:3ea09231865e443ad516664a8cefe8994523577e268f00df1986166505538ce9
     .claude/skills/r-github-pipeline/references/setup-files.md: sha256:fffee10d7c4ccdda297bcc1b4770cc0622b45f2be6b24b888397609026059608
     .claude/skills/r-github-pipeline/references/workflow.md: sha256:26a62f36f9c32c7bb5a8b023c391e6b107e98ff041a70119048f703182e9dba3
     .claude/skills/r-github-pipeline/scripts/merge-check.sh: sha256:ef9493fa077ca2e041f6451b6fc6c70008d6592ff83c3eaf59e66f0d402456fe
@@ -263,7 +264,7 @@ dependencies:
     .claude/skills/r-performance/SKILL.md: sha256:119792bfd26f995d5019c022f46ca7ab97d8f80d29ab98f3bc75c07a46a317d0
     .claude/skills/r-plan/SKILL.md: sha256:3243af331a3ed7a355946184f91590cbfeb3ee5671a8490447bbee8f6c65e5ea
     .claude/skills/r-privacy/SKILL.md: sha256:a6fb4a0fb1b294aa6bfd09471c965f94fa1052bfa8a710acd80bf63c2873b4a6
-    .claude/skills/r-project-report/SKILL.md: sha256:8d3daa264da9334078b6c46c61dadd41518d17a427b002a57e8a5cb810645268
+    .claude/skills/r-project-report/SKILL.md: sha256:e11f71f0a3e3b04c8f91339493684ced18a79dd21c6e074d16e136f2ddac7fbf
     .claude/skills/r-project-report/references/report-contents.md: sha256:4291a100745c4418504686fa6206c516193a6ed90931b9882acfa96ef6e5a591
     .claude/skills/r-project-report/report.mk: sha256:354e15240e95387228ca4ddd924c36331c867dee3faa11690863ab3cc2bf1bd5
     .claude/skills/r-project-report/scripts/changed_tests.py: sha256:be3602c9ad8e79efa289cd0245d61a3dec916fb86e3c8fa673aae72dd6a81304
@@ -280,7 +281,7 @@ dependencies:
     .claude/skills/r-project-report/scripts/select_tests.py: sha256:9dbfe387d1bae49270ac127c219c31ad1db34ef1a3e42b37cae37f3a08ba5fc7
     .claude/skills/r-project-report/scripts/shell_cover_map.py: sha256:a140d9db3cbed04634f9d9e01b0440afb8ba4bdef6991626f0945a271e1f4551
     .claude/skills/r-project-report/scripts/test_project_report.py: sha256:5a008519aa64f483325c9d4ad5d409e55aff45d697bfc9c424e6ad3a9bbb5cba
-    .claude/skills/r-project-setup/SKILL.md: sha256:dd0ab4f2ae0226b87d678b2f569440b82b1a5ccab60cd106d238fe2f5c9cc55d
+    .claude/skills/r-project-setup/SKILL.md: sha256:2617cfc71e06fb5ca18bfcda53121e4cf40a8dfa8a274e056caacbfb89692c16
     .claude/skills/r-project-setup/check-docs.mk: sha256:9f08fef2ab0f097e6bfa288fef3b2dcdccc9b94234c0175a2e7c6b060775e1c5
     .claude/skills/r-project-setup/contract.mk: sha256:5e48578e69ac75d38445c35a44a1f297bb3d99d2c6f21b52dce6c714fe7c4d06
     .claude/skills/r-project-setup/deps-token.mk: sha256:b376687c8d93c314a7a923ae1cefeaeb34c13599724f06050f91fac96924a236
@@ -289,7 +290,7 @@ dependencies:
     .claude/skills/r-project-setup/podman-python.mk: sha256:6499a2cbd7a2951b302b2380ed278a37064ba3639da676cff160738fb892fc76
     .claude/skills/r-project-setup/project.mk: sha256:32f12f6ef042a3c7260715a9557069573732e87f68cbf68e8d4b176e0f70b21b
     .claude/skills/r-project-setup/references/fail-list.md: sha256:544c9b1321e537cac5d6b3ba9af2a43cb508b773518a6a645e5119ed6872f22b
-    .claude/skills/r-project-setup/references/makefile.md: sha256:3b1d97f860dc9f6040b12b9c5b0c104844f63822a48c77d8e25b0d94daf8bd38
+    .claude/skills/r-project-setup/references/makefile.md: sha256:2959e6277e37ee2350d2fcb54608bfb3fecf52f951298b1b95022c0883a5552b
     .claude/skills/r-project-setup/references/paths-and-shipment.md: sha256:723e21fd8d24eb614d36fcbcdf0fdf48f11bde9ef811b2668bdb2db579393be6
     .claude/skills/r-project-setup/references/setup-cases.md: sha256:e5058e43bcf0b251c4e9a52336d8995aa0f10056cb9136fe757666de4920c921
     .claude/skills/r-project-setup/rules.md: sha256:91531bc9bd1667a13c453cd46e0a9927c71aef884fd75508046ba61719dda399
@@ -393,8 +394,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:7a4e76258b598c10c2ee6bf6bf67c9543c45201a23c0ab215478182ceab1666c
 - kind: project-relative
   target: claude
@@ -402,8 +403,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:a0344a908cee57bb9c6ab78f7c6cfb096184830f9fc93fb363b7af81c08bd87f
 - kind: project-relative
   target: claude
@@ -411,8 +412,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:3596bb305ccd104e9757628ba8a1a3c370d7e00d7a6230971de2c6b2959fe888
 - kind: project-relative
   target: claude
@@ -420,8 +421,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:22eea1b78fa24172cef78d095c4387904a643f74fac768d87d2e7ab460a58a88
 - kind: project-relative
   target: claude
@@ -429,8 +430,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:41cf0470caad6781d5202d9c7d65599c9b5a27ea839c41634a4d4c21ee70a582
 - kind: project-relative
   target: claude
@@ -438,8 +439,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:e43405c4d6e392ecc6e81b592a8b2553770499cb5fc1db69630fab649ea4bc79
 - kind: project-relative
   target: claude
@@ -447,8 +448,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:29d607a241be0357e4779b7e45fffd56b92bfe2936b578620d71fb598979ddd9
 - kind: project-relative
   target: claude
@@ -456,8 +457,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:cb7da21bf61e76502d27a0bca766f3f863cf4ade35237990b0b45508dad646ed
 - kind: project-relative
   target: claude
@@ -465,8 +466,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:8dc32519a515c0098c494dd0c25949acfa869d22be6d2669603922b28303dede
 - kind: project-relative
   target: claude
@@ -474,62 +475,62 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:9d98712b4af96843fbc4e72c57711e274be80537733e9078847767d1a786e197
 - kind: project-relative
   target: claude
-  value: .claude/hooks/ralfskills/hooks/scripts/block-bare-git-add.sh
+  value: .claude/hooks/Regelwerk/hooks/scripts/block-bare-git-add.sh
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:6ebdba67486a808132f9cca21b1d9421b391c8d3171642cb176815c4a8efdd71
 - kind: project-relative
   target: claude
-  value: .claude/hooks/ralfskills/hooks/scripts/block-destructive-git.sh
+  value: .claude/hooks/Regelwerk/hooks/scripts/block-destructive-git.sh
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:fd52f3c554cf291332a52036f950d1610cbcba2fdc9685ec7ebd95f54288fa3b
 - kind: project-relative
   target: claude
-  value: .claude/hooks/ralfskills/hooks/scripts/block-hook-bypass.sh
+  value: .claude/hooks/Regelwerk/hooks/scripts/block-hook-bypass.sh
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:75b11d8b857498879a19f9bd8fbf094cfbd83abe41b6f2947f31ea662f905d9d
 - kind: project-relative
   target: claude
-  value: .claude/hooks/ralfskills/hooks/scripts/block-python-file-write.sh
+  value: .claude/hooks/Regelwerk/hooks/scripts/block-python-file-write.sh
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:80c9900a313d614b06103ff4fd26d9c2ca467159f9a0fdc0adcd615f61ea4351
 - kind: project-relative
   target: claude
-  value: .claude/hooks/ralfskills/hooks/scripts/git-command.sh
+  value: .claude/hooks/Regelwerk/hooks/scripts/git-command.sh
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:fcae1cfa1a2e9dd72486e5213f68e0d66977a4479e69c22f3480c6f220f41054
 - kind: project-relative
   target: claude
-  value: .claude/hooks/ralfskills/hooks/scripts/hook-command.sh
+  value: .claude/hooks/Regelwerk/hooks/scripts/hook-command.sh
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:ca2964f8001c9cecf1fc1280e4afeb6a6c369efb5b9a4c653c33f940090d91ed
 - kind: project-relative
   target: claude
@@ -537,8 +538,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -546,8 +547,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:dc99a1a6233e2c804bbe04977c1973f52ef4eed9f5998ca8fa5805a455e2340e
 - kind: project-relative
   target: claude
@@ -555,8 +556,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -564,8 +565,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -573,8 +574,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:b7cd943644a31a34166d0d7e157d7d8ff388c14084ddd0c9c7881b60bbca799e
 - kind: project-relative
   target: claude
@@ -582,8 +583,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:41f3398cb3e7b92986eb68c3cb2de5a1d5fab9efa390b9bc83c25ed1434ddac2
 - kind: project-relative
   target: claude
@@ -591,8 +592,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:df0b05da3346d4281f4c7af47ee38236d5c4c23d1d63638a14d753eb1df44cf3
 - kind: project-relative
   target: claude
@@ -600,8 +601,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:a11f496a12f68505cdaa779a78905e9e9f3c39608bedac3021c9b0f16bf8712f
 - kind: project-relative
   target: claude
@@ -609,8 +610,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:3ff4a1cc1dd5f1193858d40d4a81777c40561091aab82b897786a28f4b01c118
 - kind: project-relative
   target: claude
@@ -618,8 +619,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:59208ab1bdbd9c154127f4789d73fc42fea167bab59d33771d60ae854e88e807
 - kind: project-relative
   target: claude
@@ -627,8 +628,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:20329bd6185b010610c68d62c46d725933eb6db3e98b5d8326216617bd8d676d
 - kind: project-relative
   target: claude
@@ -636,8 +637,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:b85ce090f41b4c5a352e270361ed56f1ddd2c37a9964af0b08ab71c7a4ceb4ab
 - kind: project-relative
   target: claude
@@ -645,8 +646,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -654,8 +655,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:6cf3e776dfdb78837a7eb8626fd60c5018154b2d578ef740661a31878d7fd5ac
 - kind: project-relative
   target: claude
@@ -663,8 +664,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -672,8 +673,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:bc591f19d337a2aa9d7a8d4152dd70ada5ac638424c825c9ef2e497f28c11ab3
 - kind: project-relative
   target: claude
@@ -681,8 +682,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -690,17 +691,17 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
-  content_hash: sha256:c86379162a19c4df08d63701975975dc40d8cc7cf47521e6117c7f997eea23e4
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
+  content_hash: sha256:d732753c995a5d72e020fa979947c3db1294f6d3c6641251b1a76cecab363f9b
 - kind: project-relative
   target: claude
   value: .claude/skills/r-github-pipeline/container.mk
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:f71ee64ae0e5c49b0d5628b57765e3dd17a2cc1368cf846019a39d507d75f419
 - kind: project-relative
   target: claude
@@ -708,8 +709,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:22b6d74dd14667067890a5d8528c665a3fa148031082926b6b7fd746d2e05c58
 - kind: project-relative
   target: claude
@@ -717,8 +718,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:6ca5053f9ab9f8d316cb4746bb38c7bbf9249ab72ff1dfd0e73284bfe5ebcb10
 - kind: project-relative
   target: claude
@@ -726,26 +727,26 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
-  content_hash: sha256:3db061e0289c7872110191ff350f22e9f132d4e2dcfe5bc773d241352af5ae2c
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
+  content_hash: sha256:63f2ee3c47f46a733449655c6652ad958800c66e2769417a048a81783499d42e
 - kind: project-relative
   target: claude
   value: .claude/skills/r-github-pipeline/references/ports.md
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
-  content_hash: sha256:a5b6991b73abe5abc6362fac3a346de4c8bd74169adf3d072b14fdf50d96d24a
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
+  content_hash: sha256:3ea09231865e443ad516664a8cefe8994523577e268f00df1986166505538ce9
 - kind: project-relative
   target: claude
   value: .claude/skills/r-github-pipeline/references/setup-files.md
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:fffee10d7c4ccdda297bcc1b4770cc0622b45f2be6b24b888397609026059608
 - kind: project-relative
   target: claude
@@ -753,8 +754,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:26a62f36f9c32c7bb5a8b023c391e6b107e98ff041a70119048f703182e9dba3
 - kind: project-relative
   target: claude
@@ -762,8 +763,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:ef9493fa077ca2e041f6451b6fc6c70008d6592ff83c3eaf59e66f0d402456fe
 - kind: project-relative
   target: claude
@@ -771,8 +772,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:87650c071eb99e80671ff91886838551dea668f890bff0aa4ca5e4117ddae84a
 - kind: project-relative
   target: claude
@@ -780,8 +781,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:3de665d96daea6e6ad359e59b17fc5d7d280dac49e9f6ed5626d7ecc74da6802
 - kind: project-relative
   target: claude
@@ -789,8 +790,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:75e455b37d6c3a8028ab0ad3f66dc8fa8f422b79a9d40a8bbfe2ecb7252a500e
 - kind: project-relative
   target: claude
@@ -798,8 +799,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:3786fff92e85efa46b2a524ef13f1c8d92e417394c12e086fe8641430566b9b2
 - kind: project-relative
   target: claude
@@ -807,8 +808,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:e7ecbaebbeeb90d240710e87572ac5284d22f866c8ae44c11e8d30a117284be7
 - kind: project-relative
   target: claude
@@ -816,8 +817,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:73c92c5c1c5732910ab1b06d45b3b0b52d1a1ed4cb0f4649e79e059223f7f823
 - kind: project-relative
   target: claude
@@ -825,8 +826,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:b1bf35b372325eebfa92b7c0d4a9292320a8b2e18dc79558b14c1dbd4dc29fb8
 - kind: project-relative
   target: claude
@@ -834,8 +835,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:dd1c50ff4e0d103d8a08baf360b1690f828be3ef1ebfd10505e59a0f5fe755ea
 - kind: project-relative
   target: claude
@@ -843,8 +844,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:f87cefc60e7a29b31fdac84ee03b5b3d5b005189dbe7b8e26878e1270b363dd3
 - kind: project-relative
   target: claude
@@ -852,8 +853,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:e5a43efd7049f0a820dccedbce0fe484f08855115d35125d5d58382281d079ff
 - kind: project-relative
   target: claude
@@ -861,8 +862,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:e0974bc39071088dbaeeb80d30ae6a0d4c6399e61d2d141de894edb576e1d6b0
 - kind: project-relative
   target: claude
@@ -870,8 +871,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:95d54bd14f149429f4d06f2c1800570e46e1bd8e118d240d01ebaf7d495a5ec0
 - kind: project-relative
   target: claude
@@ -879,8 +880,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:4c3585a0881f370b29b7c6e44b83f5d0c640b9e3bd3b4a9616d2e0300353540c
 - kind: project-relative
   target: claude
@@ -888,8 +889,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:bb2880bbc00e538080d926b429ce1febcbf90d6ba759f91951cab73b5d99336f
 - kind: project-relative
   target: claude
@@ -897,8 +898,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -906,8 +907,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:9cf25876f849f95a473639bb4f83fca90d4d23a148660b7215d21a4168b6807f
 - kind: project-relative
   target: claude
@@ -915,8 +916,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:2fc6ac9cfaf4618eb3e84e2f901ce52ece428d859ed02bce6d0b9184a3c4b45f
 - kind: project-relative
   target: claude
@@ -924,8 +925,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:a878a680ee7030542e51218bdea6ec63275c8112e8d9eed421c0e349d0d5d43e
 - kind: project-relative
   target: claude
@@ -933,8 +934,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:02a6d24d6d309630023a9adf77680a3ad93846f39264fffc9f55dc5c7ae15b78
 - kind: project-relative
   target: claude
@@ -942,8 +943,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:b13aee0425968e8334e485d3cb1c3369ab265c15732a2b6da484cdb256ab4bcd
 - kind: project-relative
   target: claude
@@ -951,8 +952,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:a3953706fd2f89a67c7c491f035ee7eef4cc39c3767d796031ee48f1f423522f
 - kind: project-relative
   target: claude
@@ -960,8 +961,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:a43ba13a6ec6d633190f1ae4c249ec7bddd4dc8d2d92fdadd17095db11bf4e46
 - kind: project-relative
   target: claude
@@ -969,8 +970,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:6cbf3cf6792c36613d596ee07d2b8d7513bf49b3a64c8413ef635a3650be4b9a
 - kind: project-relative
   target: claude
@@ -978,8 +979,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:560659cb38a6553c64bf2998e78e2d98be21bea15bcd4d8291c6968223912953
 - kind: project-relative
   target: claude
@@ -987,8 +988,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -996,8 +997,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:28991e4588203af9d41eadd4e42c142ab36343ce444b155c552b3eb1b632ff65
 - kind: project-relative
   target: claude
@@ -1005,8 +1006,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -1014,8 +1015,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:10c72b6cb59813a5a5752828af8acac1419eafbdc45e4f162bf66a541ffa9a8b
 - kind: project-relative
   target: claude
@@ -1023,8 +1024,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:5143f5fbafcbcb364e87c528519f4b385607fe6a22cba343fc7300e99f955e26
 - kind: project-relative
   target: claude
@@ -1032,8 +1033,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -1041,8 +1042,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:119792bfd26f995d5019c022f46ca7ab97d8f80d29ab98f3bc75c07a46a317d0
 - kind: project-relative
   target: claude
@@ -1050,8 +1051,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -1059,8 +1060,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:3243af331a3ed7a355946184f91590cbfeb3ee5671a8490447bbee8f6c65e5ea
 - kind: project-relative
   target: claude
@@ -1068,8 +1069,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -1077,8 +1078,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:a6fb4a0fb1b294aa6bfd09471c965f94fa1052bfa8a710acd80bf63c2873b4a6
 - kind: project-relative
   target: claude
@@ -1086,8 +1087,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -1095,17 +1096,17 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
-  content_hash: sha256:8d3daa264da9334078b6c46c61dadd41518d17a427b002a57e8a5cb810645268
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
+  content_hash: sha256:e11f71f0a3e3b04c8f91339493684ced18a79dd21c6e074d16e136f2ddac7fbf
 - kind: project-relative
   target: claude
   value: .claude/skills/r-project-report/references/report-contents.md
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:4291a100745c4418504686fa6206c516193a6ed90931b9882acfa96ef6e5a591
 - kind: project-relative
   target: claude
@@ -1113,8 +1114,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:354e15240e95387228ca4ddd924c36331c867dee3faa11690863ab3cc2bf1bd5
 - kind: project-relative
   target: claude
@@ -1122,8 +1123,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:be3602c9ad8e79efa289cd0245d61a3dec916fb86e3c8fa673aae72dd6a81304
 - kind: project-relative
   target: claude
@@ -1131,8 +1132,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:0f7afe55e38cbe4c17251b46631d5f671cb183c4a6033fe158f968970543d514
 - kind: project-relative
   target: claude
@@ -1140,8 +1141,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:1c92e00c6cd7a8d92f60f012bb80f214be0ee366c4f2435c7bb4a77e53db2283
 - kind: project-relative
   target: claude
@@ -1149,8 +1150,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:99fa9b93cd159bf99442b5d757f3a1bafb32c98d8af4e9a01a4b72df9ed349b4
 - kind: project-relative
   target: claude
@@ -1158,8 +1159,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:9982675afebd575de4798f6e8ee966d2ad2934f4f2372502023ea6ab6869c27f
 - kind: project-relative
   target: claude
@@ -1167,8 +1168,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:83f5e6a5a3a2b89d60924019e242a1eca086fd281104313b20df98470400582d
 - kind: project-relative
   target: claude
@@ -1176,8 +1177,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:f0e48cf618f56016b292d6a87f99978f7dd79cdafe0620406f4009e27f7526ac
 - kind: project-relative
   target: claude
@@ -1185,8 +1186,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:2877e40d5c3c6dbf84a0337323c3721b6fbd83e14bf0a4aa20c540897a080615
 - kind: project-relative
   target: claude
@@ -1194,8 +1195,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:7f4818cf51908b49180ec7250f3b729c031c9ba14b3ce6e41a93048df2ca6689
 - kind: project-relative
   target: claude
@@ -1203,8 +1204,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:0db5fa6e977d471f931fa40b105dcb7d24e9ae57226f30267c38e7039e847fe2
 - kind: project-relative
   target: claude
@@ -1212,8 +1213,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:8004507d7ffce4f2aa4d613e4a97a581daccbbccd4e2a8c8389d0bb4596bb850
 - kind: project-relative
   target: claude
@@ -1221,8 +1222,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:9dbfe387d1bae49270ac127c219c31ad1db34ef1a3e42b37cae37f3a08ba5fc7
 - kind: project-relative
   target: claude
@@ -1230,8 +1231,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:a140d9db3cbed04634f9d9e01b0440afb8ba4bdef6991626f0945a271e1f4551
 - kind: project-relative
   target: claude
@@ -1239,8 +1240,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:5a008519aa64f483325c9d4ad5d409e55aff45d697bfc9c424e6ad3a9bbb5cba
 - kind: project-relative
   target: claude
@@ -1248,8 +1249,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -1257,17 +1258,17 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
-  content_hash: sha256:dd0ab4f2ae0226b87d678b2f569440b82b1a5ccab60cd106d238fe2f5c9cc55d
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
+  content_hash: sha256:2617cfc71e06fb5ca18bfcda53121e4cf40a8dfa8a274e056caacbfb89692c16
 - kind: project-relative
   target: claude
   value: .claude/skills/r-project-setup/check-docs.mk
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:9f08fef2ab0f097e6bfa288fef3b2dcdccc9b94234c0175a2e7c6b060775e1c5
 - kind: project-relative
   target: claude
@@ -1275,8 +1276,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:5e48578e69ac75d38445c35a44a1f297bb3d99d2c6f21b52dce6c714fe7c4d06
 - kind: project-relative
   target: claude
@@ -1284,8 +1285,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:b376687c8d93c314a7a923ae1cefeaeb34c13599724f06050f91fac96924a236
 - kind: project-relative
   target: claude
@@ -1293,8 +1294,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:1cbd2a3d02a44b32887bdb2fca8c282551c8b5f396f45d95f0e0373dce51bc6d
 - kind: project-relative
   target: claude
@@ -1302,8 +1303,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:dbd002afed4f42643c7518eab7d6dd439f38c99fd66c59ac90d1f445b3c0974b
 - kind: project-relative
   target: claude
@@ -1311,8 +1312,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:6499a2cbd7a2951b302b2380ed278a37064ba3639da676cff160738fb892fc76
 - kind: project-relative
   target: claude
@@ -1320,8 +1321,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:32f12f6ef042a3c7260715a9557069573732e87f68cbf68e8d4b176e0f70b21b
 - kind: project-relative
   target: claude
@@ -1329,8 +1330,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:544c9b1321e537cac5d6b3ba9af2a43cb508b773518a6a645e5119ed6872f22b
 - kind: project-relative
   target: claude
@@ -1338,17 +1339,17 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
-  content_hash: sha256:3b1d97f860dc9f6040b12b9c5b0c104844f63822a48c77d8e25b0d94daf8bd38
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
+  content_hash: sha256:2959e6277e37ee2350d2fcb54608bfb3fecf52f951298b1b95022c0883a5552b
 - kind: project-relative
   target: claude
   value: .claude/skills/r-project-setup/references/paths-and-shipment.md
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:723e21fd8d24eb614d36fcbcdf0fdf48f11bde9ef811b2668bdb2db579393be6
 - kind: project-relative
   target: claude
@@ -1356,8 +1357,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:e5058e43bcf0b251c4e9a52336d8995aa0f10056cb9136fe757666de4920c921
 - kind: project-relative
   target: claude
@@ -1365,8 +1366,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:91531bc9bd1667a13c453cd46e0a9927c71aef884fd75508046ba61719dda399
 - kind: project-relative
   target: claude
@@ -1374,8 +1375,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:f93f89e50fc7b9248b583cdfed0a29e4a8ed9cae951a317225876db36d3f4c30
 - kind: project-relative
   target: claude
@@ -1383,8 +1384,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:4c9a669c2531d66893084faa7f4eceb96807e5d31cbbac3e8962394f4fb83504
 - kind: project-relative
   target: claude
@@ -1392,8 +1393,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:4e3bef94c3329c0d546dc9e67931d3ed49f38c57cd8e3a3ce99c9ef2cb422a7a
 - kind: project-relative
   target: claude
@@ -1401,8 +1402,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:3e90b16f62a8af7d749046083ce40e60979bd4f66defec2175b1c1f4ee8d606f
 - kind: project-relative
   target: claude
@@ -1410,8 +1411,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:92fcdb3b5ba22a605e23356db892e1da85169598b007b3972fb889db5fba0a1b
 - kind: project-relative
   target: claude
@@ -1419,8 +1420,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:4a8083d9c0bdaecad792ea28932aabe0c58807c0b2c0a38263a2c473bc3cce7e
 - kind: project-relative
   target: claude
@@ -1428,8 +1429,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:dfea117a4b3b001ef50438e9debc9792490dc86e277a4573e6ab423b844c1fab
 - kind: project-relative
   target: claude
@@ -1437,8 +1438,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:561f224dd1214142bb2acca1bfc36c80a8473c9f857f156deeee5b385112fecd
 - kind: project-relative
   target: claude
@@ -1446,8 +1447,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:d15199a7e3eb5a31e93dfe5e7f8217d2bfbae407886c3c12e0b933efd1419bff
 - kind: project-relative
   target: claude
@@ -1455,8 +1456,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:12901c72d1b624f165ffc7f77b7db9b93867b48f7ea92f2b635e694e573e9c59
 - kind: project-relative
   target: claude
@@ -1464,8 +1465,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:434cdd51b9355bdcbbb26f0e2843006794f67125f14ec68d2396d65d48c0ce54
 - kind: project-relative
   target: claude
@@ -1473,8 +1474,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:3a10432b35dc1aed221788c7a89c311545edb11f1a52f9aa9fe1f9dd17609fba
 - kind: project-relative
   target: claude
@@ -1482,8 +1483,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:35e96e0cd16f0a313563c1b9dbb17730370c8d5d34e4ea85188e6260dca9f807
 - kind: project-relative
   target: claude
@@ -1491,8 +1492,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:16376deb0587eee28ad81a9c8f34a6586f8b49d380b5810fa1bc41eed4a86085
 - kind: project-relative
   target: claude
@@ -1500,8 +1501,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:35e89d019520ca5fa568824bffc7f193862b086210498957ff753a1d17a35f96
 - kind: project-relative
   target: claude
@@ -1509,8 +1510,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:4fac34e7d5382abf1acfcac0b0562ba6a563f0255d1e249a483ebedccde79623
 - kind: project-relative
   target: claude
@@ -1518,8 +1519,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -1527,8 +1528,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:e0bca7d03f011d9a10cf4739bfab3183630f9b3f53670492f8d8f468db455d00
 - kind: project-relative
   target: claude
@@ -1536,8 +1537,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:57b78672bc576eaa93ef04f72addc82588fe28099c0931047a6a25f569f77925
 - kind: project-relative
   target: claude
@@ -1545,8 +1546,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:1cb27ad70c42d8914d1685bea860f707f3e5c72ad3944b84260acc2df93172e9
 - kind: project-relative
   target: claude
@@ -1554,8 +1555,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:7c54e215ed6db8d8380d0e50c48ea6dfe4bcf150012e625bf8f2448d3f328f73
 - kind: project-relative
   target: claude
@@ -1563,8 +1564,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:a971fd3a846195974f59504b8a59567614c7c975b05a45568267afa7c503514b
 - kind: project-relative
   target: claude
@@ -1572,8 +1573,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:205dfb3b2aa1f19b97a96fab08efeb23c6482e3b8dcfc1f9ad03b5c02397ea4b
 - kind: project-relative
   target: claude
@@ -1581,8 +1582,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:19f5c16262a26792b6c3a5d2bb0349d435609ba0c64a17e36e744cdeec68bb91
 - kind: project-relative
   target: claude
@@ -1590,8 +1591,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:a8136d55d06b47b6d8836cf381907aaec8733cdf8c27a637df05f8a4eef0bfb3
 - kind: project-relative
   target: claude
@@ -1599,8 +1600,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -1608,8 +1609,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:8725fa64cac47732a8a1d3aa48d4d3019ddf609ba31722b796ebae5192ce2872
 - kind: project-relative
   target: claude
@@ -1617,8 +1618,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:24ebdf6fa75f8c1eaa27bec4b07da34ad408ce161eea12766e100d7c8f57897e
 - kind: project-relative
   target: claude
@@ -1626,8 +1627,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:c99e150587a04b2de74cbd7e803b04355592172ed115544ab927528bf1a2d3b0
 - kind: project-relative
   target: claude
@@ -1635,8 +1636,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:9598e9e03416c3200a827f24d0dec08f3397bcee414f0f309189630a8c231ad3
 - kind: project-relative
   target: claude
@@ -1644,8 +1645,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:a4060753c52551e2eff99ff08d9b0060de0d45503fe76124bc9a8bbda6600dc9
 - kind: project-relative
   target: claude
@@ -1653,8 +1654,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:aa2cee4f4d0a39e6c31c6f9ef5a6360145da41421f8a819e61d877d33986bd77
 - kind: project-relative
   target: claude
@@ -1662,8 +1663,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:f56355a3426895238c34eef9b1b9a20b997840ca42b54aa1db2a058dca4c6a1e
 - kind: project-relative
   target: claude
@@ -1671,8 +1672,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:c934412825d074b6d48e6b797c17623daba1b289cd7914e52b23e7c5aeef7d49
 - kind: project-relative
   target: claude
@@ -1680,8 +1681,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:5b84c5bb5073231dd289bdf68b776a8e8296af2efab1cd460554e984d1403590
 - kind: project-relative
   target: claude
@@ -1689,8 +1690,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:9051b2e4be3c4abb3fc266e57f5edf7ad0fa69e43d53b6de14dd9176f4b900dc
 - kind: project-relative
   target: claude
@@ -1698,8 +1699,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:df7625f7cc3a92661d32345d6910de0e71725e3656e3567f427d9b74e66355b3
 - kind: project-relative
   target: claude
@@ -1707,8 +1708,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:f72dcaf8cb91f731e55646986aeede3d19e38500bb98f2c74a7cc651237f7dca
 - kind: project-relative
   target: claude
@@ -1716,8 +1717,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:56061aeae95f1b15b0432142dcdf355d0f89c0cc6decf371f49cb97a5364358d
 - kind: project-relative
   target: claude
@@ -1725,8 +1726,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:7dfbd418be2a71d2b4dc93420e053a4a8050a2f090e5f040cdbf3f8b634ff9b7
 - kind: project-relative
   target: claude
@@ -1734,8 +1735,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:143784cab18eac3b252c93166f595b7bc17c08b00da065c175024b17f5c9aa88
 - kind: project-relative
   target: claude
@@ -1743,8 +1744,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:ecaced7c645bda21c1804709a0fb17f284ac0ffd0a4ce87b4bd3060bcc2b8af0
 - kind: project-relative
   target: claude
@@ -1752,8 +1753,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:427e641ee06eed644356e7381bba29fdc737025940daed6995754a678c8d8a0e
 - kind: project-relative
   target: claude
@@ -1761,8 +1762,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:d7b2e7254084ac118ef3bc90565944c0b76bf98fd5db24a013788d0ae1146963
 - kind: project-relative
   target: claude
@@ -1770,8 +1771,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:db626e51553447eb5b3a1d099124007da6d95e20e77903a6aee3ac60a4c11a24
 - kind: project-relative
   target: claude
@@ -1779,8 +1780,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:24207f38198d9c95973a7357acb63fdbe853d4b5e735f1aaca7d0526b08baf32
 - kind: project-relative
   target: claude
@@ -1788,8 +1789,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:b12e19e056772bd8561611d2e57e8bd13cf09d5298c2f4d1d00ee9ea8b232232
 - kind: project-relative
   target: claude
@@ -1797,8 +1798,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:2d5855f6259e8b38f9447e5c3f26dc5fced3c6c8c1d5cd996cfb61d9951de384
 - kind: project-relative
   target: claude
@@ -1806,8 +1807,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:5b8497879cef6382ed4945d24a12ec4a7bd3e9628075229230e0e85b67f0bcf4
 - kind: project-relative
   target: claude
@@ -1815,8 +1816,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:8daea92867858acf02451ba5f6478c61f1ce96a6cd950c9c6f5d7ac925198a26
 - kind: project-relative
   target: claude
@@ -1824,8 +1825,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:8f6736b092e419a7dfcad533ed07f590481527426614725f75b1db276bffb811
 - kind: project-relative
   target: claude
@@ -1833,8 +1834,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:c94443d26ffc52cc71b5c14aa63c67bb3bb521135cea658c64cdf72d0816907d
 - kind: project-relative
   target: claude
@@ -1842,8 +1843,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:7b1cf929876ac03e0ac8f6beeac114fce4ff4c04dd4b096c059693f39c42ce64
 - kind: project-relative
   target: claude
@@ -1851,8 +1852,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -1860,8 +1861,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:2cac2e78a7585904ef6953c7b28b4adc0b6571f63c56bce6290ab2a4445ad591
 - kind: project-relative
   target: claude
@@ -1869,8 +1870,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -1878,8 +1879,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:c4a146a0fb2c8bfda4377dee28861aa898a79c9f5a3b677115619310ace4515c
 - kind: project-relative
   target: claude
@@ -1887,8 +1888,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:fca00b4016bdf99cd00b83c91a371c0fc6ee40c4c48de1198d4811d38876c41c
 - kind: project-relative
   target: claude
@@ -1896,8 +1897,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -1905,8 +1906,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:197db3fe25c066b32f6a45bfca25c02957b63e03b21b43d3fb2ca04b083584b3
 - kind: project-relative
   target: claude
@@ -1914,8 +1915,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -1923,8 +1924,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:96b37a793ad0bb3a1bee56eb81807c0191e899751086010031ee1048e5738240
 - kind: project-relative
   target: claude
@@ -1932,8 +1933,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:4c0fdfd5a9da2b2d96d78391023c3cb6cd4da4da4f90818e658c46fd1e3e9179
 - kind: project-relative
   target: claude
@@ -1941,8 +1942,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:0130d7b5625558fd7183e2016e655698274fb2e3a03c4b52adef92835a44e63c
 - kind: project-relative
   target: claude
@@ -1950,8 +1951,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:f656ee95979b1736b4f6f0f9dad1ec0c1822df1185442479db615d6b2d561450
 - kind: project-relative
   target: claude
@@ -1959,8 +1960,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:429642e60b7c6add930c387b42944b783b0620d8989771f8f5573728b8f6b9af
 - kind: project-relative
   target: claude
@@ -1968,8 +1969,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:3c474b688c5c001775ce933bd5611def50088765ab311c2d6d298c93c8558693
 - kind: project-relative
   target: claude
@@ -1977,8 +1978,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -1986,8 +1987,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:7c02c43fb4629a017852c18fc6623d174b8e1e538e3f4f729dd56cf04a37b2d1
 - kind: project-relative
   target: claude
@@ -1995,8 +1996,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:3414cb7c4a1325f6b5bdd8964f90c633c985ea32b936aa35ed52ef28c4b76216
 - kind: project-relative
   target: claude
@@ -2004,8 +2005,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -2013,8 +2014,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:d4e877d892feba1bc6d616be3aef31559730bff05a94e887fe90d460b6eb2d6b
 - kind: project-relative
   target: claude
@@ -2022,8 +2023,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:ed50761d096ae7e2b8f65888d7b76fc64a3cde0224d736f4f9b3fe453447c7ea
 - kind: project-relative
   target: claude
@@ -2031,8 +2032,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -2040,8 +2041,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:6e321d7f6d44a051b88f04521e07cba612a9875ba250202c766c5cdb817c2b1f
 - kind: project-relative
   target: claude
@@ -2049,8 +2050,8 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: null
 - kind: project-relative
   target: claude
@@ -2058,6 +2059,6 @@ deployments:
   runtime: null
   scope: project
   owners:
-  - rbe/ralfskills
-  active_owner: rbe/ralfskills
+  - rbe/regelwerk
+  active_owner: rbe/regelwerk
   content_hash: sha256:6df8435d1e20099067232fd761efdb574918abb23b6c56d0cd84110ac7ebbca5
