@@ -973,7 +973,8 @@
           }
         ],
         "total": 1,
-        "unread": 0
+        "unread": 0,
+        "updating": false
       },
       "valid": true
     },
@@ -1122,7 +1123,8 @@
           }
         ],
         "total": 1,
-        "unread": 0
+        "unread": 0,
+        "updating": false
       },
       "valid": false
     },
@@ -1142,7 +1144,8 @@
             "kind": "video"
           }
         ],
-        "unread": 0
+        "unread": 0,
+        "updating": false
       },
       "valid": false
     },

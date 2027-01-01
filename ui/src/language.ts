@@ -127,8 +127,8 @@ const TEXTS = {
     noMatch: "No file matches the search and the type.",
     creatorUnknown: "Creator not known",
     namesUnread:
-      "reelbox still reads the titles and creators of {count} files. The search can miss some of them.",
-    searchAgain: "Search again",
+      "reelbox still reads some titles and creators. The search finds more files as it goes on.",
+    listUpdating: "reelbox checks the downloads folder for changes.",
     shownFiles: "{shown} of {total} files",
     showMoreFiles: "Show more files",
     openDownload: "Open {title}",
@@ -270,8 +270,8 @@ const TEXTS = {
     noMatch: "Keine Datei passt zur Suche und zum Typ.",
     creatorUnknown: "Ersteller nicht bekannt",
     namesUnread:
-      "reelbox liest noch die Titel und Ersteller von {count} Dateien. Die Suche findet einige davon vielleicht nicht.",
-    searchAgain: "Erneut suchen",
+      "reelbox liest noch einige Titel und Ersteller. Die Suche findet dabei weitere Dateien.",
+    listUpdating: "reelbox prüft den Download-Ordner auf Änderungen.",
     shownFiles: "{shown} von {total} Dateien",
     showMoreFiles: "Weitere Dateien zeigen",
     openDownload: "{title} öffnen",

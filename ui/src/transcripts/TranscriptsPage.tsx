@@ -100,7 +100,11 @@ function TranscriptList({ t }: { t: Translate }) {
           <p className="reelbox-note">{t("modelMissing", { model })}</p>
         )}
         <FirstMedia media={media} loading={t("loadingMedia")} t={t} />
-        {sounds?.length === 0 && <EmptyState>{t("noMedia")}</EmptyState>}
+        {sounds?.length === 0 && (
+          <EmptyState>
+            {t(media.updating ? "listUpdating" : "noMedia")}
+          </EmptyState>
+        )}
         {sounds && sounds.length > 0 && (
           <ul className="reelbox-list reelbox-media">
             {sounds.map((item) => (

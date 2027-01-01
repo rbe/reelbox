@@ -370,7 +370,6 @@ class VanishingFileTests(unittest.TestCase):
         today = date.today()
         found = {}
         calls = {
-            "media": lambda: MediaCatalog(self.downloads).page()["items"],
             "timeline": lambda: library.timeline(self.downloads, today, today),
         }
         for key, call in calls.items():
@@ -1085,7 +1084,8 @@ class PodApiTests(unittest.TestCase):
         self.assertEqual(status, 404)
         status, payload, _ = self.call("GET", f"/media?path={long}.mp4")
         self.assertEqual(
-            (status, payload), (200, {"items": [], "total": 0, "unread": 0})
+            (status, payload),
+            (200, {"items": [], "total": 0, "unread": 0, "updating": False}),
         )
 
     def test_a_control_character_in_a_program_argument_is_400(self):

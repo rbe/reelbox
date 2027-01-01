@@ -280,8 +280,8 @@ class Service:
     def __init__(self, folders: Folders, token: str) -> None:
         self.folders = folders
         self.token = token
-        self.jobs = JobQueue(timeout=timeout_seconds)
-        self.media = MediaCatalog(folders.downloads)
+        self.media = MediaCatalog(folders.downloads, folders.media_index)
+        self.jobs = JobQueue(timeout=timeout_seconds, finished=self.media.look_again)
 
 
 def service_from(env: dict[str, str]) -> Service:
@@ -963,6 +963,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"reelbox-http downloads folder {folders.downloads}", flush=True)
         print(f"reelbox-http config {folders.allowed_hosts.parent}", flush=True)
     print(f"reelbox-http listening https://{host}:{port}", flush=True)
+    service.media.look()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
