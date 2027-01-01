@@ -37,6 +37,7 @@ describe("the Transcripts page", () => {
             { ...item, path: "b.mp3", title: "b", transcript: false },
           ],
           total: 2,
+          unread: 0,
         },
       },
       "GET /models": { body: models },
@@ -59,7 +60,7 @@ describe("the Transcripts page", () => {
 
   it("offers a model download that names the host, and no transcript without the model", async () => {
     const calls = fakeApi({
-      "GET /media": { body: { items: [item], total: 1 } },
+      "GET /media": { body: { items: [item], total: 1, unread: 0 } },
       "GET /models": { body: models },
       "POST /jobs/model": { status: 202, body: { id: "c".repeat(32) } },
     });
@@ -91,7 +92,7 @@ describe("the Transcripts page", () => {
 
   it("finds transcripts by their words", async () => {
     fakeApi({
-      "GET /media": { body: { items: [item], total: 1 } },
+      "GET /media": { body: { items: [item], total: 1, unread: 0 } },
       "GET /models": { body: models },
       "GET /search?q=hello%20world": {
         body: {
@@ -120,7 +121,7 @@ describe("the Transcripts page", () => {
 
   it("says when the downloads folder is empty", async () => {
     fakeApi({
-      "GET /media": { body: { items: [], total: 0 } },
+      "GET /media": { body: { items: [], total: 0, unread: 0 } },
       "GET /models": { body: models },
     });
     render(<TranscriptsPackagePage apiBase="/api" />);
@@ -129,7 +130,7 @@ describe("the Transcripts page", () => {
 
   it("asks for no image, because Whisper transcribes only video and audio", async () => {
     const calls = fakeApi({
-      "GET /media": { body: { items: [], total: 0 } },
+      "GET /media": { body: { items: [], total: 0, unread: 0 } },
       "GET /models": { body: models },
     });
     render(<TranscriptsPackagePage apiBase="/api" />);
@@ -143,7 +144,7 @@ describe("the Transcripts page", () => {
     const observer = vi.fn();
     vi.stubGlobal("IntersectionObserver", observer);
     fakeApi({
-      "GET /media": { body: { items: [item], total: 2 } },
+      "GET /media": { body: { items: [item], total: 2, unread: 0 } },
       "GET /models": { body: models },
     });
     render(<TranscriptsPackagePage apiBase="/api" />);

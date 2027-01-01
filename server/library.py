@@ -9,7 +9,6 @@ from __future__ import annotations
 import errno
 import importlib.util
 import os
-import re
 import stat
 import urllib.parse
 from datetime import date, datetime
@@ -17,6 +16,7 @@ from functools import cache
 from pathlib import Path, PurePosixPath
 from types import ModuleType
 
+from server.media_label import MediaLabel, file_title
 from server.origin import record_origin
 from server.subsystem import REPO_ROOT
 
@@ -24,8 +24,6 @@ MAX_HITS = 20
 #: The most items of GET /timeline (rule 14 of rbe/orgme-contract).
 MAX_TIMELINE_ITEMS = 200
 SNIPPET_CHARS = 160
-#: The most items of one answer of GET /media, and the number without a limit.
-MAX_MEDIA_PAGE = 2000
 #: GET /search reads the transcripts of this many files, the newest ones.
 MAX_SEARCHED = 2000
 #: Suffixes of the video files. Every other suffix of MEDIA_SUFFIXES of the
@@ -98,8 +96,8 @@ def shown(downloads: Path, path: Path) -> str:
 
 
 def media_title(path: Path) -> str:
-    """The file name without its suffix and without the id in brackets."""
-    return re.sub(r"\s*\[[^\]]+\]$", "", path.stem) or path.stem
+    """The title that the file name alone gives."""
+    return file_title(PurePosixPath(path.name))
 
 
 def media_kind(path: Path) -> str | None:
@@ -151,33 +149,19 @@ def downloaded_files(downloads: Path, kinds: frozenset[str]) -> list[Path]:
     return [path for path, _info in listed_files(downloads, kinds)]
 
 
-def media_item(downloads: Path, path: Path, info: os.stat_result) -> dict:
+def media_item(
+    downloads: Path, path: Path, info: os.stat_result, label: MediaLabel
+) -> dict:
     kind = media_kind(path)
-    return {
+    item = {
         "path": shown(downloads, path),
-        "title": media_title(path),
+        "title": label.title,
         "kind": kind,
         "size": info.st_size,
         "modified": int(info.st_mtime),
         "transcript": kind != "image" and path.with_suffix(".txt").is_file(),
     }
-
-
-def media_page(
-    downloads: Path,
-    kinds: frozenset[str] = EVERY_KIND,
-    offset: int = 0,
-    limit: int = MAX_MEDIA_PAGE,
-) -> dict:
-    """At most limit files of kinds after the newest offset files, and the number of all."""
-    files = listed_files(downloads, kinds)
-    return {
-        "items": [
-            media_item(downloads, path, info)
-            for path, info in files[offset : offset + limit]
-        ],
-        "total": len(files),
-    }
+    return item | ({"creator": label.creator} if label.creator else {})
 
 
 def named_status(path: Path) -> os.stat_result | None:
@@ -188,14 +172,6 @@ def named_status(path: Path) -> os.stat_result | None:
         if exc.errno == errno.ENAMETOOLONG:
             return None
         raise
-
-
-def media_named(downloads: Path, raw: str) -> dict:
-    """The one media file that raw names, in the form of media_page; empty when it is gone."""
-    path = relative_media(downloads, raw)
-    info = named_status(path) if media_kind(path) else None
-    items = [media_item(downloads, path, info)] if info else []
-    return {"items": items, "total": len(items)}
 
 
 def downloaded_file(downloads: Path, raw: str) -> Path:

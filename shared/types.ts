@@ -651,17 +651,22 @@ export interface components {
         };
         MediaItem: {
             path: string;
+            /** @description The title of the post, or the first line of its text, or the file name. */
             title: string;
             /** @enum {string} */
             kind: "video" | "audio" | "image";
             size: number;
             modified: number;
             transcript: boolean;
+            /** @description Who made the post. Missing when it is not known. */
+            creator?: string;
         };
         MediaList: {
             items: components["schemas"]["MediaItem"][];
             /** @description The number of all files that match, also those outside this part. */
             total: number;
+            /** @description The number of files of these kinds whose title and creator reelbox still reads. Until then their path gives both, and q can miss them. */
+            unread: number;
         };
         Transcript: {
             path: string;
@@ -1222,6 +1227,8 @@ export interface operations {
                 limit?: number;
                 /** @description Only files of this kind. Repeat it for more kinds. Every kind when it is missing. */
                 kind?: ("video" | "audio" | "image")[];
+                /** @description Only files whose title, creator, channel, and file name together hold each of these words. Every file when it is missing. */
+                q?: string;
                 /** @description Only this file, relative to the downloads folder. The list is empty when the file is gone. The other parameters then do not count. */
                 path?: string;
             };

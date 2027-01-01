@@ -32,7 +32,8 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Lists the newest 2000 downloaded video, audio, and image files, newest first. "
             "The total counts every file. "
-            "Each item has its path, its kind, and whether it has a transcript."
+            "Each item has its path, its title, its creator, its kind, "
+            "and whether it has a transcript."
         ),
         "input": {"type": "object", "properties": {}},
         "method": "GET",

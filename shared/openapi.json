@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Reelbox",
-    "version": "1.8.0",
+    "version": "1.9.0",
     "description": "HTTP API of reelbox. The command routes run one ./reelbox command each and answer when it ends. The OrgMe routes follow contract version 4 of rbe/orgme-contract: GET /health, jobs for downloads, transcripts, and models, the list of allowed hosts, the media files, and the transcript search (docs/adr/ADR-2026-12-14-vyu.md). When ORGME_TOKEN_FILE is set, every route needs the bearer token. Requests do not carry cookies."
   },
   "servers": [
@@ -762,6 +762,16 @@
                   "image"
                 ]
               }
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only files whose title, creator, channel, and file name together hold each of these words. Every file when it is missing.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             }
           },
           {
@@ -1976,7 +1986,8 @@
             "minLength": 1
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The title of the post, or the first line of its text, or the file name."
           },
           "kind": {
             "type": "string",
@@ -1996,6 +2007,11 @@
           },
           "transcript": {
             "type": "boolean"
+          },
+          "creator": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Who made the post. Missing when it is not known."
           }
         },
         "required": [
@@ -2021,11 +2037,17 @@
             "type": "integer",
             "minimum": 0,
             "description": "The number of all files that match, also those outside this part."
+          },
+          "unread": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The number of files of these kinds whose title and creator reelbox still reads. Until then their path gives both, and q can miss them."
           }
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "unread"
         ]
       },
       "Transcript": {

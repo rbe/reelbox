@@ -36,6 +36,7 @@ from server.jobs import (
     scratch_folder,
     stop_group,
 )
+from server.media_catalog import MAX_MEDIA_PAGE, MediaCatalog
 from server.media_range import ByteRange, RangeNotSatisfiable, requested_range
 from server.subsystem import (
     HOST_PORT,
@@ -280,6 +281,7 @@ class Service:
         self.folders = folders
         self.token = token
         self.jobs = JobQueue(timeout=timeout_seconds)
+        self.media = MediaCatalog(folders.downloads)
 
 
 def service_from(env: dict[str, str]) -> Service:
@@ -326,26 +328,38 @@ def query_kinds(query: str) -> frozenset[str]:
     return kinds
 
 
+def query_name(query: str) -> str:
+    """The words of the query parameter q, "" when it is missing, or 400."""
+    given = query_values(query, "q")
+    if not given:
+        return ""
+    if not given[0].strip() or len(given[0]) > MAX_NAME_CHARS:
+        raise ApiError(
+            400, "bad_request", f"Give q as 1 to {MAX_NAME_CHARS} characters."
+        )
+    return given[0]
+
+
 def get_media(service: Service, query: str) -> dict[str, Any]:
-    downloads = service.folders.downloads
     paths = query_values(query, "path")
     if paths:
-        return library.media_named(downloads, paths[0])
-    most = library.MAX_MEDIA_PAGE
-    return library.media_page(
-        downloads,
-        query_kinds(query),
-        query_number(query, "offset", 0, 0, MAX_OFFSET),
-        query_number(query, "limit", most, 1, most),
+        return service.media.named(paths[0])
+    return service.media.page(
+        kinds=query_kinds(query),
+        name=query_name(query),
+        offset=query_number(query, "offset", 0, 0, MAX_OFFSET),
+        limit=query_number(query, "limit", MAX_MEDIA_PAGE, 1, MAX_MEDIA_PAGE),
     )
 
 
 def get_transcript(service: Service, query: str) -> dict[str, Any]:
     path = query_value(query, "path")
     try:
-        return library.transcript_text(service.folders.downloads, path)
+        transcript = library.transcript_text(service.folders.downloads, path)
     except FileNotFoundError as exc:
         raise ApiError(404, "not_found", "This file has no transcript.") from exc
+    listed = service.media.named(path)["items"]
+    return transcript | ({"title": listed[0]["title"]} if listed else {})
 
 
 def get_export(service: Service, query: str) -> dict[str, Any]:
@@ -428,6 +442,8 @@ DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 #: A whole number of a query, with a bound on its length.
 NUMBER = re.compile(r"[0-9]{1,9}")
 MAX_OFFSET = 999_999_999
+#: The most characters of q of GET /media.
+MAX_NAME_CHARS = 200
 JOB_PATH = re.compile(r"^/jobs/([0-9a-f]{32})$")
 
 
