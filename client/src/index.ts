@@ -35,32 +35,41 @@ interface Call {
   // The path of the contract, such as /jobs/{id}, when it differs from path.
   specPath?: string;
   body?: unknown;
+  // Headers of this call, such as Range.
+  headers?: Record<string, string>;
 }
 
-async function request<T>(
+function contractPath(call: Call): string {
+  return call.specPath ?? call.path.split("?")[0];
+}
+
+async function fetchCall(
   baseUrl: string,
   fetchImpl: typeof fetch,
   headers: Record<string, string>,
   call: Call,
-): Promise<T> {
-  const specPath = call.specPath ?? call.path.split("?")[0];
+): Promise<Response> {
   const payload = call.method === "get" ? undefined : (call.body ?? {});
-  const requestErrors = validateRequest(specPath, call.method, payload ?? {});
+  const requestErrors = validateRequest(contractPath(call), call.method, payload ?? {});
   if (requestErrors.length > 0) {
     throw new ReelboxClientError(
       `Request does not match the OpenAPI schema: ${requestErrors.join("; ")}`,
       0,
     );
   }
-  const response = await fetchImpl(`${baseUrl}${call.path}`, {
+  return fetchImpl(`${baseUrl}${call.path}`, {
     method: call.method.toUpperCase(),
     headers: {
       accept: "application/json",
       ...(payload === undefined ? {} : { "content-type": "application/json" }),
+      ...call.headers,
       ...headers,
     },
     body: payload === undefined ? undefined : JSON.stringify(payload),
   });
+}
+
+async function readJson<T>(call: Call, response: Response): Promise<T> {
   const text = await response.text();
   let parsed: unknown;
   try {
@@ -68,7 +77,7 @@ async function request<T>(
   } catch {
     throw new ReelboxClientError("Response was not JSON.", response.status);
   }
-  const errors = validateResponse(specPath, call.method, String(response.status), parsed);
+  const errors = validateResponse(contractPath(call), call.method, String(response.status), parsed);
   if (errors.length > 0) {
     throw new ReelboxClientError(
       `Response does not match the OpenAPI schema: ${errors.join("; ")}`,
@@ -88,7 +97,8 @@ export function createReelboxClient(options: ReelboxClientOptions) {
   const headers: Record<string, string> = options.token
     ? { authorization: `Bearer ${options.token}` }
     : {};
-  const send = <T>(item: Call) => request<T>(baseUrl, fetchImpl, headers, item);
+  const fetchItem = (item: Call) => fetchCall(baseUrl, fetchImpl, headers, item);
+  const send = async <T>(item: Call) => readJson<T>(item, await fetchItem(item));
   const call = <T>(path: string, body: unknown) => send<T>({ method: "post", path, body });
   const get = <T>(path: string, specPath?: string) => send<T>({ method: "get", path, specPath });
   const query = (name: string, value: string) => `?${name}=${encodeURIComponent(value)}`;
@@ -120,11 +130,32 @@ export function createReelboxClient(options: ReelboxClientOptions) {
       const words = name ? `&q=${encodeURIComponent(name)}` : "";
       return get<Schemas["MediaList"]>(`/media?offset=${offset}&limit=${limit}${words}`, "/media");
     },
+    /** The unread answer with the bytes of one file, or of the part that range names, as bytes=0-99. */
+    async mediaFile(mediaPath: string, range?: string): Promise<Response> {
+      const item: Call = {
+        method: "get",
+        path: `/media/file${query("path", mediaPath)}`,
+        headers: { accept: "*/*", ...(range === undefined ? {} : { range }) },
+      };
+      const response = await fetchItem(item);
+      return response.ok ? response : readJson<never>(item, response);
+    },
     transcript(mediaPath: string) {
       return get<Schemas["Transcript"]>(`/transcripts/text${query("path", mediaPath)}`);
     },
     search(words: string) {
       return get<Schemas["SearchHits"]>(`/search${query("q", words)}`);
+    },
+    /** Files that came on the days from to to, each as YYYY-MM-DD. */
+    timeline(from: string, to: string) {
+      const days = `${query("from", from)}&to=${encodeURIComponent(to)}`;
+      return get<Schemas["TimelineItems"]>(`/timeline${days}`);
+    },
+    exportRecord(mediaPath: string) {
+      return get<Schemas["ExportRecord"]>(`/export${query("path", mediaPath)}`);
+    },
+    tools() {
+      return get<Schemas["ToolList"]>("/tools");
     },
     allowedHosts() {
       return get<Schemas["AllowedHosts"]>("/settings/allowed-hosts");

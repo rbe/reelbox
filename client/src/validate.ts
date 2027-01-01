@@ -215,6 +215,10 @@ export function validateRequest(path: string, method: string, body: unknown): st
   return validateInstance(schema, body ?? {}, "$");
 }
 
+function isFileContent(body: unknown): boolean {
+  return typeof body === "string" || body instanceof ArrayBuffer || ArrayBuffer.isView(body);
+}
+
 export function validateResponse(path: string, method: string, status: string, body: unknown): string[] {
   const op = operation(path, method);
   if (!op) {
@@ -226,6 +230,9 @@ export function validateResponse(path: string, method: string, status: string, b
   }
   const resolved = follow(response);
   const content = resolved.content as JsonObject;
-  const json = content["application/json"] as JsonObject;
+  const json = content["application/json"] as JsonObject | undefined;
+  if (!json) {
+    return isFileContent(body) ? [] : [`${method} ${path} ${status} answers the bytes of a file, not JSON`];
+  }
   return validateInstance(json.schema as Schema, body, "$");
 }
