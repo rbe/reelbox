@@ -301,31 +301,35 @@ ci-scope: ## Match CI: print board-only=true when the push changes only board fi
 # skills-update-ci is the nightly update of the skills (R-175, R-183). It
 # opens a pull request for a new tag. It merges nothing: skills-merge-ci
 # does that. references/makefile.md of this skill states the rules in full.
+# SKILLS_BRANCH_RE matches the whole name of an update branch, so a branch
+# such as regelwerk-v2-draft is none. jq and grep -E both read it.
+SKILLS_BRANCH_RE = ^(regelwerk|ralfskills)-v[0-9]+[.][0-9]+[.][0-9]+$$
 # help-group: Delivery
-skills-update-ci: ## Match CI: open a RalfSkills update pull request for a new tag, unless one is open
+skills-update-ci: ## Match CI: open a Regelwerk update pull request for a new tag, unless one is open
 	@set -eu; \
 	def="$${SDLC_DEFAULT_BRANCH:-$(DEFAULT_BRANCH)}"; \
 	current=$$(git rev-parse --abbrev-ref HEAD); \
 	if [ "$$current" != "$$def" ]; then echo "skills-update-ci: the branch is '$$current'. The target runs on the default branch $$def only. Nothing changed."; exit 0; fi; \
 	$(SDLC_GH_REPO); \
 	$(THIS_MAKE) --no-print-directory gh-image; \
-	open=$$($(GH) api "repos/$$repo/pulls?state=open&per_page=100" --jq '[.[] | select(.head.ref | startswith("ralfskills-v"))] | .[0].html_url // empty'); \
+	open=$$($(GH) api "repos/$$repo/pulls?state=open&per_page=100" --jq '[.[] | select(.head.ref | test("$(SKILLS_BRANCH_RE)"))] | .[0].html_url // empty'); \
 	if [ -n "$$open" ]; then echo "skills-update-ci: $$open is open. It merges at the end of its own CI run, or it waits for a human. Nothing changed."; exit 0; fi; \
 	$(SKILLS_UPDATE_OPEN)
 
 # skills-merge-ci is the only merge of an update pull request. It runs in
 # the job skills-merge, at the end of the CI run of a branch
-# ralfskills-vX.Y.Z (R-2026-12-14-2n9). JOB_RESULTS holds the results of
+# regelwerk-vX.Y.Z, or ralfskills-vX.Y.Z from a makefile of v0.52.0 or
+# older (R-2026-12-14-2n9, R-2027-01-01-zbm). JOB_RESULTS holds the results of
 # the jobs before it, separated by spaces, so the target asks GitHub for no
 # check runs. It merges only the commit that this run tested (GITHUB_SHA).
 # help-group: Delivery
-skills-merge-ci: ## Match CI: merge the RalfSkills update pull request of this branch when the jobs of its run passed
+skills-merge-ci: ## Match CI: merge the Regelwerk update pull request of this branch when the jobs of its run passed
 	@set -eu; \
 	stay() { echo "skills-merge-ci: $$1 Nothing merged."; exit 0; }; \
 	def="$${SDLC_DEFAULT_BRANCH:-$(DEFAULT_BRANCH)}"; \
 	branch="$${GITHUB_REF_NAME:-$$(git rev-parse --abbrev-ref HEAD)}"; \
 	sha="$${GITHUB_SHA:-$$(git rev-parse HEAD)}"; \
-	case "$$branch" in ralfskills-v*) ;; *) stay "the branch '$$branch' is no RalfSkills update branch." ;; esac; \
+	printf '%s\n' "$$branch" | grep -Eq '$(SKILLS_BRANCH_RE)' || stay "the branch '$$branch' is no Regelwerk update branch."; \
 	if [ "$${SKILLS_AUTO_MERGE:-}" = false ]; then stay "$$branch waits for a human, because SKILLS_AUTO_MERGE is false."; fi; \
 	if [ -z "$${JOB_RESULTS:-}" ]; then stay "JOB_RESULTS is empty, so the workflow is older than the skills. Run make workflow-sync."; fi; \
 	for result in $$JOB_RESULTS; do \
@@ -354,7 +358,7 @@ else \
 fi
 endef
 
-# Runs skills-bump. A new tag gets the branch ralfskills-vX.Y.Z,
+# Runs skills-bump. A new tag gets the branch regelwerk-vX.Y.Z,
 # workflow-sync, a commit, and a pull request. The commit holds the
 # workflow files only with SKILLS_TOKEN, because GitHub refuses a push of
 # .github/workflows with the token of the workflow. Else the target
@@ -364,19 +368,19 @@ before=$$($(SKILLS_PINNED_REF)); \
 $(THIS_MAKE) --no-print-directory skills-bump; \
 after=$$($(SKILLS_PINNED_REF)); \
 if [ "$$before" = "$$after" ]; then exit 0; fi; \
-branch="ralfskills-$$after"; \
+branch="regelwerk-$$after"; \
 git checkout -b "$$branch"; \
 $(THIS_MAKE) --no-print-directory workflow-sync; \
-body="The pin of rbe/ralfskills in apm.yml moved from $$before to $$after. make skills-update-ci opened this pull request. It merges at the end of its CI run when every job passed, unless the repository variable SKILLS_AUTO_MERGE is false."; \
+body="The pin of Regelwerk in apm.yml moved from $$before to $$after. make skills-update-ci opened this pull request. It merges at the end of its CI run when every job passed, unless the repository variable SKILLS_AUTO_MERGE is false."; \
 paths=""; for p in apm.yml apm.lock.yaml .claude; do if [ -e "$$p" ]; then paths="$$paths $$p"; fi; done; \
 if [ -n "$$(git status --porcelain -- .github/workflows)" ] && [ "$${SKILLS_TOKEN_SET:-}" != true ]; then \
   git checkout -- .github/workflows; \
   body=$$(printf '%s\n\nworkflow-sync: pending\n\nThe template of the workflow changed, and the repository secret SKILLS_TOKEN is not set. A human runs make workflow-sync on this branch and pushes.' "$$body"); \
 elif [ -d .github/workflows ]; then paths="$$paths .github/workflows"; fi; \
 git add -A -- $$paths; \
-git -c user.name='$(BOT_NAME)' -c user.email='$(BOT_EMAIL)' commit -q -m "Update RalfSkills to $$after" -m "The pin of rbe/ralfskills in apm.yml moved from $$before to $$after."; \
+git -c user.name='$(BOT_NAME)' -c user.email='$(BOT_EMAIL)' commit -q -m "Update Regelwerk to $$after" -m "The pin of Regelwerk in apm.yml moved from $$before to $$after."; \
 git push --force origin "$$branch"; \
-$(GH) api -X POST "repos/$$repo/pulls" -f title="Update RalfSkills to $$after" -f head="$$branch" -f base="$$def" -f body="$$body" --jq .html_url; \
+$(GH) api -X POST "repos/$$repo/pulls" -f title="Update Regelwerk to $$after" -f head="$$branch" -f base="$$def" -f body="$$body" --jq .html_url; \
 $(call SKILLS_UPDATE_START_CI,$$branch,opened the pull request for $$after)
 endef
 

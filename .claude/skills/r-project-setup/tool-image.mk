@@ -5,8 +5,8 @@
 # test, format, format-fix, lint, integration, coverage, test-changed) run
 # $(TOOL_IMAGE_ENSURE) first. It builds the image once, tags it
 # localhost/NAME-tools:CHECKSUM (NAME in lower case, IMAGE_NAME of
-# tools.mk), and reuses it. The checksum covers the
-# Containerfile and TOOL_IMAGE_BUILD_ARGS, so a change builds a new image.
+# tools.mk), and reuses it. The checksum covers the Containerfile,
+# TOOL_IMAGE_REPO, and TOOL_IMAGE_BUILD_ARGS, so a change builds a new image.
 # After a build it removes the other tags of localhost/NAME-tools, so one
 # tool image of the project stays on the machine.
 # The runner of the language (NODE_IMAGE, PYTHON_IMAGE, GO_IMAGE, or
@@ -55,10 +55,11 @@ TOOL_IMAGE_INPUTS ?=
 TOOL_IMAGE_SUM_IGNORE ?= ^version *=
 # Computed at the first use and then kept, so a build argument that a
 # later include sets counts, and a second use starts no process. printf
-# adds the build arguments to the checksum. CI names its cache with this
-# checksum (make tool-image-sum). An empty TOOL_IMAGE_SUM_IGNORE leaves out
-# no line, because grep -Ev '' would leave out every line.
-TOOL_IMAGE_SUM_NOW = $(shell { cat "$(TOOL_CONTAINERFILE)"; $(if $(strip $(TOOL_IMAGE_INPUTS)),cat $(TOOL_IMAGE_INPUTS)$(if $(TOOL_IMAGE_SUM_IGNORE), | grep -Ev '$(TOOL_IMAGE_SUM_IGNORE)');) printf '%s' '$(TOOL_IMAGE_BUILD_ARGS)'; } | cksum | cut -d' ' -f1)
+# adds the image name and the build arguments to the checksum. CI names
+# its cache with this checksum (make tool-image-sum), so the cache of a
+# renamed repository does not load an image with the old name. An empty
+# TOOL_IMAGE_SUM_IGNORE leaves out no line, because grep -Ev '' would leave out every line.
+TOOL_IMAGE_SUM_NOW = $(shell { cat "$(TOOL_CONTAINERFILE)"; $(if $(strip $(TOOL_IMAGE_INPUTS)),cat $(TOOL_IMAGE_INPUTS)$(if $(TOOL_IMAGE_SUM_IGNORE), | grep -Ev '$(TOOL_IMAGE_SUM_IGNORE)');) printf '%s' '$(TOOL_IMAGE_REPO) $(TOOL_IMAGE_BUILD_ARGS)'; } | cksum | cut -d' ' -f1)
 TOOL_IMAGE_SUM = $(eval TOOL_IMAGE_SUM := $$(TOOL_IMAGE_SUM_NOW))$(TOOL_IMAGE_SUM)
 TOOL_IMAGE_REPO ?= localhost/$(IMAGE_NAME)-tools
 # TOOL_IMAGE_PRUNE removes each tag of TOOL_IMAGE_REPO other than

@@ -1,6 +1,6 @@
 #!/bin/sh
 # PreToolUse hook for Bash: refuse a Git command that stages the whole
-# working copy. The rule is R-114 of rbe/ralfskills.
+# working copy. The rule is R-114 of rbe/Regelwerk.
 #
 # A working copy can hold files that must never enter history: personal data,
 # secrets, exports, build output. `git add -A`, `git add .`, `git add -u`,
@@ -22,6 +22,6 @@ bare_add="${start}${git}add([[:space:]]+(-A|--all|-u|--update|--|\.|\./|:/))+${e
 commit_all="${start}${git}commit([[:space:]]+[^;&|[:space:]]+)*[[:space:]]+(-[A-Za-z]*a[A-Za-z]*|--all)([[:space:]]|$|[;&|)])"
 
 if printf '%s\n' "$command" | grep -Eq -e "$bare_add" -e "$commit_all"; then
-  deny 'This command stages the whole working copy. The working copy can hold files that must not enter history, such as personal data, secrets, or exports. Stage the files of the change by name, for example git add src/ tests/. A pathspec bounds the command, so git add -A src/ is allowed. Rule R-114 of rbe/ralfskills.'
+  deny 'This command stages the whole working copy. The working copy can hold files that must not enter history, such as personal data, secrets, or exports. Stage the files of the change by name, for example git add src/ tests/. A pathspec bounds the command, so git add -A src/ is allowed. Rule R-114 of rbe/Regelwerk.'
 fi
 exit 0

@@ -24,7 +24,7 @@
 # when the project sets TAG_VERSION_FILE and that version is new.
 # skills-update runs make skills-update-ci every night and on
 # workflow_dispatch with the job skills-update. It keeps the pin of
-# rbe/ralfskills in apm.yml on the newest tag. references/workflow.md of
+# rbe/Regelwerk in apm.yml on the newest tag. references/workflow.md of
 # r-github-pipeline states its rules and SKILLS_TOKEN.
 # publish-container runs when workflow_dispatch selects it: a human
 # starts it, so a large image stays inside the GitHub quotas. It runs on
@@ -90,7 +90,7 @@ env:
   # image from the Actions cache: tool-image.mk loads this file when it
   # exists and saves the image there after a build. Without that
   # Containerfile nothing reads it.
-  TOOL_IMAGE_TAR: /home/runner/.cache/ralfskills/tool-image.tar
+  TOOL_IMAGE_TAR: /home/runner/.cache/regelwerk/tool-image.tar
 
 jobs:
   setup:
@@ -428,10 +428,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The merge of a RalfSkills update pull request at the end of its own
+  # The merge of a Regelwerk update pull request at the end of its own
   # CI run, and the only place that merges it. It runs only on a branch
-  # ralfskills-vX.Y.Z, after report passed. It needs every job before it,
-  # because make skills-merge-ci reads their results from JOB_RESULTS.
+  # regelwerk-vX.Y.Z or ralfskills-vX.Y.Z, after report passed. It needs
+  # every job before it, because make skills-merge-ci reads their results from JOB_RESULTS.
   # !cancelled() is needed: without a status function, GitHub adds
   # success(), which is false when a job before report was skipped, such
   # as publish-container.
@@ -445,7 +445,9 @@ jobs:
       - release-tag
       - report
     if: >-
-      !cancelled() && startsWith(github.ref_name, 'ralfskills-v') && needs.report.result == 'success' &&
+      !cancelled() &&
+      (startsWith(github.ref_name, 'regelwerk-v') || startsWith(github.ref_name, 'ralfskills-v')) &&
+      needs.report.result == 'success' &&
       (github.event_name == 'push' || inputs.job == 'report')
     runs-on: ubuntu-26.04
     permissions:
