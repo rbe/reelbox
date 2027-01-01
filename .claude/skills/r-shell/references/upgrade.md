@@ -8,3 +8,5 @@ This file gives the shell facts that `r-component-upgrade` needs. It adds no ste
 - A new shellcheck version can add findings. A new shfmt version can change the layout. Run `make format-fix` in the same slice.
 - `BATS_IMAGE` also gives bash 5.2 to `make build` and to the tests, and its `bats` runs under kcov. After a change, run `make coverage`.
 - A shell project has no lock file and no package manifest.
+- To find the newest version of a tool, read the tags of its image in the registry. None of these tools has an LTS line.
+</rules>

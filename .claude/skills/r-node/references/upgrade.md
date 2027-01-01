@@ -19,6 +19,7 @@ This file gives the Node facts that `r-component-upgrade` needs. It adds no step
   6. The target of the bundler, if the project has one.
   7. `@types/node`.
 - A fresh checkout has no `node_modules`. `make format` and `make lint` then run `npm ci` first. They do so too when `package-lock.json` changed since the last install.
+- To find the newest versions, run `make npm ARGS='outdated'`. It exits with 1 when a package is outdated, and that is no failure. The page `nodejs.org/en/about/previous-releases` names the LTS lines of Node.
 </rules>
 
 ## Order of a major upgrade

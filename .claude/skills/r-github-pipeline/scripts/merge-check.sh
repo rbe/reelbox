@@ -8,8 +8,9 @@
 #
 # BASE is the commit that the branch starts from. The environment holds
 # MERGE_HOLD_FILES (Git pathspecs separated by spaces), MERGE_COVERAGE_MIN
-# (a percentage of the changed lines), and PRE_PUSH (the path of
-# pre-push.sh, which compares a commit with build/gates.ok).
+# (a percentage of the changed lines), PRE_PUSH (the path of pre-push.sh,
+# which compares a commit with build/gates.ok), and RULE_CHANGES (the path
+# of rule-changes.sh, or nothing when r-record is not installed).
 #
 # Each git call that finds something stands in an assignment, so a failed
 # call stops the script and does not count as "nothing found".
@@ -34,6 +35,12 @@ list_start='^[[:space:]]*([-*+]|[0-9]+[.)])?[[:space:]]*([[][ xX][]][[:space:]]*
 # As "- plan: proven: ..." and "- regression: ...".
 plan_line="${list_start}[Pp]lan[*_]*:"
 regression_line="^[[:space:]]*([-*+]|[0-9]+[.)])?[[:space:]]*[*_\`]*[Rr]egression[*_\`]*:[*_\`[:space:]]*[^*_\`[:space:]]"
+# As '- rule change: ADR-0001, ADR-0002: "The words of the owner", 2026-12-31.'
+# and "- same rule: ADR-0001: only the path differs."
+marks='[*_`[:space:]]*'
+rule_ids="${marks}[A-Z]+-[0-9][0-9a-z, A-Z-]*${marks}:${marks}"
+approved_line="${list_start}[Rr]ule change[*_\`]*:${rule_ids}\"[^\"<[:space:]][^\"]*\""
+same_line="${list_start}[Ss]ame rule[*_\`]*:${rule_ids}[^<[:space:]]"
 # The limits of the mode size of r-plan. A unit test compares them.
 small_files=3
 small_lines=50
@@ -410,6 +417,39 @@ check_review() {
   fi
 }
 
+# Prints the rule ids of the lines that match a pattern in one section of each
+# history text of the branch. make links can have written an id as a link.
+ids_of_lines() {
+  sources=$(last_history | only '^HEAD:'; closed_history)
+  for source in $sources; do
+    text=$(git show "$source")
+    printf '%s\n' "$text" | section "$1" | sed -E 's/\[([^][]*)\]\([^()]*\)/\1/g' | only "$2" |
+      awk -F ':' '{ gsub(/[*_`,]/, " ", $2); print $2 }'
+  done | one_line
+}
+
+# A rule in force that goes, or whose text loses a sentence, waits for the
+# answer of the owner. The answer can also name the ADR that supersedes it.
+# The line "same rule:" covers only a changed text.
+check_rules() {
+  if [ -z "$RULE_CHANGES" ]; then return 0; fi
+  held=$(sh "$RULE_CHANGES" "$base" held)
+  if [ -z "$held" ]; then return 0; fi
+  approved=$(ids_of_lines Plan "$approved_line")
+  same=$(ids_of_lines Review "$same_line")
+  unanswered=$(printf '%s\n' "$held" | APPROVED=$approved SAME=$same awk -F '\t' '
+    function has(list, id) { return index(" " ENVIRON[list] " ", " " id " ") > 0 }
+    {
+      ok = has("APPROVED", $2) || ($1 == "text" && has("SAME", $2))
+      n = split($3, successors, " ")
+      for (i = 1; i <= n; i++) if (has("APPROVED", successors[i])) ok = 1
+      if (!ok) print $2 ($1 == "gone" ? " (no longer in force)" : "")
+    }' | paste -sd ',' - | sed 's/,/, /g')
+  if [ -n "$unanswered" ]; then
+    wait_for_owner "the branch changes rules in force, and the Plan section holds no answer of the owner about them: $unanswered. make rule-changes prints the old and the new text. An answer is a line '- rule change: <ids>: \"<the words of the owner>\", <date>.'"
+  fi
+}
+
 changed=$(git_plain diff --no-renames --name-only "$base" HEAD)
 change=$(git_plain diff --no-renames --unified=0 "$base" HEAD)
 check_gates
@@ -418,6 +458,7 @@ check_settings
 check_coverage
 check_tests
 check_review
+check_rules
 if [ "$waits" -eq 0 ]; then
   printf '%s\n' "merge-check: nothing waits for the owner."
 fi

@@ -14,7 +14,8 @@
 # installed, it first runs history-close, commits the files that the
 # close deleted by name, and pushes the branch, so the pull request holds
 # the closed task before the owner can merge it (R-162). The text of the
-# deleted history file goes into the description of the pull request.
+# deleted history file goes into the description of the pull request, after
+# the list of the rules that the branch adds, changes, or removes.
 #
 # pull-request-merge merges it without the owner when merge-check finds no
 # reason to wait. OWNER_OK=1 says that the owner approved this merge, and
@@ -137,6 +138,11 @@ $(if $(RECORD_INDEX_MK),text=$$(sh "$(RECORD_DIR)scripts/history-text.sh" "$$($(
 if [ -n "$$text" ]; then printf '\n%s\n' "$$text" >> $(PULL_BODY); fi
 endef
 
+# Puts the current list of the changed rules into PULL_BODY.
+define SDLC_ADD_RULE_CHANGES
+$(if $(RECORD_INDEX_MK),sh "$(RECORD_DIR)scripts/rule-changes.sh" "$$($(DIFF_BASE))" body $(PULL_BODY) > $(PULL_BODY).new; mv $(PULL_BODY).new $(PULL_BODY),:)
+endef
+
 # help-group: Tools
 gh-image: ## Build the image of the GitHub CLI, once
 	@set -eu; \
@@ -158,7 +164,7 @@ GH_IMAGE_TO_LOG = > build/logs/gh-image.log 2>&1 || { tail -n $(or $(LOG_TAIL),4
 
 
 # help-group: Delivery
-pull-request: ## Close the task of the branch and open its pull request. The description is the text of the history file. TITLE and BODY are optional
+pull-request: ## Close the task of the branch and open its pull request. The description is the text of the history file and the list of the changed rules. TITLE and BODY are optional
 	@set -eu; \
 	$(SDLC_GH_REPO); \
 	$(SDLC_BRANCH); \
@@ -169,20 +175,23 @@ pull-request: ## Close the task of the branch and open its pull request. The des
 	open=$$($(call SDLC_OPEN_PULL,$(DEFAULT_BRANCH)) --jq '.[0] | select(. != null) | "\(.number) \(.html_url)"'); \
 	if [ -n "$$open" ]; then \
 	  $(GH) api "repos/$$repo/pulls/$${open%% *}" --jq '.body // ""' > $(PULL_BODY); \
+	  cp $(PULL_BODY) $(PULL_BODY).old; \
 	  $(SDLC_ADD_HISTORY_TEXT); \
-	  if [ -n "$$text" ]; then $(GH) api -X PATCH "repos/$$repo/pulls/$${open%% *}" -F body=@$(PULL_BODY) --jq .html_url; else echo "$${open#* }"; fi; \
+	  $(SDLC_ADD_RULE_CHANGES); \
+	  if ! cmp -s $(PULL_BODY) $(PULL_BODY).old; then $(GH) api -X PATCH "repos/$$repo/pulls/$${open%% *}" -F body=@$(PULL_BODY) --jq .html_url; else echo "$${open#* }"; fi; \
 	  exit 0; \
 	fi; \
 	printf '%s\n' "$${BODY:-}" > $(PULL_BODY); \
 	$(SDLC_ADD_HISTORY_TEXT); \
 	if ! grep -q '[^[:space:]]' $(PULL_BODY); then git log --format='- %s' "origin/$(DEFAULT_BRANCH)..HEAD" > $(PULL_BODY) 2>/dev/null || true; fi; \
+	$(SDLC_ADD_RULE_CHANGES); \
 	title="$${TITLE:-}"; \
 	if [ -z "$$title" ]; then title=$$(printf '%s\n' "$$text" | sed -n 's/^# //p' | head -n 1); fi; \
 	if [ -z "$$title" ]; then title=$$(git log -1 --format=%s); fi; \
 	$(GH) api -X POST "repos/$$repo/pulls" -f title="$$title" -f head="$$branch" -f base="$(DEFAULT_BRANCH)" -F body=@$(PULL_BODY) --jq .html_url
 
 merge-check: ## Say whether an agent may merge the branch without the owner. Fails with each reason to wait
-	@MERGE_HOLD_FILES='$(MERGE_HOLD_FILES)' MERGE_COVERAGE_MIN='$(MERGE_COVERAGE_MIN)' BOARD_FILES='$(BOARD_FILES)' PRE_PUSH='$(CONTRACT_DIR)/scripts/pre-push.sh' \
+	@MERGE_HOLD_FILES='$(MERGE_HOLD_FILES)' MERGE_COVERAGE_MIN='$(MERGE_COVERAGE_MIN)' BOARD_FILES='$(BOARD_FILES)' PRE_PUSH='$(CONTRACT_DIR)/scripts/pre-push.sh' RULE_CHANGES='$(if $(RECORD_INDEX_MK),$(RECORD_DIR)scripts/rule-changes.sh)' \
 	  sh $(GH_MK_DIR)scripts/merge-check.sh "$$($(DIFF_BASE))"
 
 pull-request-merge: ## Merge the pull request of this branch when its checks passed and merge-check finds no reason to wait. OWNER_OK=1 skips merge-check, WAIT=1 waits for the checks
