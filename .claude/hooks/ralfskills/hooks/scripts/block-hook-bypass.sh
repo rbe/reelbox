@@ -1,6 +1,6 @@
 #!/bin/sh
 # PreToolUse hook for Bash: refuse a Git command that skips the git hooks.
-# The rule is R-127 of rbe/ralfskills.
+# The rule is R-127 of rbe/Regelwerk.
 #
 # The pre-push hook refuses a push of content that make gates did not
 # check. `git push --no-verify`, `git commit --no-verify`, and a changed
@@ -50,4 +50,4 @@ function check_git_options(list, count, i, name) {
 }
 '
 
-refuse_git_command "$checks" 'This command skips the git hooks. The pre-push hook refuses a push of content that make gates did not check. Run make gates, then commit exactly the checked content and push. Rule R-127 of rbe/ralfskills.'
+refuse_git_command "$checks" 'This command skips the git hooks. The pre-push hook refuses a push of content that make gates did not check. Run make gates, then commit exactly the checked content and push. Rule R-127 of rbe/Regelwerk.'

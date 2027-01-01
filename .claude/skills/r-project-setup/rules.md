@@ -56,7 +56,7 @@ A strong model discusses, plans, orchestrates, and reviews. That model is Opus, 
 
 ## Communication contract
 
-The general system prompt of `rbe/system-prompt` owns the rules on how an agent writes to the user. The section "Set up" of the RalfSkills README says how to install it.
+The general system prompt of `rbe/system-prompt` owns the rules on how an agent writes to the user. The section "Set up" of the Regelwerk README says how to install it.
 
 Names:
 

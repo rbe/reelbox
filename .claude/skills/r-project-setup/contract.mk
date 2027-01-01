@@ -61,7 +61,7 @@ LOG_TAIL ?= 40
 # $(call LOG_RUN_STATUS,name,goal) runs the internal target goal and sets
 # the shell variable st to its exit code. A goal that runs inside another
 # logged goal writes to the log of the outer goal, so nested calls run the
-# goal without a log. RALFSKILLS_LOG holds the path of the outer log. A path
+# goal without a log. REGELWERK_LOG holds the path of the outer log. A path
 # outside this directory is the log of another project, so the goal then
 # writes its own. A dry run (make -n) passes the dry run to goal through
 # $(MAKE), so it prints the commands of goal, runs none, and writes no log.
@@ -79,15 +79,15 @@ SKIP_COUNT = $(if $(filter $(1),$(SKIP_COUNT_TARGETS)),skips=" Skipped tests: $$
 define LOG_RUN_LOGGED
 mkdir -p build/logs build/summaries; \
 log=build/logs/$(1).log; \
-nested=0; case "$${RALFSKILLS_LOG:-}" in "$(CURDIR)"/*) nested=1 ;; esac; \
+nested=0; case "$${REGELWERK_LOG:-}" in "$(CURDIR)"/*) nested=1 ;; esac; \
 if [ "$$nested" = 1 ]; then \
   $(THIS_MAKE) --no-print-directory $(2); st=$$?; \
 else \
   summary=build/summaries/$(1).md; rm -f "$$summary"; start=$$(date +%s); : > "$$log.start"; \
   if [ "$(LOG_QUIET)" = 1 ]; then \
-    RALFSKILLS_LOG="$(CURDIR)/$$log" $(THIS_MAKE) --no-print-directory $(2) > "$$log" 2>&1; st=$$?; \
+    REGELWERK_LOG="$(CURDIR)/$$log" $(THIS_MAKE) --no-print-directory $(2) > "$$log" 2>&1; st=$$?; \
   else \
-    { RALFSKILLS_LOG="$(CURDIR)/$$log" $(THIS_MAKE) --no-print-directory $(2); echo $$? > "$$log.status"; } 2>&1 | tee "$$log"; \
+    { REGELWERK_LOG="$(CURDIR)/$$log" $(THIS_MAKE) --no-print-directory $(2); echo $$? > "$$log.status"; } 2>&1 | tee "$$log"; \
     st=$$(cat "$$log.status"); rm -f "$$log.status"; \
   fi; \
   secs=$$(( $$(date +%s) - start )); lines=$$(wc -l < "$$log" | tr -d ' '); \

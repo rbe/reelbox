@@ -6,7 +6,7 @@
 #   make skills-install
 #   make skills-update DRY_RUN=1
 #   make skills-update
-#   make apm ARGS='install rbe/ralfskills --skill r-go'
+#   make apm ARGS='install rbe/Regelwerk --skill r-go'
 #
 # skills-install reads apm.yml and writes .claude/skills/ and
 # apm.lock.yaml. skills-update takes the newer version that apm.yml
@@ -26,22 +26,24 @@ include $(SKILLS_MK_DIR)tools.mk
 
 .PHONY: skills-install skills-update skills-bump apm
 
-# skills-bump moves the ref of the rbe/ralfskills dependency in apm.yml to
+# skills-bump moves the ref of the rbe/Regelwerk dependency in apm.yml to
 # the newest vMAJOR.MINOR.PATCH tag of the collection. SKILLS_REPO_URL is
 # the repository that holds the tags, and SKILLS_TAG names a tag in place
 # of the newest one. A test points both at a local repository.
-SKILLS_REPO_URL ?= https://github.com/rbe/ralfskills
+SKILLS_REPO_URL ?= https://github.com/rbe/Regelwerk
 SKILLS_TAG ?=
 
 # $(call SKILLS_REF_AWK,new) reads apm.yml and finds the ref of the
-# rbe/ralfskills dependency. A list item that starts a new mapping ends the
+# rbe/Regelwerk dependency. A list item that starts a new mapping ends the
 # dependency, a skill name in the skills list does not. With new empty, it
 # prints that ref. With new set, it prints apm.yml with that ref as new.
+# It also finds rbe/ralfskills, the name of the collection until v0.52.0
+# (R-2027-01-01-zbm).
 define SKILLS_REF_AWK
-awk -v new="$(1)" '/rbe\/ralfskills/ { dep = 1; if (new != "") print; next } /^[A-Za-z]/ { dep = 0 } /^[[:space:]]*-[[:space:]]+[A-Za-z_]+:/ { dep = 0 } dep && !done && /^[[:space:]]*ref:/ { if (new == "") { v = $$0; sub(/^[[:space:]]*ref:[[:space:]]*/, "", v); print v; exit } sub(/ref:.*$$/, "ref: " new); done = 1 } new != "" { print }' apm.yml
+awk -v new="$(1)" '/rbe\/(Regelwerk|ralfskills)/ { dep = 1; if (new != "") print; next } /^[A-Za-z]/ { dep = 0 } /^[[:space:]]*-[[:space:]]+[A-Za-z_]+:/ { dep = 0 } dep && !done && /^[[:space:]]*ref:/ { if (new == "") { v = $$0; sub(/^[[:space:]]*ref:[[:space:]]*/, "", v); print v; exit } sub(/ref:.*$$/, "ref: " new); done = 1 } new != "" { print }' apm.yml
 endef
 
-# Prints the ref of the rbe/ralfskills dependency in apm.yml, or nothing.
+# Prints the ref of the rbe/Regelwerk dependency in apm.yml, or nothing.
 SKILLS_PINNED_REF = $(call SKILLS_REF_AWK,) | tr -d "\"'[:space:]"
 
 # help-group: Tools
@@ -55,11 +57,11 @@ skills-update: ## Update the skills to the version apm.yml allows. DRY_RUN=1 cha
 	if [ ! -f apm.yml ]; then printf '%s\n' "skills-update: apm.yml is missing. The README of the collection has the file." >&2; exit 1; fi
 	$(APM) update $(if $(DRY_RUN),--dry-run,--yes)
 
-skills-bump: ## Move the ref of rbe/ralfskills in apm.yml to the newest tag and install it. Changes nothing when the pin is current
+skills-bump: ## Move the ref of rbe/Regelwerk in apm.yml to the newest tag and install it. Changes nothing when the pin is current
 	@set -eu; \
 	if [ ! -f apm.yml ]; then printf '%s\n' "skills-bump: apm.yml is missing." >&2; exit 1; fi; \
 	current=$$($(SKILLS_PINNED_REF)); \
-	if [ -z "$$current" ]; then printf '%s\n' "skills-bump: apm.yml has no ref for rbe/ralfskills." >&2; exit 1; fi; \
+	if [ -z "$$current" ]; then printf '%s\n' "skills-bump: apm.yml has no ref for rbe/Regelwerk." >&2; exit 1; fi; \
 	printf '%s\n' "$$current" | grep -Eq '$(SEMVER_RE)' \
 	  || { printf '%s\n' "skills-bump: the ref '$$current' is not a vMAJOR.MINOR.PATCH tag. Set it by hand once." >&2; exit 1; }; \
 	newest="$(SKILLS_TAG)"; \

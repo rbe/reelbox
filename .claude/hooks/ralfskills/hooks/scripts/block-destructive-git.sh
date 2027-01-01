@@ -1,6 +1,6 @@
 #!/bin/sh
 # PreToolUse hook for Bash: refuse a Git command that destroys work. The rule
-# is R-124 of rbe/ralfskills.
+# is R-124 of rbe/Regelwerk.
 #
 # `git reset --hard` and `git clean -f` delete changes that no commit holds.
 # `git push --force` and `git push origin +main` can delete commits of the
@@ -54,4 +54,4 @@ function check_push(list, count, i,    force, dry_run) {
 }
 '
 
-refuse_git_command "$checks" 'This command can destroy work: git reset --hard and git clean -f delete changes that no commit holds, and a forced push can delete commits of the remote. To move a branch, use git reset --keep, which stops before it loses a change. To replace commits that you pushed, use git push --force-with-lease. If only the refused command helps, ask the owner to run it. Rule R-124 of rbe/ralfskills.'
+refuse_git_command "$checks" 'This command can destroy work: git reset --hard and git clean -f delete changes that no commit holds, and a forced push can delete commits of the remote. To move a branch, use git reset --keep, which stops before it loses a change. To replace commits that you pushed, use git push --force-with-lease. If only the refused command helps, ask the owner to run it. Rule R-124 of rbe/Regelwerk.'

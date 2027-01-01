@@ -205,7 +205,7 @@ class RequirementIdTest(unittest.TestCase):
             write(root, "node_modules/x/x.test.js", "test('x', () => {})\n")
             write(
                 root,
-                "apm_modules/rbe/ralfskills/skills/r-record/scripts/test_record.py",
+                "apm_modules/rbe/Regelwerk/skills/r-record/scripts/test_record.py",
                 'def test_runs():\n    """id: R-13"""\n    assert True\n',
             )
             self.assertEqual(requirements.proofs(root), [])
@@ -1728,7 +1728,7 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
     def test_the_collection_manifest_names_the_package_and_its_version(self):
         """id: R-173"""
         manifest = (ROOT / "apm.yml").read_text(encoding="utf-8")
-        self.assertRegex(manifest, r"(?m)^name: ralfskills$")
+        self.assertRegex(manifest, r"(?m)^name: regelwerk$")
         self.assertRegex(manifest, r"(?m)^version: \d+\.\d+\.\d+$")
         self.assertNotRegex(manifest, r"(?m)^dependencies:")
 
