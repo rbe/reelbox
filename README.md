@@ -400,7 +400,7 @@ make cleanup-actions-artifacts       delete artifacts at least one hour old, exc
 ## Layout
 
 ```text
-.claude/skills/                skills that APM installs from rbe/ralfskills (apm.yml, apm.lock.yaml)
+.claude/skills/                skills that APM installs from rbe/Regelwerk (apm.yml, apm.lock.yaml)
 CLAUDE.md                      the entry file for an agent
 Containerfile                  Python 3.13, ffmpeg, yt-dlp, deno, faster-whisper
 Makefile                       includes .claude/skills/r-github-pipeline/sdlc.mk; adds install

@@ -1,6 +1,6 @@
 # Ports
 
-These rules hold for every project ([R-115](../../../../apm_modules/rbe/ralfskills/docs/requirements/github-pipeline.md#r-115)). This collection lists no project and no port of a project.
+These rules hold for every project ([R-115](../../../../apm_modules/rbe/Regelwerk/docs/requirements/github-pipeline.md#r-115)). This collection lists no project and no port of a project.
 
 - `PORT` is the port inside the container, 8443 by default. Every project serves https only (rule of the owner, 2026-12-13). The port is above 1024, so the image needs no root user.
 - `HOST_PORT` is the port of the host that `make run` and the launcher of `make install` bind. The project sets it in its own `Makefile`. `container.mk` sets no default.

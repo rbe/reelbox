@@ -9,7 +9,7 @@ The rules of the pipeline stand once, in the skills `r-project-setup` (the Make 
 | Image | `ghcr.io/rbe/reelbox` |
 | Package | `rbe/reelbox` |
 | Default branch | `main` |
-| Toolchain | The unit tests and the shell tests run in `docker.io/library/python:3.13` (`PYTHON_IMAGE`), because the shell tests need bash, make, and git. The tests of client/ run in the full image `docker.io/library/node:24-bookworm`, because they start the Python server. The image starts from `docker.io/library/python:3.13-slim`, the Python image of RalfSkills. |
+| Toolchain | The unit tests and the shell tests run in `docker.io/library/python:3.13` (`PYTHON_IMAGE`), because the shell tests need bash, make, and git. The tests of client/ run in the full image `docker.io/library/node:24-bookworm`, because they start the Python server. The image starts from `docker.io/library/python:3.13-slim`, the Python image of Regelwerk. |
 | Jobs | `setup`, `build`, `test`, `publish-container`, `report`, and `skills-update` (nightly) |
 | Deps hand-over | `make setup` installs the yt-dlp pin of `server/image/requirements.txt` and coverage into `build/deps/`. `setup` uploads it as the artifact `deps`, and `build` and `test` download it. If `build/deps/` is missing or has another pin, `make test` runs the setup step first. |
 

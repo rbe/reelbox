@@ -4,7 +4,7 @@ targets:
   - claude
 dependencies:
   apm:
-    - git: rbe/ralfskills
+    - git: rbe/Regelwerk
       ref: v0.53.0
       skills:
         - r-plan
