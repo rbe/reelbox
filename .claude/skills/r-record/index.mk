@@ -14,6 +14,7 @@
 #   make req OWNER=record STATUS=planned
 #   make history-close
 #   make history-check
+#   make rule-changes
 #
 # req prints the requirement rows and the ADRs that a question needs, so
 # an agent reads one row and not a whole file. ID prints each named item
@@ -51,7 +52,7 @@ ifndef PYTHON
 include $(RECORD_DIR)../r-project-setup/podman-python.mk
 endif
 
-.PHONY: toon toon-check ids id roadmap req links links-check board-check history-close history-check
+.PHONY: toon toon-check ids id roadmap req links links-check board-check history-close history-check rule-changes
 
 # help-group: Board
 toon: ## Write the ADR or requirements index, and the skill index
@@ -123,6 +124,15 @@ history-check: ## Fail while the branch adds a history file, because its task is
 	if [ -z "$$files" ]; then printf '%s\n' "history-check: the branch has no open history file."; exit 0; fi; \
 	for file in $$files; do printf '%s\n' "history-check: $$file is open." >&2; done; \
 	printf '%s\n' "history-check: run make history-close, and commit each path that it deletes." >&2; exit 1
+
+# rule-changes reads the commits of the branch, not an open edit.
+# pull-request of r-github-pipeline puts the same list into the description,
+# and merge-check gets the changed rules in force from the same script.
+rule-changes: ## Print each ADR and requirement row that the branch adds, changes, or removes, with the old and the new text
+	@set -eu; \
+	base=$$($(HISTORY_BASE)); \
+	list=$$(sh "$(RECORD_DIR)scripts/rule-changes.sh" "$$base" list); \
+	printf '%s\n' "$${list:-rule-changes: the branch changes no rule.}"
 
 # The board checks in one target. make test runs it, so the gates and CI
 # fail on a repeated id, on an id that is not a link, and on an index

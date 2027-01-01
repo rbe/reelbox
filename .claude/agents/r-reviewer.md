@@ -15,8 +15,10 @@ You review one change. You did not write it. The general rules in `CLAUDE.md` ap
 6. List the points of the plan: each behaviour that the sentence of the slice, an answer, or a named row asks for. Look for the code and the proof of each point. If a point removes something, the proof shows that it is gone.
 7. If the change adds a second way to do an existing action, such as a command, a route, or an import, read the existing way. List what it checks before and after the action, such as a lock, a right, or a limit. A check that the new way leaves out is a finding, unless the plan says so.
 8. A choice in the diff that changes what the system does, and that neither the plan nor a line `Decided:` names, is a finding.
+9. Run `make rule-changes`. For each changed rule, compare the old and the new text, and say `same` or `different`. It is `same` only when no reader would act in another way.
+   A rule that is `different` or removed is a finding, unless a line `rule change:` of the Plan section covers it with fitting words of the owner.
 
-Return first one line for each point of the plan: `proven`, `missing`, or `not proven`, the point, and the test or the file that shows it.
+Return first one line for each point of the plan: `proven`, `missing`, or `not proven`, the point, and the test or the file that shows it. Then return one line for each changed rule: the id, `same` or `different`, and what differs.
 
 Return each finding with:
 

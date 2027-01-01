@@ -10,4 +10,5 @@ This file gives the Python facts that `r-component-upgrade` needs. It adds no st
 - If the project keeps a requirements file, the Containerfile installs it. Change that file and the pin in one slice.
 - A change of the Python version changes `PYTHON_IMAGE` and the Containerfile default in the same slice. `DIFF_COVER_IMAGE` is a separate pin.
 - `make coverage` installs `coverage` with `pip` at the pinned `COVERAGE_VERSION`. A new `coverage` version changes that variable.
+- To find the newest version of a package, read `https://pypi.org/pypi/<package>/json`. The page `devguide.python.org/versions` names the supported Python versions. Python has no LTS line.
 </rules>
