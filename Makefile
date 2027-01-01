@@ -179,6 +179,8 @@ _setup:
 	printf '%s\n' "$(YT_DLP_VERSION)" > "$(PYDEPS)/installed.stamp"; \
 	$(NODE_SETUP)
 
+# The client tests come first, because they write shared/types.ts again, and
+# make coverage repeats the unit tests when a file of shared/ is newer.
 # Unittest under coverage, then the shell tests. A failed command does
 # not stop the others, so every log exists. The target then fails.
 _test:
@@ -187,14 +189,14 @@ _test:
 	fi
 	@mkdir -p build/test-results build/coverage
 	@status=0; \
+	$(THIS_MAKE) --no-print-directory _client-test > build/test-results/client.txt 2>&1 || status=$$?; \
+	cat build/test-results/client.txt; \
 	$(PYTHON_TEST) $(COVER_TESTS) > build/test-results/unittest.txt 2>&1 || status=$$?; \
 	cat build/test-results/unittest.txt; \
 	$(PYTHON_TEST) -m coverage report --omit="tests/*" > build/coverage/coverage.txt 2>&1 || status=$$?; \
 	cat build/coverage/coverage.txt; \
 	{ $(UI_TEST); } > build/test-results/ui.txt 2>&1 || status=$$?; \
 	cat build/test-results/ui.txt; \
-	$(THIS_MAKE) --no-print-directory _client-test > build/test-results/client.txt 2>&1 || status=$$?; \
-	cat build/test-results/client.txt; \
 	for script in $(SHELL_TESTS); do \
 		name=$$(basename "$$script" .sh); \
 		$(SHELL_TEST) "$$script" > "build/test-results/$$name.txt" 2>&1 || status=$$?; \

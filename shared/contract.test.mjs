@@ -165,6 +165,22 @@ test("timeline asks for both days", async () => {
   assert.equal(calls[0].url, "https://reelbox.test/timeline?from=2026-12-01&to=2026-12-31");
 });
 
+test("export asks for the record of one file", async () => {
+  const calls = [];
+  const record = cases.responses.find((item) => item.path === "/export" && item.valid && item.status === "200").body;
+  const answer = await clientWithAnswer(200, JSON.stringify(record), calls).exportRecord("ada/talk [x].mp4");
+  assert.deepEqual(answer, record);
+  assert.equal(calls[0].url, "https://reelbox.test/export?path=ada%2Ftalk%20%5Bx%5D.mp4");
+});
+
+test("tools returns the list of the API", async () => {
+  const calls = [];
+  const list = cases.responses.find((item) => item.path === "/tools" && item.valid && item.status === "200").body;
+  const answer = await clientWithAnswer(200, JSON.stringify(list), calls).tools();
+  assert.deepEqual(answer, list);
+  assert.equal(calls[0].url, "https://reelbox.test/tools");
+});
+
 test("live cases", async () => {
   const started = await startServer();
   const trusted = getCACertificates("default");

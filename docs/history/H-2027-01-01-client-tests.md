@@ -33,7 +33,7 @@ Answers to the open points:
 ## Develop
 
 The client has the methods `exportRecord`, `timeline`, `tools`, and `mediaFile`. `validateResponse` accepts the bytes of a file where the contract names no JSON, as `shared/validate_openapi.py` does.
-The test trusts the certificate of its server, checks `stderr_contains`, and has three new cases for the new methods.
+The test trusts the certificate of its server, checks `stderr_contains`, and has five new cases for the new methods.
 `make test` runs the target `_client-test`. In Podman it uses the full Node image, because the live case starts the Python server. The tests pass with Python 3.11, the version of that image, on this machine.
 `make clean` also removes `client/node_modules/`.
 No version changes: the image and the UI package hold no file of client/, and no `client-v` tag exists, so nobody has the client from the registry. `r-review` runs the gates.
@@ -42,4 +42,18 @@ No version changes: the image and the UI package hold no file of client/, and no
 
 ## Review
 
-Not invoked yet.
+Gates: `make gates` passed in host mode. `integration` did not run here, because it needs Podman. CI runs it. No test was skipped.
+
+An independent review had three findings, and all three are fixed: no test called `exportRecord` and `tools`, the client tests ran after the unit tests and made `make coverage` repeat them, and the README and the pipeline rules did not name the client tests.
+
+r-api-design: the exported methods match the plan, and no internal name is exported.
+security: no secret in the diff. The test trusts only the certificate of its own server, and it takes the trust back at the end.
+No other check applies, because no screen, no stored data, no log line, and no slow path changes.
+
+Left alone: `text/*` of `/media/file` in `shared/openapi.json` has its type beside the key `schema` and not below it. No program of this repository reads it.
+
+- plan: proven: the client has a method for each route, `client covers every path` and the five new cases in `shared/contract.test.mjs` pass.
+- plan: proven: `validateResponse` accepts the bytes of a file, `response cases` passes.
+- plan: proven: `mediaFile` returns the unread answer and reports an error of the API, two new cases pass.
+- plan: proven: `make test` runs the client tests, `build/test-results/client.txt` shows 10 passed tests.
+- regression: `response cases` and the cases of the new methods failed on the old client.
