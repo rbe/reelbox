@@ -116,7 +116,7 @@ include .claude/skills/r-node/node.mk
 
 # Project targets.
 
-.PHONY: _setup _test install clean contract-check demo-data _demo-data
+.PHONY: _setup _test _client-test install clean contract-check demo-data _demo-data
 
 # make test runs the same check (docs/adr/ADR-2026-12-14-vyu.md).
 contract-check: ## Check shared/openapi.json against the OrgMe subsystem contract
@@ -141,8 +141,8 @@ demo-data: ## Write invented downloads to DEMO_DIR (default build/demo), for a t
 # so the list names it: the default adds install only with INSTALL_LAUNCHER.
 ALL_STEPS = clean setup build image install
 
-clean: ## Remove build/, dist/, node_modules/, client/dist/, and ui/node_modules/. Downloads stay
-	rm -rf build dist node_modules client/dist ui/node_modules ui/coverage
+clean: ## Remove build/, dist/, node_modules/, client/dist/, client/node_modules/, and ui/node_modules/. Downloads stay
+	rm -rf build dist node_modules client/dist client/node_modules ui/node_modules ui/coverage
 
 install: ## Copy reelbox to PREFIX/bin (default ~/.local/bin). The copy does not need this checkout
 	@set -eu; \
@@ -193,9 +193,20 @@ _test:
 	cat build/coverage/coverage.txt; \
 	{ $(UI_TEST); } > build/test-results/ui.txt 2>&1 || status=$$?; \
 	cat build/test-results/ui.txt; \
+	$(THIS_MAKE) --no-print-directory _client-test > build/test-results/client.txt 2>&1 || status=$$?; \
+	cat build/test-results/client.txt; \
 	for script in $(SHELL_TESTS); do \
 		name=$$(basename "$$script" .sh); \
 		$(SHELL_TEST) "$$script" > "build/test-results/$$name.txt" 2>&1 || status=$$?; \
 		cat "build/test-results/$$name.txt"; \
 	done; \
 	exit $$status
+
+# The tests of @rbe/reelbox-client in client/ (docs/adr/ADR-0004.md). They start
+# python3 -m server, so they run in the full Node image, which has Python. The
+# archive of setup holds the packages of ui/, so this target names another one.
+_client-test: NODE_WORKDIR = /work/client
+_client-test: NODE_IMAGE = $(NODE_DEPS_IMAGE)
+_client-test: NODE_MODULES_TAR = build/deps/client_node_modules.tar
+_client-test:
+	@set -eu; $(NODE_DEPS); $(NODE) npm test

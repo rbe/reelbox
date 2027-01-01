@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -35,11 +36,16 @@ const callers = {
   "/jobs": (client) => client.jobs(),
   "/jobs/{id}": (client, body) => client.job(body.id),
   "/jobs/download": (client, body) => client.startDownload(body),
+  "/jobs/sync": (client, body) => client.startSync(body),
   "/jobs/transcribe": (client, body) => client.startTranscribe(body),
   "/jobs/model": (client, body) => client.startModel(body),
   "/media": (client) => client.media(),
+  "/media/file": (client, body) => client.mediaFile(body.path),
   "/transcripts/text": (client, body) => client.transcript(body.path),
   "/search": (client, body) => client.search(body.q),
+  "/timeline": (client, body) => client.timeline(body.from, body.to),
+  "/export": (client, body) => client.exportRecord(body.path),
+  "/tools": (client) => client.tools(),
   "/settings/allowed-hosts": (client) => client.allowedHosts(),
   "/models": (client) => client.models(),
 };
@@ -109,7 +115,8 @@ function startServer() {
       const match = out.match(/reelbox-http listening (https:\/\/\S+)/);
       if (match) {
         clearTimeout(timer);
-        resolve({ child, baseUrl: match[1] });
+        const certificate = path.join(home, "data", "reelbox", "tls", "cert.pem");
+        resolve({ child, baseUrl: match[1], certificate });
       }
     });
     child.stderr.on("data", (chunk) => {
@@ -124,16 +131,53 @@ function startServer() {
   });
 }
 
+function clientWithAnswer(status, body, calls = []) {
+  return createReelboxClient({
+    baseUrl: "https://reelbox.test",
+    fetch: async (url, init) => {
+      calls.push({ url, headers: init.headers });
+      return new Response(body, { status });
+    },
+  });
+}
+
+test("media file returns the bytes of the asked part", async () => {
+  const calls = [];
+  const client = clientWithAnswer(206, new Uint8Array([0, 255, 7]), calls);
+  const answer = await client.mediaFile("Youtube/ada/talk [x].mp4", "bytes=0-2");
+  assert.deepEqual([...new Uint8Array(await answer.arrayBuffer())], [0, 255, 7]);
+  assert.equal(calls[0].url, "https://reelbox.test/media/file?path=Youtube%2Fada%2Ftalk%20%5Bx%5D.mp4");
+  assert.equal(calls[0].headers.range, "bytes=0-2");
+});
+
+test("media file reports the error of the API", async () => {
+  const client = clientWithAnswer(404, JSON.stringify({ error: "No such file.", code: "not_found" }));
+  await assert.rejects(
+    () => client.mediaFile("gone.mp4"),
+    (error) =>
+      error instanceof ReelboxClientError && error.status === 404 && error.message === "No such file.",
+  );
+});
+
+test("timeline asks for both days", async () => {
+  const calls = [];
+  await clientWithAnswer(200, JSON.stringify({ items: [] }), calls).timeline("2026-12-01", "2026-12-31");
+  assert.equal(calls[0].url, "https://reelbox.test/timeline?from=2026-12-01&to=2026-12-31");
+});
+
 test("live cases", async () => {
   const started = await startServer();
+  const trusted = getCACertificates("default");
   try {
+    setDefaultCACertificates([...trusted, await readFile(started.certificate, "utf8")]);
     const client = createReelboxClient({ baseUrl: started.baseUrl });
     for (const item of cases.live) {
       if (item.status === 200) {
         const result = await callers[item.path](client, item.body);
         assert.equal(result.command, item.command, item.name);
         assert.equal(result.exit_code, item.exit_code, item.name);
-        assert.ok(result.stdout.includes(item.stdout_contains), item.name);
+        assert.ok(result.stdout.includes(item.stdout_contains ?? ""), item.name);
+        assert.ok(result.stderr.includes(item.stderr_contains ?? ""), item.name);
       } else {
         await assert.rejects(
           () => callers[item.path](client, item.body),
@@ -158,6 +202,7 @@ test("live cases", async () => {
       }
     }
   } finally {
+    setDefaultCACertificates(trusted);
     const exited = new Promise((resolve) => started.child.once("exit", resolve));
     started.child.kill();
     await exited;
