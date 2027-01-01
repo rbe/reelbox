@@ -667,6 +667,8 @@ export interface components {
             total: number;
             /** @description The number of files of these kinds whose title and creator reelbox still reads. Until then their path gives both, and q can miss them. */
             unread: number;
+            /** @description True while reelbox compares the downloads folder with its list. New files can come and deleted ones can go. */
+            updating: boolean;
         };
         Transcript: {
             path: string;

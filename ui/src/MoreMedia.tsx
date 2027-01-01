@@ -63,7 +63,8 @@ export function FirstMedia({
   loading: string;
   t: Translate;
 }) {
-  if (media.items) return null;
+  if (media.items && (media.items.length > 0 || media.error === undefined))
+    return null;
   const { error, loadNext: reload } = media;
   const load = { data: undefined, error, loading: media.loading, reload };
   return <LoadState load={load} loading={loading} t={t} />;

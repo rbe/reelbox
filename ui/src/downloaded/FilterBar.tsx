@@ -1,5 +1,4 @@
 import { ChipGroup } from "@rbe/orgme-ui";
-import type { RefObject } from "react";
 import type { Translate } from "../language";
 import {
   FILE_KINDS,
@@ -17,14 +16,12 @@ export function FilterBar({
   onFilter,
   part,
   onPart,
-  searchField,
   t,
 }: {
   filter: ListFilter;
   onFilter: (filter: ListFilter) => void;
   part: number;
   onPart: (part: number) => void;
-  searchField: RefObject<HTMLInputElement | null>;
   t: Translate;
 }) {
   return (
@@ -33,7 +30,6 @@ export function FilterBar({
         <label className="reelbox-grow">
           {t("nameFilter")}
           <input
-            ref={searchField}
             type="search"
             value={filter.name}
             maxLength={MAX_NAME_CHARS}

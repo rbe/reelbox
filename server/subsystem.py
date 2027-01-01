@@ -25,6 +25,8 @@ SUBSYSTEM_HOST = "127.0.0.1"
 HOST_PORT = 8450
 TOKEN_FILE_ENV = "ORGME_TOKEN_FILE"
 SUBSYSTEM_DIR_ENV = "ORGME_SUBSYSTEM_DIR"
+#: The list of downloads (server/media_index.py).
+MEDIA_INDEX_FILE = "media-index.sqlite"
 _TOKEN_BYTES = 32
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -41,6 +43,7 @@ class Folders:
     downloads: Path
     models: Path
     allowed_hosts: Path
+    media_index: Path
     tls: Path | None
     data: Path | None
 
@@ -57,6 +60,7 @@ def pod_folders(data: Path) -> Folders:
         downloads=data / "downloads",
         models=data / "models",
         allowed_hosts=data / "allowed-hosts.json",
+        media_index=data / MEDIA_INDEX_FILE,
         tls=data / "tls",
         data=data,
     )
@@ -74,6 +78,7 @@ def host_folders(env: dict[str, str]) -> Folders:
         else REPO_ROOT / "downloads",
         models=host_whisper_cache(env, home),
         allowed_hosts=config / "allowed-hosts.json",
+        media_index=cache_home(env, home) / "reelbox" / MEDIA_INDEX_FILE,
         tls=None,
         data=None,
     )
@@ -86,8 +91,11 @@ def host_whisper_cache(env: dict[str, str], home: Path) -> Path:
             return Path(env[key]).expanduser()
     if env.get("HF_HOME"):
         return Path(env["HF_HOME"]).expanduser() / "hub"
-    cache_home = Path(env.get("XDG_CACHE_HOME") or home / ".cache")
-    return cache_home / "huggingface" / "hub"
+    return cache_home(env, home) / "huggingface" / "hub"
+
+
+def cache_home(env: dict[str, str], home: Path) -> Path:
+    return Path(env.get("XDG_CACHE_HOME") or home / ".cache")
 
 
 def folders_from(env: dict[str, str]) -> Folders:

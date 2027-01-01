@@ -16,7 +16,7 @@ from functools import cache
 from pathlib import Path, PurePosixPath
 from types import ModuleType
 
-from server.media_label import MediaLabel, file_title
+from server.media_label import file_title
 from server.origin import record_origin
 from server.subsystem import REPO_ROOT
 
@@ -59,6 +59,8 @@ CONTENT_TYPES = {
 #: Suffixes of the transcript files that server/image/transcribe.py writes
 #: beside a video or audio file.
 TRANSCRIPT_SUFFIXES = (".txt", ".vtt")
+#: The one of them that says that a file has a transcript.
+TRANSCRIBED_SUFFIX = ".txt"
 #: Whisper models that the page offers, smallest first.
 OFFERED_MODELS = ("tiny", "base", "small", "medium", "large-v3", "turbo")
 
@@ -147,21 +149,6 @@ def listed_files(
 def downloaded_files(downloads: Path, kinds: frozenset[str]) -> list[Path]:
     """The paths of listed_files."""
     return [path for path, _info in listed_files(downloads, kinds)]
-
-
-def media_item(
-    downloads: Path, path: Path, info: os.stat_result, label: MediaLabel
-) -> dict:
-    kind = media_kind(path)
-    item = {
-        "path": shown(downloads, path),
-        "title": label.title,
-        "kind": kind,
-        "size": info.st_size,
-        "modified": int(info.st_mtime),
-        "transcript": kind != "image" and path.with_suffix(".txt").is_file(),
-    }
-    return item | ({"creator": label.creator} if label.creator else {})
 
 
 def named_status(path: Path) -> os.stat_result | None:

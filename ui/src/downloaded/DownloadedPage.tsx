@@ -1,5 +1,5 @@
-import { Badge, Btn, Card, EmptyState, PageHead } from "@rbe/orgme-ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Badge, Card, EmptyState, PageHead } from "@rbe/orgme-ui";
+import { useCallback, useEffect, useState } from "react";
 import {
   type MediaItem,
   type MediaKind,
@@ -10,7 +10,7 @@ import {
   readTranscript,
 } from "../api";
 import { useApiBase } from "../apiBase";
-import type { Translate } from "../language";
+import type { TextKey, Translate } from "../language";
 import { FirstMedia, MoreMedia } from "../MoreMedia";
 import { LoadState, Problem } from "../Problem";
 import { TranscriptText } from "../TranscriptText";
@@ -77,22 +77,12 @@ function DownloadedFile({ t, path }: { t: Translate; path: string }) {
   );
 }
 
-/** What the page says about a search. canChange: a second search can find more. */
-interface Notice {
-  text: string;
-  canChange: boolean;
-}
-
-const NO_NOTICE: Notice = { text: "", canChange: false };
-
 // The filter, the search, and the files that both leave. Another choice starts
 // the list anew, so the owner sends only files that the list shows.
 function DownloadList({ t }: { t: Translate }) {
   const [filter, setFilter] = useState(rememberedFilter);
   const [part, setPart] = useState(rememberedPart);
-  const [round, setRound] = useState(0);
-  const [notice, setNotice] = useState<Notice>(NO_NOTICE);
-  const searchField = useRef<HTMLInputElement>(null);
+  const [notice, setNotice] = useState("");
   const name = useSettled(filter.name.trim(), SEARCH_DELAY_MS);
   useEffect(() => rememberFilter(filter), [filter]);
   useEffect(() => rememberPart(part), [part]);
@@ -105,30 +95,14 @@ function DownloadList({ t }: { t: Translate }) {
           onFilter={setFilter}
           part={part}
           onPart={setPart}
-          searchField={searchField}
           t={t}
         />
-        <div className="reelbox-row">
-          {/* It stays on the page, so a screen reader reads each new text. */}
-          <p className="reelbox-grow" role="status">
-            {notice.text}
-          </p>
-          {notice.canChange && (
-            <Btn
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                // The button can go with the next answer, and the focus with it.
-                searchField.current?.focus();
-                setRound(round + 1);
-              }}
-            >
-              {t("searchAgain")}
-            </Btn>
-          )}
-        </div>
+        {/* It stays on the page, so a screen reader reads each new text. */}
+        <p className="reelbox-notice" role="status">
+          {notice}
+        </p>
         <DownloadResults
-          key={JSON.stringify([filter.kind, name, part, round])}
+          key={JSON.stringify([filter.kind, name, part])}
           kind={filter.kind}
           name={name}
           part={part}
@@ -153,29 +127,26 @@ function DownloadResults({
   kind: KindFilter;
   name: string;
   part: number;
-  onNotice: (notice: Notice) => void;
+  onNotice: (notice: string) => void;
   t: Translate;
 }) {
   const sendTo = useSendTo();
   const media = useMedia({ kinds: KINDS_OF[kind], name, part });
-  const [selected, setSelected] = useState<string[]>([]);
+  const [chosen, setSelected] = useState<string[]>([]);
   const files = media.items ?? [];
-  const nothing = media.items?.length === 0 && (name || kind) !== "";
-  const canChange = name !== "" && media.unread > 0;
-  const text = [
-    nothing && t("noMatch"),
-    canChange &&
-      t("namesUnread", { count: media.unread.toLocaleString(t("locale")) }),
-  ]
-    .filter(Boolean)
+  // A file that is gone from the list is not sent.
+  const listed = new Set(files.map((file) => file.path));
+  const selected = chosen.filter((path) => listed.has(path));
+  const empty = media.items?.length === 0;
+  const filtered = name !== "" || kind !== "";
+  const notice = noticeKeys({ ...media, empty, filtered, named: name !== "" })
+    .map((key) => t(key))
     .join(" ");
-  useEffect(() => {
-    onNotice({ text, canChange });
-  }, [onNotice, text, canChange]);
+  useEffect(() => onNotice(notice), [onNotice, notice]);
   return (
     <>
       <FirstMedia media={media} loading={t("loadingDownloads")} t={t} />
-      {media.items?.length === 0 && !name && !kind && (
+      {empty && !filtered && !media.updating && (
         <EmptyState>{t("noDownloads")}</EmptyState>
       )}
       {files.length > 0 && sendTo && (
@@ -206,6 +177,22 @@ function DownloadResults({
       <MoreMedia media={media} onScroll t={t} />
     </>
   );
+}
+
+/** The texts about a list that is empty or that the API still changes. */
+function noticeKeys(list: {
+  empty: boolean;
+  filtered: boolean;
+  named: boolean;
+  updating: boolean;
+  unread: number;
+}): TextKey[] {
+  const keys: TextKey[] = [];
+  if (list.empty && list.filtered) keys.push("noMatch");
+  // Each opening starts a check, so a list with files says nothing about it.
+  if (list.empty && list.updating) keys.push("listUpdating");
+  if (list.named && list.unread > 0) keys.push("namesUnread");
+  return keys;
 }
 
 /** paths with path added, or without it when it was there. */

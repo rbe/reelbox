@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Reelbox",
-    "version": "1.9.0",
+    "version": "1.10.0",
     "description": "HTTP API of reelbox. The command routes run one ./reelbox command each and answer when it ends. The OrgMe routes follow contract version 4 of rbe/orgme-contract: GET /health, jobs for downloads, transcripts, and models, the list of allowed hosts, the media files, and the transcript search (docs/adr/ADR-2026-12-14-vyu.md). When ORGME_TOKEN_FILE is set, every route needs the bearer token. Requests do not carry cookies."
   },
   "servers": [
@@ -2042,12 +2042,17 @@
             "type": "integer",
             "minimum": 0,
             "description": "The number of files of these kinds whose title and creator reelbox still reads. Until then their path gives both, and q can miss them."
+          },
+          "updating": {
+            "type": "boolean",
+            "description": "True while reelbox compares the downloads folder with its list. New files can come and deleted ones can go."
           }
         },
         "required": [
           "items",
           "total",
-          "unread"
+          "unread",
+          "updating"
         ]
       },
       "Transcript": {

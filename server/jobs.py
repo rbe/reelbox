@@ -158,7 +158,13 @@ def stop_group(proc: subprocess.Popen) -> None:
 class JobQueue:
     """The jobs of this process and the one thread that runs them."""
 
-    def __init__(self, timeout: Callable[[], float | None]) -> None:
+    def __init__(
+        self,
+        timeout: Callable[[], float | None],
+        finished: Callable[[], None] = lambda: None,
+    ) -> None:
+        """finished runs after each job, when its files are on the disk."""
+        self._finished = finished
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
         self._waiting: queue.Queue[Job] = queue.Queue()
@@ -207,3 +213,4 @@ class JobQueue:
             finally:
                 job.command.remove_cleanup()
             job.finish(code)
+            self._finished()

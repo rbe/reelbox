@@ -23,6 +23,8 @@ export interface LoadedMedia {
   total: number;
   /** The number of files whose title and creator the API still reads. */
   unread: number;
+  /** True while the API compares the downloads folder with its list. */
+  updating: boolean;
   /** True while files are missing in items. */
   hasMore: boolean;
   error: unknown;
@@ -36,6 +38,9 @@ interface Parts {
   next: number;
   total: number;
   unread: number;
+  updating: boolean;
+  /** The number of questions for news in a row that brought none. */
+  quiet: number;
 }
 
 const NOTHING: Parts = {
@@ -43,6 +48,8 @@ const NOTHING: Parts = {
   next: 0,
   total: 0,
   unread: 0,
+  updating: false,
+  quiet: 0,
 };
 
 // A part can repeat a file that the page already has. The newer answer counts,
@@ -57,7 +64,14 @@ interface Request {
   offset: number;
   limit: number;
   total: number;
+  /** True when the page asks by itself for news of the files that it shows. */
+  refresh?: boolean;
 }
+
+/** The pause before a question for news, while the API still changes the list. */
+const REFRESH_MS = 1000;
+/** The longest pause. Each question without news doubles the pause up to it. */
+const MAX_REFRESH_MS = 10_000;
 
 /** The most files that the API answers at once. */
 const MAX_LIMIT = 2000;
@@ -80,12 +94,39 @@ function repeated(request: Request, part: MediaList): Request | undefined {
 function withPart(known: Parts, request: Request, part: MediaList): Parts {
   const { offset } = request;
   const gone = offset === 0 ? 0 : Math.max(0, request.total - part.total);
+  if (request.refresh) return refreshed(known, request, part);
   return {
     items: joined(known.items ?? [], part.items),
     next: gone > 0 ? Math.max(0, offset - gone) : offset + part.items.length,
     // An empty part ends the list when no file is gone.
     total: part.items.length === 0 && gone === 0 ? offset : part.total,
     unread: part.unread,
+    updating: part.updating,
+    quiet: 0,
+  };
+}
+
+// News of the files that the page shows. They replace the front of the list, so
+// a file that is gone goes here too. Files after the limit stay as they are.
+function refreshed(known: Parts, request: Request, part: MediaList): Parts {
+  // The limit counts new files too, so the time says which files come after it.
+  const paths = new Set(part.items.map((item) => item.path));
+  const last = part.items.at(-1)?.modified ?? 0;
+  const rest = (known.items ?? [])
+    .slice(known.next > request.limit ? 0 : known.items?.length)
+    .filter((item) => item.modified <= last && !paths.has(item.path));
+  const items = joined(rest, part.items);
+  const same =
+    known.total === part.total &&
+    known.unread === part.unread &&
+    known.updating === part.updating;
+  return {
+    items,
+    next: items.length,
+    total: part.total,
+    unread: part.unread,
+    updating: part.updating,
+    quiet: same ? known.quiet + 1 : 0,
   };
 }
 
@@ -129,22 +170,38 @@ export function useMedia({
           return;
         }
         setParts((known) => withPart(known, request, part));
+        setError(undefined);
         setLoading(false);
       },
       (problem: unknown) => {
         if (!current) return;
         setError(problem);
         setLoading(false);
+        // The page asks for news again after a longer pause.
+        setParts((known) => ({ ...known, quiet: known.quiet + 1 }));
       },
     );
     return () => {
       current = false;
     };
   }, [apiBase, kinds, name, request]);
+  const changes = parts.updating || parts.unread > 0;
+  useEffect(() => {
+    if (!changes || loading) return;
+    const limitOfAll = Math.min(MAX_LIMIT, Math.max(limit, next));
+    const timer = setTimeout(
+      () =>
+        setRequest({ offset: 0, limit: limitOfAll, total: 0, refresh: true }),
+      Math.min(MAX_REFRESH_MS, REFRESH_MS * 2 ** parts.quiet),
+    );
+    return () => clearTimeout(timer);
+    // Each answer makes new parts, and with them the next question.
+  }, [changes, loading, limit, next, parts]);
   return {
     items: parts.items,
     total: parts.total,
     unread: parts.unread,
+    updating: parts.updating,
     hasMore: parts.next < parts.total,
     error,
     loading,
