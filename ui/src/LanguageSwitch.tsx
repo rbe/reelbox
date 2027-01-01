@@ -17,7 +17,7 @@ export function useLanguage(): [Language, (next: Language) => void] {
   return [language, choose];
 }
 
-// The switch between German and English (ADR-0026 decision 10 of rbe/finanzdesk).
+// The switch between German and English (ADR-0026 decision 10 of rbe/orgme).
 export function LanguageSwitch({
   language,
   choose,

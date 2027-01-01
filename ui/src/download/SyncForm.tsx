@@ -28,7 +28,7 @@ type Playlist = (typeof PLAYLISTS)[number];
 
 // The sync of saved posts: one source, its list, the most new files, and one
 // button that names the host. Only the button starts it (decision 12 of
-// ADR-0025 of rbe/finanzdesk).
+// ADR-0025 of rbe/orgme).
 export function SyncForm({ t, hosts }: { t: Translate; hosts: string[] }) {
   const apiBase = useApiBase();
   const [source, setSource] = useState<SyncSource>("instagram");

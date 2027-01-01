@@ -14,7 +14,7 @@ import { useLoad } from "../useLoad";
 import { SyncForm } from "./SyncForm";
 
 // The Download page: one address with one button that names its host, the sync
-// of saved posts, and the list of allowed hosts (decision 12 of ADR-0025 of rbe/finanzdesk).
+// of saved posts, and the list of allowed hosts (decision 12 of ADR-0025 of rbe/orgme).
 export function DownloadPage({ t }: { t: Translate }) {
   const apiBase = useApiBase();
   const load = useCallback(() => readAllowedHosts(apiBase), [apiBase]);
