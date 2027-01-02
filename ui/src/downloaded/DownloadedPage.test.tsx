@@ -485,18 +485,18 @@ describe("the Downloaded page", () => {
         {
           path: video.path,
           title: "talk",
-          href: "/subsystems/emailtodisk/unit?path=t",
+          href: "/subsystems/argos/unit?path=t",
         },
       ],
       problems: [{ path: "p.jpg", detail: "The target refused it." }],
     }));
     const sendTo = {
-      targets: [{ name: "emailtodisk", title: "emailtodisk" }],
+      targets: [{ name: "argos", title: "argos" }],
       send,
     };
     render(<DownloadedPackagePage apiBase="/api" sendTo={sendTo} />);
     const button = await screen.findByRole("button", {
-      name: "Send to emailtodisk",
+      name: "Send to argos",
     });
     expect(button).toBeDisabled();
     await userEvent.click(
@@ -506,11 +506,11 @@ describe("the Downloaded page", () => {
     expect(send).not.toHaveBeenCalled();
     expect(screen.getByText("Selected files: 2")).toBeVisible();
     await userEvent.click(button);
-    expect(send).toHaveBeenCalledWith("emailtodisk", [video.path, "p.jpg"]);
+    expect(send).toHaveBeenCalledWith("argos", [video.path, "p.jpg"]);
     expect(await screen.findByText("Sent files: 1")).toBeVisible();
     expect(screen.getByRole("link", { name: "talk" })).toHaveAttribute(
       "href",
-      "/subsystems/emailtodisk/unit?path=t",
+      "/subsystems/argos/unit?path=t",
     );
     expect(
       screen.getByText("p.jpg was not sent: The target refused it."),
@@ -525,10 +525,10 @@ describe("the Downloaded page", () => {
       },
     });
     const send = vi.fn(async () => {
-      throw new Error("emailtodisk did not answer.");
+      throw new Error("argos did not answer.");
     });
     const sendTo = {
-      targets: [{ name: "emailtodisk", title: "emailtodisk" }],
+      targets: [{ name: "argos", title: "argos" }],
       send,
     };
     render(<DownloadedPackagePage apiBase="/api" sendTo={sendTo} />);
@@ -536,10 +536,10 @@ describe("the Downloaded page", () => {
       await screen.findByRole("checkbox", { name: "Select talk" }),
     );
     await userEvent.click(
-      screen.getByRole("button", { name: "Send to emailtodisk" }),
+      screen.getByRole("button", { name: "Send to argos" }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "OrgMe did not send the files: emailtodisk did not answer.",
+      "OrgMe did not send the files: argos did not answer.",
     );
   });
 
