@@ -15,7 +15,8 @@ The general rules in `CLAUDE.md` apply.
 2. Read `docs/skill-index.toon`. Invoke each row whose `stages` names `r-develop` and whose `files` or `names` match the files in hand.
    Stop when a file set has no matching row.
    A document, such as `README.md` or a file under `docs/`, needs no language row.
-3. Read `docs/adr/index.toon`. Open each ADR whose status is `Accepted` and whose `skills` names a skill that this slice uses.
+3. Read the ADRs and the rows of the line `rules:` of the Plan section with `make req ID=<ids>`. Skip what this session already read.
+   If the section has no such line, choose the ids from `docs/adr/index.toon`, as step 1 of `r-plan` says. If the slice later touches a part that the plan does not name, add the ids of that part to the line.
    Stop when the change would break one of them.
 4. If the files in hand have two languages, split them into two disjoint file sets. Finish one set before you edit the other.
 5. If the change fixes a fault, do step 3 of the mode `fault` below. `r-plan` did the first two.
@@ -26,7 +27,8 @@ The general rules in `CLAUDE.md` apply.
    If a test has no ADR and no requirement row to name, ask `r-record` where the choice goes, and name the new id.
 7. Compare the change with the general rules on tests, fixtures, methods, and names. Stop when the change breaks one.
 8. Run `make coverage`, which writes the coverage map, then `make test-changed`, which selects the tests from that map. Run `make coverage` again after a later edit of a source or test file. A green `test-changed` does not replace `make test`.
-   Stop when the map or `build/coverage/diff.md` is missing, or when `make test-changed` fails.
+   Vitest selects the tests without a map, so a project where Vitest runs every test needs only `make test-changed` here.
+   Stop when `make coverage` ran and the map or `build/coverage/diff.md` is missing, or when `make test-changed` fails.
    If the change has only test files or documents, the report has no line. Write that in the Develop section.
 9. If the change alters what a user sees, types, or configures, update `README.md` or the manual that describes it in the same change. Describe the system as it is now, not what changed.
 10. If the Makefile sets `TAG_VERSION_FILE` and the change alters what a user or another repository gets, raise the version in that file. Do it in the same change, and in each file that repeats the version.

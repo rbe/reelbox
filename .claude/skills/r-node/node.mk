@@ -123,17 +123,24 @@ NODE_SETUP ?= $(NODE_INSTALL) \
 	  && printf 'Node %s. Dependencies packed.\n' "$(NODE_VERSION)" > build/summaries/setup.md; \
 	fi
 
-# The recipe of COVERAGE_CMD for a project that runs node --test on the
-# files of UNIT_TESTS. It writes the lcov file and the coverage map.
-NODE_COVERAGE ?= set -eu; \
-	$(NODE_DEPS); \
+# The recipes for a project that runs node --test on the files of
+# UNIT_TESTS: NODE_TEST for TEST_CMD, and NODE_COVERAGE for COVERAGE_CMD.
+# NODE_TEST_RUN writes the lcov file and the coverage map, and prints the
+# tests. make coverage uses the run of make test again, when no file changed
+# (COVERED_ONCE of contract.mk in r-project-setup).
+NODE_TEST_RUN ?= $(NODE_DEPS); \
 	NODE_V8_COVERAGE=/work/build/coverage/v8 $(NODE) node --test --experimental-test-coverage \
+	  --test-reporter=spec --test-reporter-destination=stdout \
 	  --test-reporter=lcov --test-reporter-destination=build/coverage/lcov.info $(UNIT_TESTS); \
-	$(PYTHON) .claude/skills/r-project-report/scripts/node_cover_map.py; \
+	$(PYTHON) .claude/skills/r-project-report/scripts/node_cover_map.py
+NODE_TEST ?= $(call COVERED_RUN,build/coverage/lcov.info,$(NODE_TEST_RUN))
+NODE_COVERAGE ?= set -eu; \
+	$(call COVERED_ONCE,build/coverage/lcov.info,$(NODE_TEST_RUN)); \
 	REPORT=build/coverage/lcov.info $(DIFF_COVER)
 
 # The same recipes for a project whose npm test runs Vitest. VITEST_TEST is
 # the command for TEST_CMD, and VITEST_COVERAGE the one for COVERAGE_CMD.
+# Both use VITEST_RUN, the one run with coverage, as NODE_TEST does.
 # Both print only failed tests, their console output, and the totals.
 # VITEST_ARGS writes every test with its time and its console output to
 # VITEST_REPORT, a path from the root of the Vitest settings, which is the
@@ -147,12 +154,11 @@ NODE_COVERAGE ?= set -eu; \
 VITEST_REPORT ?= build/test-results/vitest.xml
 VITEST_ARGS ?= --reporter=minimal --reporter=junit --outputFile.junit=$(VITEST_REPORT)
 VITEST_COVERAGE_ARGS ?= --coverage.reporter=lcov --coverage.reporter=json-summary --coverage.reporter=text-summary
-VITEST_TEST ?= set -eu; \
-	$(NODE_DEPS); \
-	$(NODE) npm test -- $(VITEST_ARGS)
+VITEST_RUN ?= $(NODE_DEPS); \
+	$(NODE) npm test -- --coverage $(VITEST_ARGS) $(VITEST_COVERAGE_ARGS)
+VITEST_TEST ?= $(call COVERED_RUN,build/coverage/lcov.info,$(VITEST_RUN))
 VITEST_COVERAGE ?= set -eu; \
-	$(NODE_DEPS); \
-	$(NODE) npm test -- --coverage $(VITEST_ARGS) $(VITEST_COVERAGE_ARGS); \
+	$(call COVERED_ONCE,build/coverage/lcov.info,$(VITEST_RUN)); \
 	REPORT=build/coverage/lcov.info $(DIFF_COVER)
 
 # The default of test-changed for a project that runs Vitest: Vitest

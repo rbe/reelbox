@@ -650,7 +650,7 @@ class ChangedTestsTest(unittest.TestCase):
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
         self.assertIn("TEST_CHANGED_CMD", makefile)
         self.assertIn("cover_tests.py", makefile)
-        self.assertIn("$(PYTHON) -m unittest $(UNIT_TESTS)", makefile)
+        self.assertIn("cover_tests.py $(UNIT_TESTS)", makefile)
         setup = ROOT / "skills" / "r-project-setup"
         fragment = (setup / "test-changed.mk").read_text(encoding="utf-8")
         self.assertIn("test-changed:", fragment)
@@ -1130,6 +1130,28 @@ class GeneralRulesTest(unittest.TestCase):
             self.assertIn("`docs/adr/index.toon`", skill)
             self.assertNotIn("skip this step", skill)
             self.assertNotIn("If the repository keeps `docs/adr/`", skill)
+
+
+class RulesChosenOnceTest(unittest.TestCase):
+    """The stages share the line rules: of the Plan section."""
+
+    def skill(self, name):
+        return (ROOT / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+
+    def test_each_stage_uses_the_line_rules_of_the_plan(self):
+        """id: R-2027-01-02-3ba"""
+        for name in ("r-plan", "r-develop", "r-review"):
+            self.assertIn("line `rules:`", self.skill(name), name)
+        template = ROOT / "skills" / "r-record" / "templates" / "history.md"
+        self.assertIn("\n- rules: ", template.read_text(encoding="utf-8"))
+
+    def test_review_runs_every_check_that_needs_no_gate_before_the_gates(self):
+        """id: R-2026-12-29-fv2"""
+        review = self.skill("r-review")
+        self.assertIn("copy the line of the plan and run nothing", review)
+        gates = review.index("Run `make gates` once.")
+        for earlier in ("`make links-check`", "`make workflow-check`"):
+            self.assertLess(review.index(earlier), gates, earlier)
 
 
 ONE_LINE = "The general rules in `CLAUDE.md` apply."
@@ -1942,7 +1964,8 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
         """id: R-104"""
         text = self.skill_text("r-component-upgrade")
         for sentence in (
-            "- One slice updates one component.",
+            "- A major update has its own slice. Small updates of one request share one"
+            " slice and one pull request, with one commit for each component.",
             "2. If the component is this skill collection, follow the Update section"
             " of the README and stop here.",
             "5. Run the gates before the change. Keep the result as the baseline.",
@@ -1950,8 +1973,6 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
             "- If the update is a major version step, `r-plan` runs first,"
             " because the step can change a rule.",
             "`upgrade.md`",
-            "Only the small updates of `r-upgrade-all` share one slice, with one commit"
-            " for each component.",
             "- The checks are `make gates`, `make build`, and the image with its smoke"
             " check.",
             "restore each changed file with `git restore`",
@@ -2159,7 +2180,11 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
         self.assertTrue(gh.endswith("$(GH_IMAGE)"))
         self.assertIn("\ngh-image: ## ", gh_mk)
         self.assertEqual(host_calls(self.PIPELINE / "gh.mk"), [])
-        self.assertEqual(sdlc.count("$(GH) api"), 13)
+        ci_mk = (self.PIPELINE / "ci.mk").read_text(encoding="utf-8")
+        self.assertIn("\ninclude $(SDLC_MK_DIR)ci.mk\n", sdlc)
+        self.assertEqual(host_calls(self.PIPELINE / "ci.mk"), [])
+        self.assertEqual(ci_mk.count("$(GH) api"), 3)
+        self.assertEqual(sdlc.count("$(GH) api"), 10)
         self.assertEqual(gh_mk.count("$(GH) api"), 7)
         self.assertEqual(host_calls(self.PIPELINE / "sdlc.mk"), [])
         for target in (
@@ -2809,10 +2834,10 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
 
     def test_the_ci_result_and_the_pull_request_run_in_the_github_cli_image(self):
         """id: R-75"""
-        sdlc = (self.PIPELINE / "sdlc.mk").read_text(encoding="utf-8")
+        ci_mk = (self.PIPELINE / "ci.mk").read_text(encoding="utf-8")
         gh_mk = (self.PIPELINE / "gh.mk").read_text(encoding="utf-8")
         for target, text in (
-            ("ci-status", sdlc),
+            ("ci-status", ci_mk),
             ("pull-request", gh_mk),
             ("pull-request-merge", gh_mk),
         ):
@@ -2824,9 +2849,10 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
         define = gh_mk.split("define SDLC_GH_REPO\n")[1].split("\nendef")[0]
         self.assertIn('repo="$(GH_REPO)"', define)
         self.assertRegex(gh_mk, r"(?m)^GH_REPO \?= \$\(OWNER\)/\$\(NAME\)$")
-        status = sdlc.split("\nci-status: ## ")[1].split("\n\n")[0]
+        status = ci_mk.split("\nci-status: ## ")[1].split("\n\n")[0]
         self.assertIn(
-            '$(GH) run list -R "$$repo" --workflow ci.yml --commit "$$sha"', status
+            '$(GH) run list -R "$$repo" --workflow ci.yml --commit "$$sha" $${CI_EVENT:+--event "$$CI_EVENT"}',
+            status,
         )
         self.assertIn('"$${WAIT:-}" != 1', status)
         self.assertIn('if [ "$$result" != success ]; then echo ', status)
@@ -2895,21 +2921,25 @@ PACKAGE_VERSIONS = (
 
 
 def expand_make_recipe(target, variables):
-    """The shell text that Make hands to sh for a recipe of sdlc.mk or tag.mk.
+    """The shell text of a recipe of sdlc.mk, ci.mk, or tag.mk.
 
     Make is not in the test image. This reads the recipe of the target and
-    the two define blocks it expands, and replaces `$(NAME)` from
+    the define blocks it expands, and replaces `$(NAME)` from
     `variables` and `$$` with `$`. An unknown `$(NAME)` fails the test.
     """
     text = "\n".join(
         path.read_text(encoding="utf-8")
-        for path in (PIPELINE_MK, PIPELINE_MK.with_name("tag.mk"))
+        for path in (
+            PIPELINE_MK,
+            PIPELINE_MK.with_name("ci.mk"),
+            PIPELINE_MK.with_name("tag.mk"),
+        )
     )
     recipe = text.split("\n" + target + ": ## ")[1].split("\n\n")[0]
     recipe = recipe.split("\n", 1)[1]
     lines = [line[1:] if line.startswith("\t") else line for line in recipe.split("\n")]
     shell = "\n".join(lines).replace("@set -eu;", "set -eu;", 1)
-    for name in ("SDLC_ON_DEFAULT", "SDLC_TAG"):
+    for name in ("SDLC_ON_DEFAULT", "SDLC_TAG", "CI_TESTED_MERGE"):
         body = text.split(f"define {name}\n")[1].split("\nendef")[0]
         shell = shell.replace(f"$({name})", body)
     shell = shell.replace("$(THIS_MAKE) --no-print-directory gh-image", "true")
@@ -3070,7 +3100,7 @@ printf '%s\\n' "$*" >> status.log
 
 
 class CiScopeRecipeTest(unittest.TestCase):
-    """Runs the real ci-scope recipe of sdlc.mk in sh against a fake git."""
+    """Runs the real ci-scope recipe of ci.mk in sh against a fake git."""
 
     BOARD = "docs/history/ docs/ROADMAP.md docs/proposals/"
 
@@ -3134,8 +3164,10 @@ class CiScopeRecipeTest(unittest.TestCase):
             ["docs/history/H-1.md", "docs/ROADMAP.md", "docs/proposals/P-1.md"]
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(written, "board-only=true\ndocs=true\nrelease-tag=true\n")
-        self.assertEqual(calls, "--no-print-directory ci-status SHA=a1\n")
+        self.assertEqual(
+            written, "board-only=true\ntested=true\ndocs=true\nrelease-tag=true\n"
+        )
+        self.assertEqual(calls, "--no-print-directory ci-status SHA=a1 CI_EVENT=push\n")
         self.assertIn("setup, build, and test skip", summary)
 
     def test_a_new_branch_compares_with_the_merge_base(self):
@@ -3144,8 +3176,10 @@ class CiScopeRecipeTest(unittest.TestCase):
             ["docs/history/H-1.md"], before="0" * 40, base="m1"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(written, "board-only=true\ndocs=true\nrelease-tag=true\n")
-        self.assertEqual(calls, "--no-print-directory ci-status SHA=m1\n")
+        self.assertEqual(
+            written, "board-only=true\ntested=true\ndocs=true\nrelease-tag=true\n"
+        )
+        self.assertEqual(calls, "--no-print-directory ci-status SHA=m1 CI_EVENT=push\n")
 
     def test_every_other_push_runs_the_jobs_and_names_the_reason(self):
         """id: R-123"""
@@ -3163,7 +3197,9 @@ class CiScopeRecipeTest(unittest.TestCase):
             result, written, _calls, summary = self.scope(**kwargs)
             self.assertEqual(result.returncode, 0, f"{kwargs} {result.stderr}")
             self.assertEqual(
-                written, "board-only=false\ndocs=true\nrelease-tag=true\n", str(kwargs)
+                written,
+                "board-only=false\ntested=false\ndocs=true\nrelease-tag=true\n",
+                str(kwargs),
             )
             self.assertIn("setup, build, and test run", summary, str(kwargs))
             self.assertIn(reason, summary, str(kwargs))
@@ -3172,7 +3208,9 @@ class CiScopeRecipeTest(unittest.TestCase):
         """id: R-2026-12-31-2yj"""
         result, written, _calls, _summary = self.scope(["a.go"], version_file="")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(written, "board-only=false\ndocs=true\nrelease-tag=false\n")
+        self.assertEqual(
+            written, "board-only=false\ntested=false\ndocs=true\nrelease-tag=false\n"
+        )
 
     def test_the_workflow_templates_skip_the_jobs_only_on_a_push(self):
         """id: R-123"""
@@ -3181,7 +3219,7 @@ class CiScopeRecipeTest(unittest.TestCase):
                 encoding="utf-8"
             )
             setup = workflow.split("\n  setup:\n")[1].split("\n  build:\n")[0]
-            self.assertIn("board-only: ${{ steps.scope.outputs.board-only }}", setup)
+            self.assertIn("tested: ${{ steps.scope.outputs.tested }}", setup)
             self.assertIn("fetch-depth: 0", setup)
             self.assertIn("CI_BEFORE: ${{ github.event.before }}", setup)
             self.assertLess(
@@ -3199,7 +3237,7 @@ class CiScopeRecipeTest(unittest.TestCase):
                 body = workflow.split(f"\n  {job}:\n")[1].split("\n\n")[0]
                 self.assertIn(
                     "if: (github.event_name == 'push' &&"
-                    " needs.setup.outputs.board-only != 'true') ||",
+                    " needs.setup.outputs.tested != 'true') ||",
                     body,
                     f"{name} {job}",
                 )
@@ -3234,11 +3272,11 @@ FAKE_CI_JOB_LOG = """\
 
 
 class CiLogRecipeTest(unittest.TestCase):
-    """Runs the real ci-log recipe of sdlc.mk in sh against a fake gh."""
+    """Runs the real ci-log recipe of ci.mk in sh against a fake gh."""
 
     def test_the_log_of_a_failed_job_keeps_only_the_make_steps(self):
         """id: R-2026-12-13-pms"""
-        text = PIPELINE_MK.read_text(encoding="utf-8")
+        text = PIPELINE_MK.with_name("ci.mk").read_text(encoding="utf-8")
         program = text.split("define CI_LOG_FILTER\n")[1].split("\nendef")[0]
         self.assertIn("\nexport CI_LOG_FILTER\n", text)
         with tempfile.TemporaryDirectory() as tmp:
@@ -3511,6 +3549,7 @@ HELP_GROUP_OF = {
     "pull-request": "Delivery",
     "pull-request-merge": "Delivery",
     "merge-check": "Delivery",
+    "branch-protection": "Delivery",
     "cleanup-container-versions": "Delivery",
     "cleanup-actions-artifacts": "Delivery",
     "help": "Tools",
@@ -3524,6 +3563,8 @@ HELP_GROUP_OF = {
     "skills-update-ci": "Delivery",
     "skills-merge-ci": "Delivery",
     "workflow-sync": "Delivery",
+    "workflow-check": "Delivery",
+    "agent-permissions": "Tools",
     "run": "Delivery",
     "stop": "Delivery",
     "pod-test": "Delivery",
@@ -3667,7 +3708,7 @@ class HelpGroupsTest(unittest.TestCase):
             (
                 "Delivery",
                 "version check-tag publish-tags report image image-ci"
-                " publish-container ci-status ci-scope pull-request pull-request-merge"
+                " publish-container ci-status ci-log ci-scope workflow-check pull-request pull-request-merge"
                 " cleanup-container-versions"
                 " cleanup-actions-artifacts",
             ),

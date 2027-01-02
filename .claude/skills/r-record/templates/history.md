@@ -15,6 +15,8 @@ proposals: []
 
 - size: [small, normal, or large], because [the reason].
 
+- rules: [the ids of the ADRs and the requirement rows that the slice touches, or none].
+
 [A normal or a large change also has the line `- boundary:` with who owns state, what may call what, and the pattern. A large change also has the line `- plan review:` with what the reader of the plan found and what changed.]
 
 ## Develop

@@ -30,7 +30,7 @@ INTEGRATION_TESTS = "test/integration/*.test.js"
 # includes (deps-token.mk of r-project-setup).
 SETUP_CMD = $(NODE_SETUP)
 BUILD_CMD = $(NODE_DEPS) && mkdir -p build && $(NODE) npm pack --pack-destination build
-TEST_CMD = $(NODE_DEPS) && $(NODE) node --test $(UNIT_TESTS)
+TEST_CMD = $(NODE_TEST)
 INTEGRATION_CMD = $(NODE_DEPS) && $(NODE) node --test $(INTEGRATION_TESTS)
 FORMAT_CMD = $(NODE_DEPS) && $(NODE) npm exec -- prettier --check .
 FORMAT_FIX_CMD = $(NODE_DEPS) && $(NODE) npm exec -- prettier --write .

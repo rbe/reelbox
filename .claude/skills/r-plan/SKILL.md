@@ -14,7 +14,7 @@ The general rules in `CLAUDE.md` apply.
    Read the code that the request touches, and decide the size as the mode `size` says. For a small change, do the mode `small` instead of the steps below.
    Then read the board: `make roadmap` (the files in `docs/roadmap/`), `docs/adr/index.toon`, `docs/skill-index.toon`, and the open files in `docs/proposals/`.
    If a file does not exist, skip it.
-   If the index names an ADR that this slice can change, read that ADR.
+   From the titles of the ADR index, choose each ADR and each requirement row that names a part of this slice, and read it once with `make req ID=<ids>`. These ids become the line `rules:` of step 9, and the later stages read only them.
 2. For each row of `docs/skill-index.toon` whose `stages` names `r-plan`, in file order: read that skill and ask its questions.
    If the request is too vague for these questions, do step 3 first. Ask them when the slice is one sentence.
    Write the line with the answers, as `security: no listener, no secret.`
@@ -38,12 +38,12 @@ The general rules in `CLAUDE.md` apply.
    For a library interface, the ADR is the public names and their signatures. What a function does is requirement rows.
    A choice that need not hold is not recorded.
    If the slice changes or removes an ADR or a requirement row in force, the owner decides that. The request can already ask for it. If not, show the old and the new rule, and ask.
-   Write the line `rule change:` as the history file rules of `r-record` say.
+   Write the line `rule change:` as the history file rules of `r-record` say. If the owner asked for a change of an OpenAPI file, write also the line `api change:`.
 7. If the Makefile is missing, or if the slice adds or overrides a target, invoke `r-project-setup`.
 8. If the slice needs a language and no `language` row of `docs/skill-index.toon` matches the files, stop. The index lists only installed skills.
 9. If the owner asked for the change, or chooses to implement now: create the branch of the slice with `git checkout -b <slug>` and ask `r-record` for a history file.
    A fix after the owner's test stays on the branch of its pull request. If the task already has an open history file, change its Plan section and create no second file.
-   Ask `r-record` to write the Plan section. It starts with the sentence of the slice and its out-of-scope line, which `r-review` reads as the scope. It also holds the questions and answers, the lines of step 2, each ADR id, and the lines `- size: <normal or large>, because <reason>.` and `- boundary: <the sentence of step 4>.`
+   Ask `r-record` to write the Plan section. It starts with the sentence of the slice and its out-of-scope line, which `r-review` reads as the scope. It also holds the questions and answers, the lines of step 2, and the lines `- size: <normal or large>, because <reason>.`, `- boundary: <the sentence of step 4>.`, and `- rules: <the ids of step 1, and each ADR or row that the slice adds or changes>.`
    Each answer that a test must prove becomes a requirement row, or an ADR as step 6 says. `r-develop` names those ids in the tests.
 10. If the change is large, give the agent `r-reviewer` the path of the history file, and say that it reads a plan. Do this once, before the first edit.
     If the change became large later, do it before the next edit, and name the commits that exist.
@@ -65,7 +65,7 @@ The general rules in `CLAUDE.md` apply.
 <steps>
 1. Read the ADRs and the requirement rows that name the part, and look for an existing function that does the work.
 2. If the request, the code, and the board leave more than one answer that makes sense, the size is normal. Go on with the board in step 1 of the steps above.
-3. Do step 9 with a short Plan section: the sentence of the slice and `- size: small, because <reason>.` Ask the owner nothing.
+3. Do step 9 with a short Plan section: the sentence of the slice and `- size: small, because <reason>.` Add the line `- rules:` with the ids of step 1 and of each row that the slice adds, or `- rules: none.` Ask the owner nothing.
 </steps>
 </mode>
 

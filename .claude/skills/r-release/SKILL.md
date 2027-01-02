@@ -10,7 +10,8 @@ The general rules in `CLAUDE.md` apply.
 </purpose>
 
 <steps>
-1. If the change touches the workflow, the version, publish, the image, cleanup, or retention, invoke `r-github-pipeline`.
+If `r-review` ended in this session and named no reason to wait, skip steps 3 to 10 except step 8, because `r-review` and `make pull-request-merge` check the same.
+1. If the change touches the workflow, how the version is made, publish, the image, cleanup, or retention, invoke `r-github-pipeline`.
 2. Invoke `r-project-setup` only if that same change adds or overrides a Make target.
 3. If the branch of the slice is already merged into the default branch, stop. Tell the owner that the close now needs a new branch and a second pull request.
 4. If this task does not ship, tell the owner that the branch stays without a merge, and stop.
@@ -20,7 +21,7 @@ The general rules in `CLAUDE.md` apply.
 8. If the Makefile sets `TAG_VERSION_FILE` and the change raises the version, run `git fetch --tags origin`. The version must be higher than the newest tag and than the version on the default branch. If it is not, another change took it: raise it again on the branch, and go back to `r-review`.
 9. Run `make history-check`. If it fails, run `make history-close`, as close mode of `r-record` says. Commit each path of `build/history-closed.txt` with a first line that says that the task is closed, and push if `origin` exists.
 10. If the owner said that the owner merges, or that this pull request waits, stop here. The pull request holds the change and the close, and it is ready for the merge.
-11. Merge the branch into the default branch. If `.github/workflows` exists and `make help TOPIC=all` lists `pull-request`, run `make pull-request-merge WAIT=1`. It runs `make merge-check` again. Add `OWNER_OK=1` only when the owner approved this merge. After the merge, tell the owner in one line what merged, with the link. If not, use a Git merge commit, and push the default branch if `origin` exists.
+11. Merge the branch into the default branch. If `.github/workflows` exists and `r-github-pipeline` is installed, run `make pull-request-merge WAIT=1`. It runs `make merge-check` again. Add `OWNER_OK=1` only when the owner approved this merge. After the merge, tell the owner in one line what merged, with the link. If not, use a Git merge commit, and push the default branch if `origin` exists.
 12. If the Makefile sets `TAG_VERSION_FILE` and the change raised the version, CI creates the tag after the merge. Check out the default branch and pull it. Run `make ci-status WAIT=1` for the merge commit, then `git fetch --tags`. If CI did not run, tell the owner to type `git pull` and `make release-tag` in that repository. Before a pin in another repository moves to the tag, the tag must exist on GitHub.
 13. If `r-github-pipeline` is not installed, run the target that `CLAUDE.md` names for the shipment, such as `make build` for a library package. If it is installed and the repository has `.github/workflows`, `r-github-pipeline` says who starts the publish. If the repository has no `.github/workflows`, the merge is the shipment.
 </steps>

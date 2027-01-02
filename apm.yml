@@ -5,7 +5,7 @@ targets:
 dependencies:
   apm:
     - git: rbe/Regelwerk
-      ref: v0.54.0
+      ref: v0.55.0
       skills:
         - r-plan
         - r-develop

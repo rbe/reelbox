@@ -41,8 +41,11 @@
 # report is last and still runs when an earlier job fails or is skipped.
 # setup runs make ci-scope after the artifact cleanup. If a push changes
 # only board files and the CI run of its base commit passed, setup skips
-# make setup, and build and test skip. A skipped job counts as passed
-# for make ci-status and make pull-request-merge.
+# make setup, and build and test skip. If a merge commit on the default
+# branch holds the files of a branch whose push run passed, build, test, and
+# docs skip too, and setup still runs, because it saves the caches for each
+# branch. With AUTO_PUBLISH, such a merge runs every job. A skipped job
+# counts as passed for make ci-status and make pull-request-merge.
 # The Make contract is the r-project-setup skill: help is the default goal.
 # setup, build, test, and login are that skill's target names. This
 # workflow calls make; it does not define the contract. Every step is
@@ -100,7 +103,7 @@ jobs:
       contents: read
       actions: write
     outputs:
-      board-only: ${{ steps.scope.outputs.board-only }}
+      tested: ${{ steps.scope.outputs.tested }}
       docs: ${{ steps.scope.outputs.docs }}
       release-tag: ${{ steps.scope.outputs.release-tag }}
       tool-image: ${{ steps.tool-image-sum.outputs.sum }}
@@ -112,14 +115,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: make cleanup-actions-artifacts
-      # Prints board-only=true for a push of board files only, so setup,
-      # build, and test skip. Prints docs=true when the project renders docs,
+      # Prints board-only=true for a push of board files only, so make setup
+      # skips, and tested=true when build, test, and docs have nothing new to
+      # check. Prints docs=true when the project renders docs,
       # and release-tag=true when it sets TAG_VERSION_FILE.
       - name: Read which jobs this run needs
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
           CI_BEFORE: ${{ github.event.before }}
+          AUTO_PUBLISH: ${{ vars.AUTO_PUBLISH }}
         run: make ci-scope
       - name: Name the tool image
         if: steps.scope.outputs.board-only != 'true' && hashFiles('tools/Containerfile') != ''
@@ -184,7 +189,7 @@ jobs:
 
   build:
     needs: setup
-    if: (github.event_name == 'push' && needs.setup.outputs.board-only != 'true') || contains(fromJSON('["build","publish-container","report"]'), inputs.job)
+    if: (github.event_name == 'push' && needs.setup.outputs.tested != 'true') || contains(fromJSON('["build","publish-container","report"]'), inputs.job)
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -232,7 +237,7 @@ jobs:
 
   test:
     needs: setup
-    if: (github.event_name == 'push' && needs.setup.outputs.board-only != 'true') || contains(fromJSON('["test","publish-container","report"]'), inputs.job)
+    if: (github.event_name == 'push' && needs.setup.outputs.tested != 'true') || contains(fromJSON('["test","publish-container","report"]'), inputs.job)
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -287,7 +292,7 @@ jobs:
     needs: setup
     if: >-
       needs.setup.outputs.docs == 'true' &&
-      ((github.event_name == 'push' && needs.setup.outputs.board-only != 'true') || contains(fromJSON('["docs","report"]'), inputs.job))
+      ((github.event_name == 'push' && needs.setup.outputs.tested != 'true') || contains(fromJSON('["docs","report"]'), inputs.job))
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

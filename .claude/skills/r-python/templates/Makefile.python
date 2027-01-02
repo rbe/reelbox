@@ -18,7 +18,7 @@ UNIT_TESTS = $(wildcard tests/test_*.py tests/*/test_*.py)
 
 SETUP_CMD = true
 BUILD_CMD = true
-TEST_CMD = $(PYTHON) -m unittest $(UNIT_TESTS)
+TEST_CMD = $(PYTHON_TEST)
 INTEGRATION_CMD = true
 FORMAT_CMD = $(RUFF) format --check --exclude .claude --exclude apm_modules --exclude build --exclude docs --exclude .git --exclude .venv
 FORMAT_FIX_CMD = $(RUFF) format --exclude .claude --exclude apm_modules --exclude build --exclude docs --exclude .git --exclude .venv

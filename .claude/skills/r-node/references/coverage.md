@@ -3,7 +3,7 @@
 ## What `make coverage` does
 
 1. It runs the lcov or Cobertura output of the test runner through diff-cover. A project with more than one report lists them in `COVERAGE_REPORTS` and runs `$(DIFF_COVER_ALL)`. An lcov file of a package in a folder is `FILE@DIR` there.
-2. It runs the tests with `NODE_V8_COVERAGE` set to `build/coverage/v8`.
+2. It uses the run of `make test` with `NODE_V8_COVERAGE` set to `build/coverage/v8`. It runs the tests itself only when a file changed after that run.
 3. It runs `node_cover_map.py` from `r-project-report`. That script writes the coverage map: each test file, and the project files that ran in its process.
 
 `make coverage` and `make test-changed` fail until the first unit test exists.
@@ -17,7 +17,7 @@
 - `node --test` and Jest: the coverage map is exact.
 - A runner that shares one process between test files: `make test-changed` selects more tests, never fewer.
 - Vitest: the workers of Vitest write no V8 coverage. Do these 3 things:
-  1. Set `TEST_CMD = $(VITEST_TEST)` and `COVERAGE_CMD = $(VITEST_COVERAGE)`. They write no coverage map.
+  1. Set `TEST_CMD = $(VITEST_TEST)` and `COVERAGE_CMD = $(VITEST_COVERAGE)`. They write no coverage map. Both use `VITEST_RUN`, so the gates run the tests once. `make test` therefore needs the coverage package of Vitest, such as `@vitest/coverage-v8`, and a coverage threshold of the project also fails `make test`.
   2. Leave `TEST_CHANGED_CMD` and `TEST_CHANGED_RUNNER` unset. `node.mk` then gives the default `vitest related --run` with the files of `build/coverage/changed.txt` that still exist, and prints a note when there is none. Vitest selects the tests from its module graph. The default works when the project includes `node.mk` after `sdlc.mk`.
   3. Ask `r-record` where that choice goes, as a requirement row or an ADR.
 
@@ -33,7 +33,7 @@ Search these files with `grep`. Do not print them in a target. CI uploads each `
 A project with its own Vitest command adds `$(VITEST_ARGS)` to it. A run with coverage also gets `$(VITEST_COVERAGE_ARGS)`. These arguments replace the lists `reporters` and `coverage.reporter` of the Vitest settings.
 
 - The reporter `minimal` needs Vitest 4.1.5 or newer.
-- `npm test -- <arguments>` gives the arguments only to the last command of a chain with `&&`. A project with more than one Vitest run uses neither `VITEST_TEST` nor `VITEST_COVERAGE`. It gives each run `--reporter=minimal --reporter=junit` and its own `--outputFile.junit`.
+- `npm test -- <arguments>` gives the arguments only to the last command of a chain with `&&`. A project with more than one Vitest run uses neither `VITEST_TEST` nor `VITEST_COVERAGE`. It uses `COVERED_RUN` and `COVERED_ONCE` of `r-project-setup` with its own commands. It gives each run `--reporter=minimal --reporter=junit` and its own `--outputFile.junit`.
 
 ## Vitest facts
 

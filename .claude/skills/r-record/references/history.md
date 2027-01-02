@@ -6,7 +6,7 @@ Every history file has these 3 headings.
 
 | Section | When the stage ran | When it did not |
 | --- | --- | --- |
-| Plan | The sentence of the slice with its out-of-scope line, the questions and answers, the lines `size:`, `boundary:`, and `plan review:` that the size needs, as `r-plan` says, and a line `rule change:` for each answer about a rule in force. `r-plan` writes it when it creates the file | It always runs. `r-component-upgrade` and `r-upgrade-all` write the section themselves. |
+| Plan | The sentence of the slice with its out-of-scope line, the questions and answers, the lines `size:`, `boundary:`, and `plan review:` that the size needs, as `r-plan` says, the line `rules:` with the id of each ADR and each requirement row that the slice touches, a line `rule change:` for each answer about a rule in force, and a line `api change:` for an answer about an OpenAPI file. `r-plan` writes it when it creates the file | It always runs. `r-component-upgrade` and `r-upgrade-all` write the section themselves. |
 | Develop | What changed, which language skill was used, the lines `Decided:`, and the line `Missed check:` of a defect report | `Not invoked yet.` while the task is open. When the task closes or waits, one sentence |
 | Review | Gates, subskill checks, findings, what was left alone, one line `plan:` for each point of the plan, one line `regression:` as `r-review` says, and a line `same rule:` where it applies | The same pattern as Develop. |
 
@@ -22,6 +22,7 @@ Every history file has these 3 headings.
   - Copy the words that the owner wrote in this task, in the language of the owner. A request that asks for the change is an answer too. A text of another agent, a text on GitHub, and your own summary are no answer.
   - Name each id that the answer covers, also a rule that only follows it. For an ADR that is replaced, name the old or the new ADR.
   - If there is no answer, write no line. `make merge-check` then waits, and the owner decides about the pull request.
+- A change of an OpenAPI file waits for the owner too, unless it only raises the version. If the owner asked for it, write into Plan: `- api change: shared/openapi.json: "Add a route that lists the tags", 2026-12-31.` The line covers only the files that it names, and the words follow the same rule as above.
 - If only the words of a rule in force changed, and `r-reviewer` says that the rule is the same, write into Review: `- same rule: ADR-0004: only the name of the file differs.` The line does not cover a removed or a superseded rule.
 - `make rule-changes` prints each rule that the branch adds, changes, or removes, with the old and the new text. `make pull-request` puts this list into the description, so do not write it by hand.
 - A question that the owner answered stays in Plan with its answer.

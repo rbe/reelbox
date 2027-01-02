@@ -24,7 +24,7 @@ SKILLS_MK := 1
 SKILLS_MK_DIR := $(dir $(lastword $(MAKEFILE_LIST)))
 include $(SKILLS_MK_DIR)tools.mk
 
-.PHONY: skills-install skills-update skills-bump apm
+.PHONY: skills-install skills-update skills-bump agent-permissions apm
 
 # skills-bump moves the ref of the rbe/Regelwerk dependency in apm.yml to
 # the newest vMAJOR.MINOR.PATCH tag of the collection. SKILLS_REPO_URL is
@@ -82,6 +82,17 @@ skills-bump: ## Move the ref of rbe/Regelwerk in apm.yml to the newest tag and i
 	cat build/apm.yml.new > apm.yml; rm -f build/apm.yml.new; \
 	$(APM) install --force; \
 	printf '%s\n' "skills-bump: the pin moved from $$current to $$newest."
+
+# AGENT_TARGETS lists the targets of the project that the agent may run
+# without a question, each only as make <target> without a variable. Name no
+# target that deletes data, publishes, or takes a command. Only a makefile
+# sets it, and merge-check holds a change of it for the owner.
+# workflow-sync of r-github-pipeline runs it too, so each update of the
+# skills adds a missing entry. To keep a question for one command, a project
+# adds it to permissions.ask or permissions.deny, which win over these entries.
+AGENT_TARGETS ?=
+agent-permissions: ## Let the agent run the registered targets and reading Git commands without a question (.claude/settings.json)
+	@$(PYTHON) $(SKILLS_MK_DIR)scripts/agent_permissions.py '$(if $(filter file override,$(origin AGENT_TARGETS)),$(subst ','\'',$(AGENT_TARGETS)))'
 
 apm: ## Run APM in Podman on this machine. Set ARGS.
 	@set -eu; \
