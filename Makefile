@@ -86,10 +86,13 @@ endif
 # directory. Prettier, ESLint, the TypeScript compiler, and Vitest come from
 # ui/package.json. NODE_SETUP and NODE_DEPS of r-node install its packages.
 NODE_WORKDIR = /work/ui
+# Vitest writes every test to this file, a path from ui/. The terminal shows only
+# failed tests and the totals.
+VITEST_REPORT = ../build/test-results/vitest.xml
 # The check of @rbe/orgme-contract reads shared/openapi.json (contract rule 10).
 CONTRACT_CHECK_CMD = $(NODE) npm exec -- orgme-contract-check ../shared/openapi.json
 TYPECHECK_PROJECTS = tsconfig.json
-UI_TEST = $(NODE_DEPS) && $(NODE) npm exec -- vitest run --coverage && $(CONTRACT_CHECK_CMD)
+UI_TEST = $(NODE_DEPS) && $(NODE) npm exec -- vitest run --coverage $(VITEST_ARGS) $(VITEST_COVERAGE_ARGS) && $(CONTRACT_CHECK_CMD)
 
 SETUP_CMD = $(THIS_MAKE) --no-print-directory _setup
 BUILD_CMD = true && $(MAKE) --no-print-directory image-ci
@@ -109,14 +112,14 @@ COVERAGE_CMD = set -eu; \
 		[ -n "$$(find server tests shared Makefile .coveragerc -type f -newer build/coverage/coverage.xml 2>/dev/null)" ]; then \
 		$(COVERAGE_PYTHON) $(COVER_TESTS); \
 	fi; \
-	if [ ! -s ui/coverage/lcov.info ] || \
-		[ -n "$$(find ui/src ui/package.json ui/package-lock.json ui/vite.config.ts Makefile -type f -newer ui/coverage/lcov.info 2>/dev/null)" ]; then \
+	if [ ! -s build/coverage/ui/lcov.info ] || \
+		[ -n "$$(find ui/src ui/package.json ui/package-lock.json ui/vite.config.ts Makefile -type f -newer build/coverage/ui/lcov.info 2>/dev/null)" ]; then \
 		$(NODE_DEPS); \
-		$(NODE) npm exec -- vitest run --coverage; \
+		$(NODE) npm exec -- vitest run --coverage $(VITEST_ARGS) $(VITEST_COVERAGE_ARGS); \
 	fi; \
 	$(DIFF_COVER_ALL)
 # diff-cover reads both reports. The paths in the lcov file are relative to ui/.
-COVERAGE_REPORTS = build/coverage/coverage.xml ui/coverage/lcov.info@ui
+COVERAGE_REPORTS = build/coverage/coverage.xml build/coverage/ui/lcov.info@ui
 
 # After a push to the default branch passed, the CI job release-tag tags the
 # version of this file, if it is higher than the newest v* tag.
