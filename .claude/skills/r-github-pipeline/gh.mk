@@ -26,6 +26,9 @@
 #                       version. Add the contract files of the project.
 #   MERGE_COVERAGE_MIN  the percentage of the changed lines that tests must
 #                       run. Default 80.
+#   MERGE_UNMEASURED_FILES  Git pathspecs of files that no coverage report
+#                       of the project can name. A new file there needs no
+#                       report. Default: none.
 #   MERGE_WITHOUT_CI    1 accepts a failed check only when GitHub did not
 #                       start its job because of the billing of the account.
 
@@ -45,6 +48,7 @@ endif
 GH_MK_DIR := $(dir $(lastword $(MAKEFILE_LIST)))
 MERGE_HOLD_FILES ?= .github/workflows/ *openapi*.json *openapi*.yaml *openapi*.yml
 MERGE_COVERAGE_MIN ?= 80
+MERGE_UNMEASURED_FILES ?=
 MERGE_WITHOUT_CI ?=
 CI_WAIT_SECONDS ?= 15
 CI_WAIT_TRIES ?= 240
@@ -191,7 +195,7 @@ pull-request: ## Close the task of the branch and open its pull request. The des
 	$(GH) api -X POST "repos/$$repo/pulls" -f title="$$title" -f head="$$branch" -f base="$(DEFAULT_BRANCH)" -F body=@$(PULL_BODY) --jq .html_url
 
 merge-check: ## Say whether an agent may merge the branch without the owner. Fails with each reason to wait
-	@MERGE_HOLD_FILES='$(MERGE_HOLD_FILES)' MERGE_COVERAGE_MIN='$(MERGE_COVERAGE_MIN)' BOARD_FILES='$(BOARD_FILES)' PRE_PUSH='$(CONTRACT_DIR)/scripts/pre-push.sh' RULE_CHANGES='$(if $(RECORD_INDEX_MK),$(RECORD_DIR)scripts/rule-changes.sh)' \
+	@MERGE_HOLD_FILES='$(MERGE_HOLD_FILES)' MERGE_COVERAGE_MIN='$(MERGE_COVERAGE_MIN)' MERGE_UNMEASURED_FILES='$(MERGE_UNMEASURED_FILES)' BOARD_FILES='$(BOARD_FILES)' PRE_PUSH='$(CONTRACT_DIR)/scripts/pre-push.sh' RULE_CHANGES='$(if $(RECORD_INDEX_MK),$(RECORD_DIR)scripts/rule-changes.sh)' \
 	  sh $(GH_MK_DIR)scripts/merge-check.sh "$$($(DIFF_BASE))"
 
 pull-request-merge: ## Merge the pull request of this branch when its checks passed and merge-check finds no reason to wait. OWNER_OK=1 skips merge-check, WAIT=1 waits for the checks
@@ -216,5 +220,8 @@ pull-request-merge: ## Merge the pull request of this branch when its checks pas
 	if [ "$$total" -eq 0 ]; then echo "pull-request-merge: pull request $$number has no checks. Nothing merged." >&2; exit 1; fi; \
 	if [ "$$failed" -gt 0 ] || [ "$$pending" -gt 0 ]; then echo "pull-request-merge: the checks of pull request $$number did not pass. Nothing merged." >&2; exit 1; fi; \
 	$(GH) api -X PUT "repos/$$repo/pulls/$$number/merge" -f merge_method=merge -f sha="$$sha" --jq .message
+
+# branch-protection, which needs GH and gh-image.
+include $(GH_MK_DIR)protect.mk
 
 endif

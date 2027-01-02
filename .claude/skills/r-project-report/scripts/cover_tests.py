@@ -100,6 +100,13 @@ def measured_files(root: Path, data) -> dict[str, set[str]]:
     return found
 
 
+def exit_code(result: unittest.TestResult) -> int:
+    """The exit status of python -m unittest: a run with no test fails too."""
+    if not result.wasSuccessful():
+        return 1
+    return 0 if result.testsRun or result.skipped else 5
+
+
 def main(argv: list[str]) -> int:
     import coverage
     from coverage.context import qualname_from_frame
@@ -130,7 +137,7 @@ def main(argv: list[str]) -> int:
     try:
         modules = [module_name(path) for path in argv[1:]]
         program = unittest.main(argv=["unittest", *modules], exit=False, module=None)
-        code = 0 if program.result.wasSuccessful() else 1
+        code = exit_code(program.result)
     finally:
         cov.stop()
         cov.save()

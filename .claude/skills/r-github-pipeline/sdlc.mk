@@ -103,7 +103,8 @@ include $(SDLC_MK_DIR)gh.mk
 
 # tag.mk holds check-tag and release-tag.
 include $(SDLC_MK_DIR)tag.mk
-CI_BOARD_FILES ?= $(BOARD_FILES)
+# ci.mk holds ci-status, ci-log, and ci-scope.
+include $(SDLC_MK_DIR)ci.mk
 
 # The GitHub login of this machine sits in the keyring of the host, which
 # a container cannot read. gh of the host saves it there under the service
@@ -143,7 +144,7 @@ GIT_TAG = $(shell $(GIT_DESCRIBE) 2>/dev/null)
 # directory cannot satisfy the build target.
 .PHONY: help version check-tag ci report setup build test docs publish-tags \
 	publish-container image run stop clean gh-token gh-login \
-	ci-status ci-log ci-scope skills-update-ci skills-merge-ci workflow-sync \
+	skills-update-ci skills-merge-ci workflow-sync workflow-check \
 	cleanup-container-versions cleanup-actions-artifacts
 
 # $(call SDLC_LOG,job,goal) is the old name of LOG_RUN of contract.mk. A
@@ -204,99 +205,6 @@ gh-login: ## Save a GitHub token that you paste in the host keyring (GH_KEYRING_
 	else \
 	  echo "gh-login: no keyring tool. macOS has security, Linux needs secret-tool." >&2; exit 1; \
 	fi
-
-# help-group: Delivery
-ci-status: ## Print the CI result of HEAD (SHA=<sha>). WAIT=1 waits for the end. Fails unless the run passed
-	@set -eu; \
-	$(SDLC_GH_REPO); \
-	sha="$${SHA:-}"; \
-	if [ -z "$$sha" ]; then sha=$$(git rev-parse HEAD); fi; \
-	$(THIS_MAKE) --no-print-directory gh-image; \
-	tab=$$(printf '\t'); tries=0; \
-	while :; do \
-	  row=$$($(GH) run list -R "$$repo" --workflow ci.yml --commit "$$sha" --limit 1 --json workflowName,status,conclusion,url --jq '.[] | [.workflowName, .status, (.conclusion // ""), .url] | @tsv'); \
-	  name=$$(printf '%s\n' "$$row" | awk -F "$$tab" '{ print $$1 }'); \
-	  state=$$(printf '%s\n' "$$row" | awk -F "$$tab" '{ print $$2 }'); \
-	  result=$$(printf '%s\n' "$$row" | awk -F "$$tab" '{ print $$3 }'); \
-	  url=$$(printf '%s\n' "$$row" | awk -F "$$tab" '{ print $$4 }'); \
-	  if [ "$$state" = completed ] || [ "$${WAIT:-}" != 1 ]; then break; fi; \
-	  tries=$$((tries + 1)); \
-	  if [ "$$tries" -ge "$(CI_WAIT_TRIES)" ]; then break; fi; \
-	  sleep "$(CI_WAIT_SECONDS)"; \
-	done; \
-	if [ -z "$$state" ]; then echo "ci-status: no CI run for commit $$sha." >&2; exit 1; fi; \
-	if [ "$$state" != completed ]; then echo "ci-status: $$name is $$state for commit $$sha. It is not finished. $$url" >&2; exit 1; fi; \
-	echo "ci-status: $$name $$result for commit $$sha. $$url"; \
-	if [ "$$result" != success ]; then echo "ci-status: make ci-log SHA=$$sha writes the logs of the failed jobs to build/logs/." >&2; exit 1; fi
-
-# Keeps the output of the Make steps of a GitHub job log. It removes the
-# time stamps, the header of each step (command, shell:, env:), the steps
-# of actions, and the post-job cleanup after "Post job cleanup.".
-define CI_LOG_FILTER
-{ sub(/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:.]*Z /, "") }
-/^Post job cleanup\./ { exit }
-/^##\[group\]Run / { keep = ($$0 ~ /^##\[group\]Run make /); head = 1; if (keep) { sub(/^##\[group\]/, "== "); print }; next }
-head && /^##\[endgroup\]/ { head = 0; next }
-head { next }
-keep { print }
-endef
-export CI_LOG_FILTER
-
-ci-log: ## Write the log of each failed job of the CI run of HEAD (SHA=<sha> or RUN=<id>) to build/logs/ci-<job>.log without GitHub lines, and print its last 40 lines
-	@set -eu; \
-	$(SDLC_GH_REPO); \
-	$(THIS_MAKE) --no-print-directory gh-image; \
-	run="$${RUN:-}"; \
-	if [ -z "$$run" ]; then \
-	  sha="$${SHA:-}"; \
-	  if [ -z "$$sha" ]; then sha=$$(git rev-parse HEAD); fi; \
-	  run=$$($(GH) api "repos/$$repo/actions/workflows/ci.yml/runs?head_sha=$$sha&per_page=1" --jq '.workflow_runs[0].id // empty'); \
-	fi; \
-	if [ -z "$$run" ]; then echo "ci-log: no CI run for this commit." >&2; exit 1; fi; \
-	mkdir -p build/logs; \
-	$(GH) api "repos/$$repo/actions/runs/$$run/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | "\(.id) \(.name)"' > build/logs/ci-jobs.txt; \
-	if [ ! -s build/logs/ci-jobs.txt ]; then echo "ci-log: run $$run has no failed job."; exit 0; fi; \
-	while read -r id name; do \
-	  file="build/logs/ci-$$(printf '%s' "$$name" | tr -c 'A-Za-z0-9_.-' '-').log"; \
-	  $(GH) api "repos/$$repo/actions/jobs/$$id/logs" | awk "$$CI_LOG_FILTER" > "$$file"; \
-	  echo "ci-log: job $$name failed. Log: $$file ($$(wc -l < "$$file" | tr -d ' ') lines). Its last 40 lines:"; \
-	  tail -n 40 "$$file"; \
-	done < build/logs/ci-jobs.txt
-
-ci-scope: ## Match CI: print board-only=true when the push changes only board files and the CI run of its base passed, docs=true when the project renders docs, and release-tag=true when it sets TAG_VERSION_FILE
-	@set -eu; \
-	mkdir -p build/logs build/summaries; \
-	scope=false; base="$${CI_BEFORE:-}"; \
-	case "$$base" in *[!0]*) ;; *) base="" ;; esac; \
-	if [ -z "$$base" ]; then base=$$(git merge-base HEAD "origin/$(DEFAULT_BRANCH)" 2>/dev/null || true); fi; \
-	if [ "$${GITHUB_EVENT_NAME:-push}" != push ]; then \
-	  reason="the event is $${GITHUB_EVENT_NAME}, not push"; \
-	elif [ -z "$$base" ] || ! git cat-file -e "$$base^{commit}" 2>/dev/null; then \
-	  reason="the base commit is not in the clone"; \
-	else \
-	  other=$$(git diff --name-only "$$base" HEAD | while IFS= read -r file; do \
-	    board=0; \
-	    for path in $(CI_BOARD_FILES); do \
-	      case "$$path" in */) case "$$file" in "$$path"*) board=1 ;; esac ;; *) if [ "$$file" = "$$path" ]; then board=1; fi ;; esac; \
-	    done; \
-	    if [ "$$board" = 0 ]; then printf '%s\n' "$$file"; fi; \
-	  done); \
-	  if [ -n "$$other" ]; then \
-	    reason="the push changes $$(printf '%s\n' "$$other" | head -n 1), which is not a board file"; \
-	  elif ! $(THIS_MAKE) --no-print-directory ci-status SHA="$$base"; then \
-	    reason="the CI run of the base commit $$base did not pass"; \
-	  else \
-	    scope=true; reason="the push changes only board files since $$base, and the CI run of that commit passed"; \
-	  fi; \
-	fi; \
-	if [ "$$scope" = true ]; then line="ci-scope: setup, build, and test skip, because $$reason."; \
-	else line="ci-scope: setup, build, and test run, because $$reason."; fi; \
-	echo "$$line" | tee build/logs/ci-scope.log; \
-	printf '# ci-scope\n\n%s\n' "$$line" > build/summaries/ci-scope.md; \
-	echo "board-only=$$scope"; \
-	docs=false; if [ "$(RENDER_DOCS)" = 1 ]; then docs=true; fi; echo "docs=$$docs"; \
-	tags=false; if [ -n "$(TAG_VERSION_FILE)" ]; then tags=true; fi; echo "release-tag=$$tags"; \
-	if [ -n "$${GITHUB_OUTPUT:-}" ]; then printf 'board-only=%s\ndocs=%s\nrelease-tag=%s\n' "$$scope" "$$docs" "$$tags" >> "$$GITHUB_OUTPUT"; fi
 
 # skills-update-ci is the nightly update of the skills (R-175, R-183). It
 # opens a pull request for a new tag. It merges nothing: skills-merge-ci
@@ -385,17 +293,35 @@ $(call SKILLS_UPDATE_START_CI,$$branch,opened the pull request for $$after)
 endef
 
 # The workflow files of a project are copies of the templates. A project
-# file that does not exist stays absent.
-# help-group: Delivery
-workflow-sync: ## Copy the workflow templates to .github/workflows, for each file that exists there
-	@set -eu; \
-	for tpl in "$(SDLC_MK_DIR)templates/ci.yml" "$(SDLC_MK_DIR)templates/publish-client.yml" "$(SDLC_MK_DIR)../r-swift/templates/apple-app.yml"; do \
-	  file=".github/workflows/$${tpl##*/}"; \
+# file that does not exist stays absent. $(call WORKFLOW_COPIES,commands)
+# runs the commands for each pair $$tpl and $$file that exists.
+WORKFLOW_COPIES = for tpl in "$(SDLC_MK_DIR)templates/ci.yml" "$(SDLC_MK_DIR)templates/publish-client.yml" "$(SDLC_MK_DIR)../r-swift/templates/apple-app.yml"; do \
+	  file=".github/workflows/$${tpl\#\#*/}"; \
 	  if [ ! -f "$$file" ] || [ ! -f "$$tpl" ]; then continue; fi; \
+	  $(1); \
+	done
+
+# The nightly update runs workflow-sync after it installed the new skills, so
+# this target also adds the permissions of the agent (agent-permissions of
+# r-project-setup). A project without .claude/settings.json gets none.
+# help-group: Delivery
+workflow-sync: ## Copy the workflow templates to .github/workflows, for each file that exists there, and run agent-permissions
+	@set -eu; \
+	$(call WORKFLOW_COPIES,\
 	  if cmp -s "$$tpl" "$$file"; then echo "workflow-sync: $$file is equal to its template."; continue; fi; \
 	  cp "$$tpl" "$$file"; \
-	  echo "workflow-sync: $$file is now a copy of its template."; \
-	done
+	  echo "workflow-sync: $$file is now a copy of its template."); \
+	if [ -f .claude/settings.json ]; then $(THIS_MAKE) --no-print-directory agent-permissions; fi
+
+# r-review runs it when the diff touches a workflow. It is no gate, because
+# docs/pipeline-rules.md can hold a divergence of a workflow.
+workflow-check: ## Fail when a workflow file differs from its template. Names each file
+	@set -eu; \
+	differs=0; \
+	$(call WORKFLOW_COPIES,\
+	  if cmp -s "$$tpl" "$$file"; then echo "workflow-check: $$file is equal to its template."; \
+	  else echo "workflow-check: $$file differs from its template. Read each step of it." >&2; differs=1; fi); \
+	exit "$$differs"
 
 version: ## Print MAJOR.MINOR.PATCH-run. PRINT=tag prints the vX.Y.Z tag
 	@set -eu; \

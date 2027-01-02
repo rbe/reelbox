@@ -6,11 +6,11 @@ description: "Updates one component to a newer version: a library, a runtime, a 
 The general rules in `CLAUDE.md` apply.
 
 <purpose>
-This skill updates one component to a newer version in one slice. A component is a library, a language runtime, a base image, a tool pin of a makefile, a GitHub Action, or this skill collection. A tool pin is a variable that ends in `_VERSION` or `_IMAGE`.
+This skill updates a component to a newer version. A component is a library, a language runtime, a base image, a tool pin of a makefile, a GitHub Action, or this skill collection. A tool pin is a variable that ends in `_VERSION` or `_IMAGE`.
 </purpose>
 
 <steps>
-1. Name the one component, its current version, and the target version. Find the pin with a search of the makefiles, the manifests, and the workflow files.
+1. Name the component, its current version, and the target version. Find the pin with a search of the makefiles, the manifests, and the workflow files.
 2. If the component is this skill collection, follow the Update section of the README and stop here.
 3. Read the release notes between the two versions. List each breaking change that the project uses.
 4. If the installed language skill of the component has the file `upgrade.md` in its `references` folder, read that file for the files, the commands, and the known traps of that environment.
@@ -33,7 +33,7 @@ This skill updates one component to a newer version in one slice. A component is
 </mode>
 
 <rules>
-- One slice updates one component. Only the small updates of `r-upgrade-all` share one slice, with one commit for each component.
+- A major update has its own slice. Small updates of one request share one slice and one pull request, with one commit for each component. Do steps 1 to 4, 7, and 8 for each of them, and ask `r-record` for one history file. The result after one update is the baseline of the next one.
 - An update is major when one of these is true: the first number of the version changes, or the second number when the first is 0. It is also major when a runtime or a base image moves to a new release line, such as Python 3.13 to 3.14, or when the project uses something that the new version breaks. Every other update is small.
 - The checks are `make gates`, `make build`, and the image with its smoke check. No gate builds the image, so a broken base image passes the gates. If the project ships an image and `make build` did not run `image-ci`, run `make image-ci` after `make build`. `make help` lists `image-ci` also in a project with no image, so look for the Containerfile.
 - If the update is a major version step, `r-plan` runs first, because the step can change a rule. The same holds for a large update.

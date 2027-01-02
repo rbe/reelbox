@@ -18,11 +18,16 @@
 ifndef PYTHON_MK
 PYTHON_MK := 1
 
-# The recipe of COVERAGE_CMD for the unittest files of UNIT_TESTS. It
-# writes the Cobertura file and the coverage map. A project that runs
-# pytest sets COVERAGE_CMD as references/makefile.md of this skill says.
+# The recipes for the unittest files of UNIT_TESTS: PYTHON_TEST for
+# TEST_CMD, and PYTHON_COVERAGE for COVERAGE_CMD. PYTHON_TEST_RUN writes the
+# Cobertura file and the coverage map. make coverage uses the run of
+# make test again, when no file changed (COVERED_ONCE of contract.mk in
+# r-project-setup). A project that runs pytest sets PYTHON_TEST_RUN as
+# references/makefile.md of this skill says.
+PYTHON_TEST_RUN ?= $(COVERAGE_PYTHON) .claude/skills/r-project-report/scripts/cover_tests.py $(UNIT_TESTS)
+PYTHON_TEST ?= $(call COVERED_RUN,build/coverage/coverage.xml,$(PYTHON_TEST_RUN))
 PYTHON_COVERAGE ?= set -eu; \
-	$(COVERAGE_PYTHON) .claude/skills/r-project-report/scripts/cover_tests.py $(UNIT_TESTS); \
+	$(call COVERED_ONCE,build/coverage/coverage.xml,$(PYTHON_TEST_RUN)); \
 	REPORT=build/coverage/coverage.xml $(DIFF_COVER)
 
 .PHONY: python-tooling

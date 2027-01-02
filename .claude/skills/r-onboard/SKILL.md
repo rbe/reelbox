@@ -28,7 +28,7 @@ This skill is the order of the other skills. Each skill named in a step owns the
     - what the project is;
     - what changed in each commit;
     - which gate passed, and which gate did not run and why;
-    - what only the owner can do. Candidates are a `GH_TOKEN` in the environment for the cleanup targets on a laptop, the package permission of the repository on GitHub, the first `vMAJOR.MINOR.PATCH` tag when the project sets no `TAG_VERSION_FILE`, and the first publish from the Actions tab;
+    - what only the owner can do. Candidates are a `GH_TOKEN` in the environment for the cleanup targets on a laptop, the package permission of the repository on GitHub, the first `vMAJOR.MINOR.PATCH` tag when the project sets no `TAG_VERSION_FILE`, the protection of the default branch with `make branch-protection APPLY=1`, and the first publish from the Actions tab;
     - that the first slice starts with `r-plan`.
 </steps>
 

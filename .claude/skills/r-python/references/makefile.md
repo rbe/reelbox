@@ -3,13 +3,13 @@
 Command variables:
 
 - A command variable that calls Python uses `=` and `$(PYTHON)`. The variable then expands after `podman-python.mk` is included.
-- The shape is `TEST_CMD = $(PYTHON) -m unittest`.
+- The shape is `SETUP_CMD = $(PYTHON) scripts/setup.py`.
 - `:=` expands before the include, and `$(PYTHON)` is then empty.
 
 pytest:
 
 - If the tests are pytest functions, `unittest` does not collect them. `pytest_cover.py` of `r-project-report` then replaces `cover_tests.py` and `changed_tests.py`.
-- `COVERAGE_CMD` runs `$(PYTHON) .claude/skills/r-project-report/scripts/pytest_cover.py cover`, then diff-cover. `TEST_CHANGED_CMD` runs `pytest_cover.py changed`.
+- Set `PYTHON_TEST_RUN = $(PYTHON) .claude/skills/r-project-report/scripts/pytest_cover.py cover`. `TEST_CMD = $(PYTHON_TEST)` and `COVERAGE_CMD = $(PYTHON_COVERAGE)` then use this one run. `TEST_CHANGED_CMD` runs `pytest_cover.py changed`.
 - Arguments after `cover` or `changed` go to pytest. The image needs pytest and coverage.py.
 
 Image:

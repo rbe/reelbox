@@ -8,7 +8,8 @@
 #
 # BASE is the commit that the branch starts from. The environment holds
 # MERGE_HOLD_FILES (Git pathspecs separated by spaces), MERGE_COVERAGE_MIN
-# (a percentage of the changed lines), PRE_PUSH (the path of pre-push.sh,
+# (a percentage of the changed lines), MERGE_UNMEASURED_FILES (Git pathspecs
+# of files that no coverage report can name), PRE_PUSH (the path of pre-push.sh,
 # which compares a commit with build/gates.ok), and RULE_CHANGES (the path
 # of rule-changes.sh, or nothing when r-record is not installed).
 #
@@ -23,8 +24,8 @@ always_held='.claude/skills/r-* .claude/hooks/ .claude/settings.json'
 gate_files='*.editorconfig *.editorconfig-checker.json *.ecrc *eslint.config.* *.eslintrc* *.eslintignore *.prettierrc* *prettier.config.* *.prettierignore *tsconfig*.json *ruff.toml *.coveragerc *.shellcheckrc *checkstyle*.xml *checkstyle/* *codenarc/* *.golangci.* *.swift-format *vitest.config.* *jest.config.*'
 gate_scripts='"(pre|post)?(lint|format|test|coverage|typecheck)[^"]*"[[:space:]]*:'
 gate_sections='^[[]+tool[.](ruff|coverage|pytest|mypy|pyright|black|isort)'
-settings='MERGE_(HOLD_FILES|COVERAGE_MIN|WITHOUT_CI)|BOARD_FILES'
-gate_settings='(^|[^A-Z_])((FORMAT|LINT|TEST|INTEGRATION|COVERAGE|POD_TEST)_CMD|NODE_TYPECHECK|SWIFT_PATHS|CONTAINER_GATES)([^A-Z_]|$)'
+settings='MERGE_(HOLD_FILES|COVERAGE_MIN|UNMEASURED_FILES|WITHOUT_CI)|BOARD_FILES|AGENT_TARGETS'
+gate_settings='(^|[^A-Z_])((FORMAT|LINT|TEST|INTEGRATION|COVERAGE|POD_TEST)_CMD|([A-Z0-9_]+_)?TEST_RUN|COVERED_[A-Z]+|VITEST_(RUN|TEST|COVERAGE)|(NODE|PYTHON)_(TEST|COVERAGE)|NODE_TYPECHECK|SWIFT_PATHS|CONTAINER_GATES)([^A-Z_]|$)'
 test_lists='^[[:space:]]*((override|export)[[:space:]]+)?[A-Z0-9_]+_TESTS[[:space:]]*[:?+]*='
 source_path='\.(py|[cm]?[jt]sx?|java|groovy|go|swift|sh|bash)$'
 test_path='(^|/)(tests?|__tests__)/|(^|/)test_[^/]*\.py$|_test\.(go|py)$|\.(test|spec)\.[cm]?[jt]sx?$|\.bats$|(Tests?|Spec)\.(java|groovy)$|(^|/)[A-Za-z0-9_-]*Tests/.*\.swift$'
@@ -41,6 +42,8 @@ marks='[*_`[:space:]]*'
 rule_ids="${marks}[A-Z]+-[0-9][0-9a-z, A-Z-]*${marks}:${marks}"
 approved_line="${list_start}[Rr]ule change[*_\`]*:${rule_ids}\"[^\"<[:space:]][^\"]*\""
 same_line="${list_start}[Ss]ame rule[*_\`]*:${rule_ids}[^<[:space:]]"
+# As '- api change: shared/openapi.json: "The words of the owner", 2027-01-02.'
+api_line="${list_start}[Aa]pi change[*_]*:[^:\"]+:${marks}\"[^\"<[:space:]][^\"]*\""
 # The limits of the mode size of r-plan. A unit test compares them.
 small_files=3
 small_lines=50
@@ -102,9 +105,8 @@ without_api_version() {
     END { exit !found }'
 }
 
-# Says whether the change of an OpenAPI file only replaces its version. A
-# project raises that number with each release, and the API stays the same.
-only_new_version() {
+# Says whether a path is an OpenAPI file outside the installed files.
+is_api_file() {
   case "$1" in
     .github/* | .claude/*) return 1 ;;
   esac
@@ -112,6 +114,12 @@ only_new_version() {
     *openapi*.json | *openapi*.yaml | *openapi*.yml) ;;
     *) return 1 ;;
   esac
+}
+
+# Says whether the change of an OpenAPI file only replaces its version. A
+# project raises that number with each release, and the API stays the same.
+only_new_version() {
+  is_api_file "$1" || return 1
   summary=$(git_plain diff --no-renames --summary "$base" HEAD -- ":(literal)$1") || return 1
   if [ -n "$summary" ]; then return 1; fi
   before=$(without_api_version "$base" "$1") || return 1
@@ -126,11 +134,30 @@ without_new_versions() {
   done
 }
 
+# Prints the files that the lines "api change:" of the plan name.
+approved_api_files() {
+  lines_of_histories Plan "$api_line" | sed -E 's/^[^:]*:([^:]*):.*/\1/; s/[*`,]/ /g' | one_line
+}
+
+# Keeps the file names of stdin that wait: the owner answered each changed
+# OpenAPI file that the plan names with the words of that answer.
+without_approved_apis() {
+  approved=$(approved_api_files)
+  while IFS= read -r file; do
+    if [ -z "$file" ]; then continue; fi
+    if is_api_file "$file"; then
+      case " $approved " in *" $file "*) continue ;; esac
+    fi
+    printf '%s\n' "$file"
+  done
+}
+
 check_files() {
   # SC2086: the variable is a list of paths, so the shell must split it.
   # shellcheck disable=SC2086
   held=$(git_plain diff --no-renames --name-only "$base" HEAD -- $always_held $MERGE_HOLD_FILES)
   held=$(printf '%s\n' "$held" | without_new_versions)
+  held=$(printf '%s\n' "$held" | without_approved_apis)
   if [ -n "$held" ]; then
     held=$(printf '%s\n' "$held" | one_line)
     wait_for_owner "the change touches files that wait: $held"
@@ -203,6 +230,68 @@ check_settings() {
   fi
 }
 
+# Says whether a TypeScript file of HEAD holds only types, so that no line of
+# it runs. It reads the code without strings and comments. Outside brackets,
+# each statement starts with type, interface, or import type, and nothing
+# follows it on its line. What the script does not know counts as code.
+only_types() {
+  case "$1" in
+    *.d.ts) return 0 ;;
+    *.ts | *.tsx) ;;
+    *) return 1 ;;
+  esac
+  text=$(git show "HEAD:$1") || return 1
+  printf '%s\n' "$text" | awk '
+    function code() { failed = 1; exit }
+    {
+      line = ""; quote = ""
+      for (i = 1; i <= length($0); i++) {
+        c = substr($0, i, 1); two = substr($0, i, 2)
+        if (comment) { if (two == "*/") { comment = 0; i++ }; continue }
+        if (quote != "") { if (c == "\\") i++; else if (c == quote) quote = ""; continue }
+        if (two == "//") break
+        if (two == "/*") { comment = 1; i++; continue }
+        if (index("\"\047`", c)) { quote = c; c = "S" }
+        line = line c
+      }
+      if (quote != "") code()
+      gsub(/=>/, "S", line); sub(/^[ \t]+/, "", line); sub(/[ \t]+$/, "", line)
+      if (line == "") next
+      if (depth == 0 && line !~ /^[|&]/ && !open_end) {
+        if (line !~ /^((export )?(declare )?(type|interface) [A-Za-z_$]|(import|export) type [A-Za-z_$*{])/) code()
+        interface = (line ~ /^(export )?(declare )?interface /)
+      } else if (depth == 0 && interface) code()
+      for (i = 1; i <= length(line); i++) {
+        c = substr(line, i, 1)
+        if (index("{[(<", c)) depth++
+        if (index("}])>", c)) { depth--; if (interface && c == "}" && depth == 0 && i < length(line)) code() }
+        if (c == ";" && depth == 0 && i < length(line)) code()
+      }
+      open_end = (line ~ /[=|&]$/)
+    }
+    END { exit failed || comment || depth != 0 }'
+}
+
+# Says whether a new line of a test file names a shell script. Only a project
+# with no kcov report needs that, because kcov measures a script itself.
+tested_script() {
+  case "$1" in
+    *.sh | *.bash) ;;
+    *) return 1 ;;
+  esac
+  if [ -d build/coverage/kcov ]; then return 1; fi
+  lines=$(test_lines + | without '^[[:space:]]*(#|//)')
+  name=$(printf '%s\n' "${1##*/}" | sed 's/[][\.*^$+?(){}|]/\\&/g')
+  printf '%s\n' "$lines" | grep -qE "(^|[^A-Za-z0-9_.-])$name([^A-Za-z0-9_.-]|$)"
+}
+
+# Keeps the new source files of stdin that a coverage report should name.
+without_unmeasurable() {
+  while IFS= read -r file; do
+    if [ -n "$file" ] && ! only_types "$file" && ! tested_script "$file"; then printf '%s\n' "$file"; fi
+  done
+}
+
 # diff-cover writes "- **Total**: 12 lines" and "- **Missing**: 3 lines"
 # for each report, and no such line when no changed line can be covered. It
 # names each file that has a covered or a missing line, with &#46; for a dot.
@@ -218,10 +307,14 @@ check_coverage() {
     wait_for_owner "tests run $covered of $total changed lines, less than $MERGE_COVERAGE_MIN percent."
   fi
   report=$(sed 's/&#46;/./g' "$diff_report")
-  new=$(git_plain diff -M --diff-filter=A --name-only "$base" HEAD)
+  excluded=
+  for pattern in $MERGE_UNMEASURED_FILES; do excluded="$excluded :(exclude)$pattern"; done
+  # SC2086: the variable is a list of paths, so the shell must split it.
+  # shellcheck disable=SC2086
+  new=$(git_plain diff -M --diff-filter=A --name-only "$base" HEAD -- . $excluded)
   unmeasured=$(printf '%s\n' "$new" | only "$source_path" | without "$test_path" | while IFS= read -r file; do
     case "$report" in *"$file"*) ;; *) printf '%s\n' "$file" ;; esac
-  done | one_line)
+  done | without_unmeasurable | one_line)
   if [ -n "$unmeasured" ]; then
     wait_for_owner "no coverage report names these new files: $unmeasured"
   fi
@@ -417,15 +510,19 @@ check_review() {
   fi
 }
 
-# Prints the rule ids of the lines that match a pattern in one section of each
-# history text of the branch. make links can have written an id as a link.
-ids_of_lines() {
+# Prints the lines that match a pattern in one section of each history text of
+# the branch. make links can have written an id as a link.
+lines_of_histories() {
   sources=$(last_history | only '^HEAD:'; closed_history)
   for source in $sources; do
     text=$(git show "$source")
-    printf '%s\n' "$text" | section "$1" | sed -E 's/\[([^][]*)\]\([^()]*\)/\1/g' | only "$2" |
-      awk -F ':' '{ gsub(/[*_`,]/, " ", $2); print $2 }'
-  done | one_line
+    printf '%s\n' "$text" | section "$1" | sed -E 's/\[([^][]*)\]\([^()]*\)/\1/g' | only "$2"
+  done
+}
+
+# Prints the rule ids of these lines.
+ids_of_lines() {
+  lines_of_histories "$1" "$2" | awk -F ':' '{ gsub(/[*_`,]/, " ", $2); print $2 }' | one_line
 }
 
 # A rule in force that goes, or whose text loses a sentence, waits for the
