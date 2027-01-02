@@ -2,7 +2,7 @@
 
 Typed fetch client for the Reelbox HTTP API. The contract is `shared/openapi.json` in the [reelbox](https://github.com/rbe/reelbox) repo.
 
-The API has no authentication. It is for machines we control. Requests do not carry cookies.
+The API is for machines we control. Requests do not carry the cookies of a site. When the API has a token file (`ORGME_TOKEN_FILE`), give its token as `token` to `createReelboxClient`. When `make run` of reelbox also starts the login service `rbe/orgme-login`, a program needs that token, because only a browser can sign in.
 
 After a `client-vMAJOR.MINOR.PATCH` release, another repo depends on the published version. The version is that tag with the `client-v` prefix removed. For tag `client-v0.1.0`:
 

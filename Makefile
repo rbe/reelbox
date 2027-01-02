@@ -31,8 +31,18 @@ RUN_IMAGE = 1
 HOST_PORT = 8450
 PORT = 8080
 API_CHECK = podman run --rm --quiet "$$@" -w /opt/reelbox --entrypoint python3 "$(LOCAL_IMAGE)" -m server --check
-RUN_PREPARE = api_args=$$($(API_ENV) ./reelbox api-run-args); eval "set -- $$api_args"; $(API_CHECK)
-RUN_ARGS = "$$@"
+RUN_PREPARE = api_args=$$($(API_ENV) ./reelbox api-run-args); eval "set -- $$api_args"; $(API_CHECK); $(LOGIN_PREPARE)
+RUN_ARGS = $(LOGIN_ARGS) "$$@"
+
+# With the image of the login service rbe/orgme-login, make run also starts that
+# service, prints its sign-in link, and mounts the client folder of reelbox
+# (docs/adr/ADR-2026-12-23-8ka.md). LOGIN_PREPARE sets the shell variable
+# login_client, which LOGIN_ARGS reads in the same recipe.
+LOGIN_IMAGE ?= localhost/orgme-login:local
+LOGIN_STATE_DIR ?= $${XDG_STATE_HOME:-$$HOME/.local/state}/orgme-login
+LOGIN_SERVICE = LOGIN_IMAGE="$(LOGIN_IMAGE)" LOGIN_STATE_DIR="$(LOGIN_STATE_DIR)" sh scripts/login-service.sh reelbox
+LOGIN_PREPARE = login_client=$$($(LOGIN_SERVICE) "$(HOST_PORT)" 8450) || exit 1
+LOGIN_ARGS = $${login_client:+-e ORGME_LOGIN_CLIENT_DIR=/login-client -v "$$login_client:/login-client:ro,z"}
 
 # make integration calls each command route against the running container.
 # API_ENV gives that container a home of its own, so a test never reads the jars
@@ -44,6 +54,8 @@ POD_TEST_ARGS = -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/work -e HOST_DOWNLOA
 POD_TEST_CMD = python3 -m unittest -v tests/container/api_routes.py
 _container-pod-test: API_ENV = sh tests/container/with_test_home.sh "$(POD_TEST_HOME)"
 _container-pod-test: RUN_ARGS += -e https_proxy=http://127.0.0.1:9001
+# The test calls the routes as a program, without a sign-in.
+_container-pod-test: LOGIN_PREPARE = login_client=
 
 # make install copies server/reelbox. Unset, the binary is ~/.local/bin/reelbox.
 PREFIX ?= $(HOME)/.local
@@ -116,7 +128,11 @@ include .claude/skills/r-node/node.mk
 
 # Project targets.
 
-.PHONY: _setup _test _client-test install clean contract-check demo-data _demo-data
+.PHONY: _setup _test _client-test install clean contract-check demo-data _demo-data sign-in
+
+sign-in: ## Print a new sign-in link of the login service
+	@client=$$($(LOGIN_SERVICE) 8450 8450) || exit 1; \
+	if [ -z "$$client" ]; then echo "sign-in: the image $(LOGIN_IMAGE) is missing. Without it, reelbox needs no sign-in." >&2; exit 1; fi
 
 # make test runs the same check (docs/adr/ADR-2026-12-14-vyu.md).
 contract-check: ## Check shared/openapi.json against the OrgMe subsystem contract

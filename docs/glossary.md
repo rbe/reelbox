@@ -19,12 +19,13 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | entrypoint | The script that runs inside the container and starts yt-dlp with a copy of the cookie jar, or the HTTP API when `PORT` or `ORGME_SUBSYSTEM_DIR` is set. | `server/image/entrypoint.py` |
 | gate | One of the six checks `make editorconfig`, `make format`, `make lint`, `make test`, `make integration`, and `make coverage`. | `Makefile` |
 | history file | The record of one closed task: what each stage did and what each gate returned. | `docs/history/` |
-| HTTP API | The server that `make run` starts from the image; the contract file describes it, and it has no authentication without `ORGME_TOKEN_FILE`. | `server/api.py` |
+| HTTP API | The server that `make run` starts from the image; the contract file describes it, and it has no authentication without `ORGME_TOKEN_FILE` and without the login service. | `server/api.py` |
 | image | The container image `ghcr.io/rbe/reelbox`, which holds yt-dlp, ffmpeg, ffprobe, deno, the plugins, and the default config. | `Containerfile` |
 | INCLUDE | The environment variable that selects Instagram media: `reels` (the default), `videos`, or `all`. | `server/reelbox` |
 | instagram-saved | The command that downloads the saved feed of the account that owns the Instagram cookie jar. | `server/plugins/instagram-saved/yt_dlp_plugins/extractor` |
 | installed command | The copy of `server/reelbox` that `make install` writes to `~/.local/bin/reelbox`, which runs the published image and needs no checkout. | `server/reelbox` |
 | job | One download, sync, transcript, or model download that the API runs in the background, one at a time. | `server/jobs.py` |
+| login service | The program of `rbe/orgme-login` that signs the browser of the owner in, for OrgMe and each app that runs on its own. | `server/login_service.py` |
 | pod mode | The image serves the API itself, because `ORGME_SUBSYSTEM_DIR` names its data folder in the OrgMe pod. | `server/subsystem.py` |
 | Podman | The only container engine of this project; every Make target and every download runs in a Podman container. | `Containerfile` |
 | provider | A site with its own cookie jar, either `instagram` or `youtube`. | `server/reelbox` |
