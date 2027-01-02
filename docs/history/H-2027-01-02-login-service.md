@@ -36,4 +36,20 @@ The API of `make run` lets the login service `rbe/orgme-login` sign the browser 
 
 ## Review
 
-Not invoked yet.
+`r-reviewer` read the plan and the code, and found no request that reaches a route without a sign-in or the token. It had eight small findings. All are fixed.
+
+- security: 11 methods with 33 forms of addresses, hidden second requests, and 65,536 pages for the way back found no way past the gate. Fixed: a token with other characters is refused, and the documents name the client secret that `/run` can read.
+- privacy: no personal data. No token, no code, and no secret in the log.
+- ux-ui-design: three small pages in German and English, each with one link. No finding.
+- api-design: `shared/openapi.json` has `403` and `503`. The three pages are a named exception. Fixed: [ADR-2026-12-14-vyu](../adr/ADR-2026-12-14-vyu.md) names the open `GET /health`.
+- observability: one line for each refused sign-in. The README says that another port has no sign-in.
+- performance: 30 requests at the same time asked one question. Fixed: a slow answer of the login service ends after 5 seconds.
+
+Tested with the two images in a real browser: sign-in, sign-out, and a refused request a minute later. Not tested on a Mac.
+
+Gates: `make gates` passed after the last edit.
+
+- plan: proven: a browser signs in, and a request without a sign-in is refused, `tests/test_login.py`.
+- plan: proven: a program uses the token file, and pod mode has no sign-in, `tests/test_login.py`.
+- plan: proven: `make run` starts the login service only with its image and on port 8450, `tests/test_login_script.py`.
+- regression: none, this change fixes no fault.

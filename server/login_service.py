@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import http.client
 import json
+import re
 import ssl
 import threading
 import time
@@ -30,6 +31,8 @@ MAX_ANSWER_BYTES = 100_000
 KEEP_SECONDS = 60
 #: Anybody on this machine can send a cookie, so the list of answers has an end.
 MAX_KEPT_ANSWERS = 200
+#: The characters of a token, which goes into a header (RFC 6750).
+_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
 
 
 class LoginServiceSilent(Exception):
@@ -71,8 +74,8 @@ class LoginService:
         if status == 400:
             return None
         token = fields.get("access_token")
-        if status != 200 or not isinstance(token, str):
-            raise LoginServiceSilent(f"status {status}")
+        if status != 200 or not isinstance(token, str) or not _TOKEN.fullmatch(token):
+            raise LoginServiceSilent(f"status {status} without a token")
         return token
 
     def is_active(self, token: str) -> bool:
@@ -110,7 +113,7 @@ class LoginService:
         status, text = self._send("POST", route, form)
         try:
             fields = json.loads(text)
-        except ValueError:
+        except (ValueError, RecursionError):
             fields = None
         if not isinstance(fields, dict):
             raise LoginServiceSilent(f"status {status} without JSON")
@@ -132,13 +135,11 @@ class LoginService:
         try:
             connection.request(method, route, body, headers)
             answer = connection.getresponse()
-            text = answer.read(MAX_ANSWER_BYTES + 1)
+            text = read_in_time(answer)
         except (OSError, http.client.HTTPException) as error:
             raise LoginServiceSilent(f"no answer ({type(error).__name__})") from error
         finally:
             connection.close()
-        if len(text) > MAX_ANSWER_BYTES:
-            raise LoginServiceSilent("the answer is too long")
         return answer.status, text
 
     def _read_access(self) -> tuple[str, ssl.SSLContext]:
@@ -150,6 +151,19 @@ class LoginService:
             reason = type(error).__name__
             raise LoginServiceSilent(f"its files cannot be read ({reason})") from error
         return secret, trusted
+
+
+def read_in_time(answer: http.client.HTTPResponse) -> bytes:
+    """The body. The limit of the socket counts for each part, and this one for all."""
+    end = time.monotonic() + TIMEOUT_SECONDS
+    text = b""
+    while part := answer.read1(MAX_ANSWER_BYTES):
+        text += part
+        if len(text) > MAX_ANSWER_BYTES:
+            raise LoginServiceSilent("the answer is too long")
+        if time.monotonic() > end:
+            raise LoginServiceSilent("the answer is too slow")
+    return text
 
 
 def login_service_from(env: dict[str, str]) -> LoginService | None:

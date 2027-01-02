@@ -9,7 +9,6 @@ owner is signed in and links to the sign-out.
 from __future__ import annotations
 
 import base64
-import binascii
 import hashlib
 import hmac
 import json
@@ -37,7 +36,9 @@ TOKEN_SECONDS = 90 * 24 * 60 * 60
 MAX_OPEN_STEPS = 3
 MAX_PAGE_CHARS = 200
 #: A path of this API that no browser reads as another host.
-_OWN_PAGE = re.compile(r"/(?!/|\.|login)(?:(?!//|/\.)[!#-;=?-\[\]_a-z~])*")
+_OWN_PAGE = re.compile(
+    r"/(?!/|\.|login)(?:(?!//|/\.)[!$-;=@-\[\]_a-z~])*(?:\?[!$-;=?-\[\]_a-z~]*)?"
+)
 TOKEN_COOKIE = f"__Host-{SUBSYSTEM_NAME}-login-token"
 STEP_COOKIE = f"__Host-{SUBSYSTEM_NAME}-login-step-"
 
@@ -166,11 +167,10 @@ def read_step(visit: Visit, given: str) -> tuple[str, str] | None:
     try:
         step = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
         state, verifier, wanted = (str(step[k]) for k in ("state", "verifier", "page"))
-    except (binascii.Error, ValueError, TypeError, KeyError):
+        is_mine = hmac.compare_digest(state.encode(), given.encode())
+    except (ValueError, TypeError, KeyError, RecursionError):
         return None  # No cookie, or not one of this route: the owner starts again.
-    if not hmac.compare_digest(state.encode(), given.encode()):
-        return None
-    return verifier, own_page(wanted)
+    return (verifier, own_page(wanted)) if is_mine else None
 
 
 def forget_old_steps(visit: Visit, answer: PageAnswer) -> None:

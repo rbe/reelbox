@@ -31,7 +31,7 @@ RUN_IMAGE = 1
 HOST_PORT = 8450
 PORT = 8080
 API_CHECK = podman run --rm --quiet "$$@" -w /opt/reelbox --entrypoint python3 "$(LOCAL_IMAGE)" -m server --check
-RUN_PREPARE = api_args=$$($(API_ENV) ./reelbox api-run-args); eval "set -- $$api_args"; $(LOGIN_PREPARE); $(API_CHECK)
+RUN_PREPARE = api_args=$$($(API_ENV) ./reelbox api-run-args); eval "set -- $$api_args"; $(API_CHECK); $(LOGIN_PREPARE)
 RUN_ARGS = $(LOGIN_ARGS) "$$@"
 
 # With the image of the login service rbe/orgme-login, make run also starts that

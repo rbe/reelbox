@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from server import api, subsystem  # noqa: E402
-from server.login_gate import LoginGate  # noqa: E402
+from server.login_gate import LoginGate, step_cookie  # noqa: E402
 from server.login_service import LoginService, login_service_from  # noqa: E402
 from server.tls import certificate_files, server_context  # noqa: E402
 from shared.validate_openapi import load_spec, validate_response  # noqa: E402
@@ -48,7 +48,7 @@ class FakeLogin(http.server.BaseHTTPRequestHandler):
         else:
             self.server.exchanges.append(form)
             if form["code"] == "the-code":
-                self.send(200, {"access_token": "the-token", "token_type": "Bearer"})
+                self.send(200, {"access_token": self.server.token})
             else:
                 self.send(400, {"error": "invalid_grant"})
 
@@ -112,6 +112,7 @@ class LoginCase(unittest.TestCase):
         self.login = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeLogin)
         self.login.socket = self.tls.wrap_socket(self.login.socket, server_side=True)
         self.login.active, self.login.questions, self.login.exchanges = True, 0, []
+        self.login.token = "the-token"
         self.serve(self.login)
 
     def serve(self, httpd):
@@ -180,6 +181,10 @@ class SignInTests(LoginCase):
             with self.subTest(to=to):
                 self.assertEqual(self.sign_in(to)[1].location, "/")
 
+        for to in ("/media?q=https://a.b/c", "/media/file?path=x/.y.mp4"):
+            with self.subTest(to=to):
+                self.assertEqual(self.sign_in(to)[1].location, to)
+
     def test_localhost_leads_to_the_address_that_the_service_knows(self):
         """id: ADR-2026-12-23-8ka"""
         answer = self.ask("/login?to=/media", {"Host": f"localhost:{self.port}"})
@@ -201,6 +206,21 @@ class SignInTests(LoginCase):
         unknown = "login: 400 no sign-in of this browser"
         old = "login: 400 the login service refused the code"
         self.assertEqual(self.log, [unknown, unknown, unknown, old])
+
+    def test_a_damaged_cookie_starts_the_sign_in_again(self):
+        """id: ADR-2026-12-23-8ka"""
+        for step in ("[" * 2500, '{"state": "\\ud800", "verifier": "v", "page": "/"}'):
+            cookie = base64.urlsafe_b64encode(step.encode()).decode().rstrip("=")
+            name = step_cookie("the-state")
+            back = "/login/callback?code=the-code&state=the-state"
+            answer = self.ask(back, {"Cookie": f"{name}={cookie}"})
+            self.assertEqual(answer.status, 400)
+
+    def test_a_token_that_is_no_token_goes_into_no_header(self):
+        """id: ADR-2026-12-23-8ka"""
+        self.login.token = "a\r\nX-Evil: 1"
+        answer = self.come_back(self.ask("/login"))
+        self.assertEqual((answer.status, answer.headers["X-Evil"]), (503, None))
 
     def test_two_tabs_sign_in_and_only_three_open_sign_ins_stay(self):
         """id: ADR-2026-12-23-8ka"""
@@ -289,10 +309,11 @@ class RequestTests(LoginCase):
         self.assertEqual(
             (answer.status, answer.json()["code"]), (503, "login_service_silent")
         )
+        self.assertEqual(self.ask("/login", HTML).status, 503)
         page = self.ask("/", {**signed_in, **HTML})
         self.assertEqual((page.status, "make run" in page.text), (503, True))
         silent = "login service: no answer (ConnectionRefusedError)"
-        self.assertEqual(self.log, [silent, silent])
+        self.assertEqual(self.log, [silent] * 3)
 
 
 class TokenFileTests(LoginCase):
