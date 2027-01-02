@@ -17,7 +17,7 @@ from pathlib import Path
 
 from server.library import transcriber
 
-#: OrgMe and emailtodisk use the same marker file for the same folder.
+#: OrgMe and argos use the same marker file for the same folder.
 DEMO_MARKER_FILE = ".demo-data"
 MEDIA = Path(__file__).resolve().parent / "media"
 
