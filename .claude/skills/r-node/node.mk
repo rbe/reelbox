@@ -132,14 +132,27 @@ NODE_COVERAGE ?= set -eu; \
 	$(PYTHON) .claude/skills/r-project-report/scripts/node_cover_map.py; \
 	REPORT=build/coverage/lcov.info $(DIFF_COVER)
 
-# The same recipe for a project whose npm test runs Vitest. The Vitest
-# settings of the project write build/coverage/lcov.info. VITEST_COVERAGE_ARGS
-# adds arguments, such as --coverage.reporter=lcov. Vitest writes no
-# coverage map, because test-changed asks Vitest.
-VITEST_COVERAGE_ARGS ?=
+# The same recipes for a project whose npm test runs Vitest. VITEST_TEST is
+# the command for TEST_CMD, and VITEST_COVERAGE the one for COVERAGE_CMD.
+# Both print only failed tests, their console output, and the totals.
+# VITEST_ARGS writes every test with its time and its console output to
+# VITEST_REPORT, a path from the root of the Vitest settings, which is the
+# folder of NODE_WORKDIR by default. Vitest before 4.1.5 does not know the
+# reporter minimal. A project with its own Vitest command adds
+# $(VITEST_ARGS) to it, and $(VITEST_COVERAGE_ARGS) to a run with coverage.
+# The coverage arguments write lcov.info and
+# coverage-summary.json, one line for each source file, and print the
+# totals. The Vitest settings of the project put both into build/coverage.
+# Vitest writes no coverage map, because test-changed asks Vitest.
+VITEST_REPORT ?= build/test-results/vitest.xml
+VITEST_ARGS ?= --reporter=minimal --reporter=junit --outputFile.junit=$(VITEST_REPORT)
+VITEST_COVERAGE_ARGS ?= --coverage.reporter=lcov --coverage.reporter=json-summary --coverage.reporter=text-summary
+VITEST_TEST ?= set -eu; \
+	$(NODE_DEPS); \
+	$(NODE) npm test -- $(VITEST_ARGS)
 VITEST_COVERAGE ?= set -eu; \
 	$(NODE_DEPS); \
-	$(NODE) npm test -- --coverage $(VITEST_COVERAGE_ARGS); \
+	$(NODE) npm test -- --coverage $(VITEST_ARGS) $(VITEST_COVERAGE_ARGS); \
 	REPORT=build/coverage/lcov.info $(DIFF_COVER)
 
 # The default of test-changed for a project that runs Vitest: Vitest
@@ -154,7 +167,7 @@ TEST_CHANGED_CMD = set -eu; \
 	$(NODE_DEPS); \
 	changed=$$(grep -E '\.(ts|tsx|mjs|js)$$' build/coverage/changed.txt | while read -r f; do if [ -f "$$f" ]; then printf '%s ' "$$f"; fi; done); \
 	if [ -z "$$changed" ]; then printf '%s\n' "test-changed: no changed source file. make test runs the full suite."; \
-	else printf 'test-changed: vitest related %s\n' "$$changed"; $(NODE) npm exec -- vitest related --run $$changed; fi
+	else printf 'test-changed: vitest related %s\n' "$$changed"; $(NODE) npm exec -- vitest related --run $(VITEST_ARGS) $$changed; fi
 endif
 
 # The TypeScript typecheck of make lint. TYPECHECK_PROJECTS lists the

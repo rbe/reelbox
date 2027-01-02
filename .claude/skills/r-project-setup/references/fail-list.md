@@ -14,7 +14,7 @@ The repository fails this contract when:
 - the Makefile defines a target of the Make contract again after the include, instead of setting its command variable. No template is an exception
 - the Makefile uses `.ONESHELL` or a Make 4 function, or the standard targets call out to a shell script
 - a recipe calls a host tool that the Podman rule in `SKILL.md` does not allow and `HOST_TARGETS` does not name its target, or `setup` installs a tool on the host
-- `HOST_TARGETS` names a target that is missing or whose help text does not start with `Host: `, a target with that help text is not named, or a CI job runs one
+- `HOST_TARGETS` names a target that is missing or whose help text does not start with `Host: `, a target with that help text is not named, or a CI job runs one other than `app-build` in `apple-app.yml` of `r-swift`, which runs on macOS
 - `.editorconfig` is missing, or `editorconfig` does not run editorconfig-checker
 - `format` or `lint` is missing, a second formatter or a second linter is a target, or either target runs a linter or formatter written for this project
 - `integration` is missing or is not the only integration entry

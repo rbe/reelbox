@@ -50,6 +50,7 @@ OPTIONAL_SKILL_TARGETS = {
     "r-node": {"node-tooling", "npm"},
     "r-python": {"python-tooling"},
     "r-shell": {"shell-tooling"},
+    "r-swift": {"swift", "swift-tooling", "app-build"},
     "r-board-merge-report": {"board-numbers"},
 }
 

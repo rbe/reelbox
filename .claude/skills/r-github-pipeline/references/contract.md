@@ -10,6 +10,7 @@ Allowed, when the project differs in fact:
 - A library that never dispatches `publish-container`. The job stays in the workflow and is skipped.
 - Extra laptop targets, such as `dev` and `verify`, that no job calls.
 - `.github/workflows/publish-client.yml`, from `templates/publish-client.yml`, when the project has `client/package.json`. Its `run:` steps and its tag trigger `client-v*` are no failure.
+- `.github/workflows/apple-app.yml`, from `templates/apple-app.yml` of `r-swift`, when the project has an Xcode project. Its job runs on macOS and runs only the host target `app-build`.
 
 Not allowed: logic in the YAML, and a divergence from a rule under the top-level `<rules>` of `SKILL.md`.
 
@@ -17,8 +18,8 @@ Not allowed: logic in the YAML, and a divergence from a rule under the top-level
 
 The test of the repository reads the workflow, the Makefile, and `sdlc.mk`. Report mode records each condition in `templates/contract-report.md`. Setup mode repairs a missing workflow rule. The test fails when:
 
-- `ci.yml` or `publish-client.yml` is not equal to its template
-- the workflows are not `ci.yml` alone, or `ci.yml` and `publish-client.yml` for a project with `client/package.json`, or the job ids and `needs` differ from the graph in `references/workflow.md`. The job `skills-update` is part of the graph and is in no `needs`
+- `ci.yml`, `publish-client.yml`, or `apple-app.yml` is not equal to its template
+- the workflows are not `ci.yml`, with `publish-client.yml` for a project with `client/package.json` and `apple-app.yml` for a project with an Xcode project, or the job ids and `needs` differ from the graph in `references/workflow.md`. The job `skills-update` is part of the graph and is in no `needs`
 - `release-tag` can run on another event than a push to the default branch, or after a failed job
 - a `run:` step is not `make <target>`. This includes a step that runs `./gradlew`, `npm`, `podman login`, `python`, or `tar` in place of `make build`, `make login`, `make setup`, `make test`, `make docs`, or `make publish-container`
 - an upload has no `retention-days`, or an intermediate artifact is kept more than 1 day, or `report` is kept more than 14 days

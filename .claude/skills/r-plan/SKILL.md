@@ -12,21 +12,19 @@ The general rules in `CLAUDE.md` apply.
 <steps>
 1. If the request is a fault, do steps 1 and 2 of the mode `fault` of `r-develop` first, because the plan needs the cause.
    Read the code that the request touches, and decide the size as the mode `size` says. For a small change, do the mode `small` instead of the steps below.
-   Then read the board: `make roadmap` (the files in `docs/roadmap/`), `docs/adr/index.toon`, `docs/requirements-index.toon`, `docs/skill-index.toon`, and the open files in `docs/proposals/`.
+   Then read the board: `make roadmap` (the files in `docs/roadmap/`), `docs/adr/index.toon`, `docs/skill-index.toon`, and the open files in `docs/proposals/`.
    If a file does not exist, skip it.
-   For each row of `docs/requirements-index.toon` that names a part that the change touches, run `make req ID=<ids>`.
    If the index names an ADR that this slice can change, read that ADR.
 2. For each row of `docs/skill-index.toon` whose `stages` names `r-plan`, in file order: read that skill and ask its questions.
    If the request is too vague for these questions, do step 3 first. Ask them when the slice is one sentence.
    Write the line with the answers, as `security: no listener, no secret.`
-3. Close the slice in one sentence with an out-of-scope line. Take each answer from the request, the code, and the board, and ask the owner for the rest.
-   Architectural patterns are part of these questions.
+3. Close the slice in one sentence with an out-of-scope line. Take each answer from the request, the code, and the board, and ask the owner for the rest, also on architectural patterns.
    Before the slice closes, answer what the result looks like: the output or the interface, the empty case, and the error case. A question to the owner in `r-develop` stops the work.
    Then go through the edge cases, and leave out each one that the slice cannot meet:
    - Values: a value at a limit, two equal values, the order, and rounding.
    - Actions: the same action twice, a stop in the middle, and two actions at the same time.
 
-   If the code and the board do not answer a case, ask the owner and recommend an answer. The agent does not ask when only one answer makes sense. That answer is a decision without the owner, as `r-record` says.
+   For a case that the code and the board do not answer, ask the owner and recommend an answer. Do not ask when only one answer makes sense: that is a decision without the owner, as `r-record` says.
    Ask `r-record` for a roadmap row for each question that the owner has not answered.
    If a proposal has no answers, do steps 2 to 4 for it in full now. The proposal keeps its text.
 4. Name the boundary and the pattern for this slice in one sentence: who owns state, and what may call what.
@@ -40,15 +38,13 @@ The general rules in `CLAUDE.md` apply.
    For a library interface, the ADR is the public names and their signatures. What a function does is requirement rows.
    A choice that need not hold is not recorded.
    If the slice changes or removes an ADR or a requirement row in force, the owner decides that. The request can already ask for it. If not, show the old and the new rule, and ask.
-   Write `- rule change: <ids>: "<the words of the owner>", <date>.` as the history file rules of `r-record` say.
+   Write the line `rule change:` as the history file rules of `r-record` say.
 7. If the Makefile is missing, or if the slice adds or overrides a target, invoke `r-project-setup`.
 8. If the slice needs a language and no `language` row of `docs/skill-index.toon` matches the files, stop. The index lists only installed skills.
 9. If the owner asked for the change, or chooses to implement now: create the branch of the slice with `git checkout -b <slug>` and ask `r-record` for a history file.
    A fix after the owner's test stays on the branch of its pull request. If the task already has an open history file, change its Plan section and create no second file.
-   Ask `r-record` to write the Plan section. It starts with the sentence of the slice and its out-of-scope line, which `r-review` reads as the scope. It also holds the questions and answers, the boundary and the pattern, the lines of step 2, and each ADR id.
-   It has the lines `- size: <normal or large>, because <reason>.` and `- boundary: <the sentence of step 4>.`
+   Ask `r-record` to write the Plan section. It starts with the sentence of the slice and its out-of-scope line, which `r-review` reads as the scope. It also holds the questions and answers, the lines of step 2, each ADR id, and the lines `- size: <normal or large>, because <reason>.` and `- boundary: <the sentence of step 4>.`
    Each answer that a test must prove becomes a requirement row, or an ADR as step 6 says. `r-develop` names those ids in the tests.
-   Develop and Review read `Not invoked yet.`
 10. If the change is large, give the agent `r-reviewer` the path of the history file, and say that it reads a plan. Do this once, before the first edit.
     If the change became large later, do it before the next edit, and name the commits that exist.
     Check each finding, and correct the plan. Ask the owner only when a finding leaves more than one answer that makes sense.
@@ -76,9 +72,7 @@ The general rules in `CLAUDE.md` apply.
 <rules>
 - `r-onboard`, `r-component-upgrade`, `r-upgrade-all`, `r-board-merge`, and setup mode of `r-project-setup` keep their own steps. They do not start here.
 - If another stage sent you here, go back to it when the Plan section is right.
-- Ask the owner one question at a time. Ask only what the code and the board do not answer.
-- Do not ask a question that an accepted ADR, a requirement row in force, or an open proposal already answers.
-- If the code or the board answers a question of step 2, write that answer in the line of that row.
+- Ask the owner one question at a time. Ask nothing that the code, an accepted ADR, a requirement row in force, or an open proposal already answers.
 - The code says what the system does, not what the owner wants. If the board does not state a business rule, ask the owner for it. Do not derive it from the code.
 - The roadmap row holds the kind, the title, and the proposal link. The questions and answers stay in the Plan section.
 </rules>

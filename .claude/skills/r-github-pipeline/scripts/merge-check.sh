@@ -20,16 +20,16 @@ diff_report=build/coverage/diff.md
 # An installed skill holds this script, so a change of it always waits.
 always_held='.claude/skills/r-* .claude/hooks/ .claude/settings.json'
 # The files that say what the format, lint, and coverage gates check.
-gate_files='*.editorconfig *.editorconfig-checker.json *.ecrc *eslint.config.* *.eslintrc* *.eslintignore *.prettierrc* *prettier.config.* *.prettierignore *tsconfig*.json *ruff.toml *.coveragerc *.shellcheckrc *checkstyle*.xml *checkstyle/* *codenarc/* *.golangci.* *vitest.config.* *jest.config.*'
+gate_files='*.editorconfig *.editorconfig-checker.json *.ecrc *eslint.config.* *.eslintrc* *.eslintignore *.prettierrc* *prettier.config.* *.prettierignore *tsconfig*.json *ruff.toml *.coveragerc *.shellcheckrc *checkstyle*.xml *checkstyle/* *codenarc/* *.golangci.* *.swift-format *vitest.config.* *jest.config.*'
 gate_scripts='"(pre|post)?(lint|format|test|coverage|typecheck)[^"]*"[[:space:]]*:'
 gate_sections='^[[]+tool[.](ruff|coverage|pytest|mypy|pyright|black|isort)'
 settings='MERGE_(HOLD_FILES|COVERAGE_MIN|WITHOUT_CI)|BOARD_FILES'
-gate_settings='(^|[^A-Z_])((FORMAT|LINT|TEST|INTEGRATION|COVERAGE|POD_TEST)_CMD|NODE_TYPECHECK|CONTAINER_GATES)([^A-Z_]|$)'
+gate_settings='(^|[^A-Z_])((FORMAT|LINT|TEST|INTEGRATION|COVERAGE|POD_TEST)_CMD|NODE_TYPECHECK|SWIFT_PATHS|CONTAINER_GATES)([^A-Z_]|$)'
 test_lists='^[[:space:]]*((override|export)[[:space:]]+)?[A-Z0-9_]+_TESTS[[:space:]]*[:?+]*='
-source_path='\.(py|[cm]?[jt]sx?|java|groovy|go|sh|bash)$'
-test_path='(^|/)(tests?|__tests__)/|(^|/)test_[^/]*\.py$|_test\.(go|py)$|\.(test|spec)\.[cm]?[jt]sx?$|\.bats$|(Tests?|Spec)\.(java|groovy)$'
-test_start='^[[:space:]]*((async )?def test|func Test|@Test([^A-Za-z]|$)|@ParameterizedTest|(it|test)(\.each.*)?\(|@test |def ")'
-test_skip='@(unittest\.)?skip|skipTest\(|SkipTest|pytest\.skip\(|mark\.(skip|xfail)|@(Disabled|Ignore)|(^|[^A-Za-z])assume(True|False|That|NoException)|(^|[^A-Za-z.])t\.([Ss]kip|todo)|(^|[^A-Za-z.])(it|test|describe|suite)\.(skip|todo|only)|(^|[^A-Za-z])x(it|describe)\(|(^|[{,(]|\*/)[[:space:]]*((skip|todo|only)|["'\''](skip|todo|only)["'\'']): *([^f,;[:space:]]|f[^a]|fa[^l])|^[[:space:]]*skip([[:space:]]|$)'
+source_path='\.(py|[cm]?[jt]sx?|java|groovy|go|swift|sh|bash)$'
+test_path='(^|/)(tests?|__tests__)/|(^|/)test_[^/]*\.py$|_test\.(go|py)$|\.(test|spec)\.[cm]?[jt]sx?$|\.bats$|(Tests?|Spec)\.(java|groovy)$|(^|/)[A-Za-z0-9_-]*Tests/.*\.swift$'
+test_start='^[[:space:]]*((async )?def test|func Test|(@[A-Za-z]+ +)*@Test([^A-Za-z]|$)|[[:space:]]+(@[A-Za-z]+ +)*func test[A-Z0-9_][A-Za-z0-9_]*\(\)|@Test([^A-Za-z]|$)|@ParameterizedTest|(it|test)(\.each.*)?\(|@test |def ")'
+test_skip='@(Test|Suite)\(.*\.(disabled|enabled)\(|XCTSkip|withKnownIssue|(^|,)[[:space:]]*\.(disabled|enabled)\((if:|"|\)|$)|@(unittest\.)?skip|skipTest\(|SkipTest|pytest\.skip\(|mark\.(skip|xfail)|@(Disabled|Ignore)|(^|[^A-Za-z])assume(True|False|That|NoException)|(^|[^A-Za-z.])t\.([Ss]kip|todo)|(^|[^A-Za-z.])(it|test|describe|suite)\.(skip|todo|only)|(^|[^A-Za-z])x(it|describe)\(|(^|[{,(]|\*/)[[:space:]]*((skip|todo|only)|["'\''](skip|todo|only)["'\'']): *([^f,;[:space:]]|f[^a]|fa[^l])|^[[:space:]]*skip([[:space:]]|$)'
 # The start of a line of the Review section, in any list form.
 list_start='^[[:space:]]*([-*+]|[0-9]+[.)])?[[:space:]]*([[][ xX][]][[:space:]]*)?[*_`]*'
 # As "- plan: proven: ..." and "- regression: ...".

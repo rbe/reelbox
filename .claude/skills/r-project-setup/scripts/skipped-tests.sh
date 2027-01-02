@@ -5,7 +5,7 @@
 #
 # LOG is the output of the run. START is a file that was written when the run
 # began. The script counts the skipped tests that a runner names in LOG:
-# unittest, pytest, node --test, Vitest, Jest, bats, and go test -v. Gradle
+# unittest, pytest, node --test, Vitest, Jest, bats, go test -v, and swift test. Gradle
 # prints no count, so the script also reads each TEST-*.xml under a
 # test-results folder that is newer than START. "at least N" says that Gradle did not
 # run a test task again, because it was up to date. "unknown" says that no
@@ -56,6 +56,11 @@ suites=$(new_suites) || true
   /^(not )?ok [0-9]+/ { seen = 1; tap += tolower($0) ~ /# skip/; next }
   # go test -v
   /^ *--- (PASS|SKIP|FAIL): / { found($2 == "SKIP:"); next }
+  # swift test runs XCTest and then Swift Testing. XCTest repeats its sum for
+  # each suite, so each skipped test counts by its own line.
+  /^Test Case .* skipped \(/ { found(1); next }
+  /^➜ Test .* skipped(: |\.|$)/ { found(1); next }
+  /^Test Suite .All tests. (passed|failed) / || /^[^ ]+ Test run with [0-9]+ tests? / { found(0); next }
   /^ *<testsuite / {
     count = 0
     if (match($0, / skipped="[0-9]+"/)) count = substr($0, RSTART + 10, RLENGTH - 11)

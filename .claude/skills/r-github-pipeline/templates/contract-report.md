@@ -32,7 +32,7 @@ The include is `.claude/skills/r-github-pipeline/sdlc.mk`. A root `sdlc.mk` is o
 
 | Check | State | Evidence |
 | --- | --- | --- |
-| One workflow, `.github/workflows/ci.yml`, named `CI`, and `publish-client.yml` only when `client/package.json` exists | | |
+| One workflow, `.github/workflows/ci.yml`, named `CI`, `publish-client.yml` only when `client/package.json` exists, and `apple-app.yml` only when an Xcode project exists | | |
 | Trigger is `push` on branches and `workflow_dispatch`. No `pull_request`. No tag trigger in `ci.yml` | | |
 | Job ids and `needs` match the graph. `publish-*` needs `build` and `test` | | |
 | Every `run:` step is `make <target>` | | |

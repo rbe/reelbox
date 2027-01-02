@@ -33,6 +33,7 @@ changed_tests = load("changed_tests", HERE / "changed_tests.py")
 node_cover_map = load("node_cover_map", HERE / "node_cover_map.py")
 jacoco_cover_map = load("jacoco_cover_map", HERE / "jacoco_cover_map.py")
 go_cover_map = load("go_cover_map", HERE / "go_cover_map.py")
+swift_cover_map = load("swift_cover_map", HERE / "swift_cover_map.py")
 shell_cover_map = load("shell_cover_map", HERE / "shell_cover_map.py")
 pytest_cover = load("pytest_cover", HERE / "pytest_cover.py")
 jacoco_repo_paths = load("jacoco_repo_paths", HERE / "jacoco_repo_paths.py")
@@ -421,6 +422,76 @@ class ChangedTestsTest(unittest.TestCase):
                 os.chdir(previous)
             self.assertIn("no Go cover profile", errors.getvalue())
             self.assertTrue((root / "build/coverage/coverage.xml").is_file())
+
+    def test_the_swift_map_reads_the_segments_of_each_test_target(self):
+        """id: R-155"""
+        # The segments of a function with an if that is true: the last return
+        # on line 5 does not run. swift test of Swift 6.4.4 wrote them.
+        segments = [
+            [2, 50, 1, True, True, False],
+            [3, 6, 1, True, True, False],
+            [3, 18, 1, True, False, False],
+            [3, 19, 1, True, True, False],
+            [5, 4, 0, True, True, False],
+            [6, 15, 1, True, False, False],
+            [7, 2, 0, False, False, False],
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            write(root, "Tests/CoreTests/AgeTests.swift", "")
+            write(root, "Tests/IdleTests/IdleTests.swift", "")
+            idle = [[*s[:2], 0, *s[3:]] for s in segments]
+            for target, found in (("CoreTests", segments), ("IdleTests", idle)):
+                files = [
+                    {"filename": f"{root}/Sources/Core/Age.swift", "segments": found},
+                    {"filename": f"{root}/build/swift/x.swift", "segments": found},
+                    {"filename": "/other/y.swift", "segments": found},
+                ]
+                write(
+                    root,
+                    f"build/coverage/swift/{target}.json",
+                    json.dumps({"data": [{"files": files}]}),
+                )
+            by_test, lines = swift_cover_map.covered(
+                root / "build/coverage/swift", root
+            )
+            self.assertEqual(
+                by_test,
+                {
+                    "CoreTests": {
+                        "Sources/Core/Age.swift",
+                        "Tests/CoreTests/AgeTests.swift",
+                    },
+                    "IdleTests": {"Tests/IdleTests/IdleTests.swift"},
+                },
+            )
+            self.assertEqual(
+                lines, {"Sources/Core/Age.swift": {2: 1, 3: 1, 4: 1, 5: 1, 6: 0, 7: 1}}
+            )
+
+    def test_the_swift_map_without_a_report_fails(self):
+        """id: R-155"""
+        with tempfile.TemporaryDirectory() as directory:
+            errors = io.StringIO()
+            with redirect_stderr(errors):
+                self.assertEqual(swift_cover_map.main(["x", directory]), 1)
+            self.assertIn("no Swift coverage report", errors.getvalue())
+
+    def test_the_swift_map_fails_when_a_target_ran_no_test(self):
+        """id: R-155"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            write(root, "Tests/my-Tests/MyTests.swift", "")
+            write(root, "build/coverage/swift/my-Tests.json", '{"data": []}')
+            previous = Path.cwd()
+            errors = io.StringIO()
+            try:
+                os.chdir(root)
+                with redirect_stderr(errors):
+                    self.assertEqual(swift_cover_map.main(["x"]), 1)
+            finally:
+                os.chdir(previous)
+            self.assertIn("no test ran in my_Tests", errors.getvalue())
 
     def test_a_go_test_file_names_its_id_in_a_comment(self):
         """id: R-1"""
@@ -879,8 +950,11 @@ class ReviewRulesTest(unittest.TestCase):
         """id: R-169"""
         develop = self.skill("r-develop")
         self.assertIn("names a tag, or a commit on the default branch", develop)
-        self.assertIn("`Temporary (until <owner/repo>#NNN)`", develop)
-        self.assertIn("opens the pull request as a draft", develop)
+        self.assertIn("`references/other-repositories.md` has the exception", develop)
+        path = ROOT / "skills/r-develop/references/other-repositories.md"
+        exception = path.read_text(encoding="utf-8")
+        self.assertIn("`Temporary (until <owner/repo>#NNN)`", exception)
+        self.assertIn("opens the pull request as a draft", exception)
         self.assertIn("make it a draft", self.skill("r-review"))
         self.assertIn("GitHub does not merge a draft", self.merge_order())
 
@@ -1110,7 +1184,7 @@ def tag_problems(lines):
 class SkillShapeTest(unittest.TestCase):
     def test_each_skill_refers_to_the_general_rules_in_one_line(self):
         """id: R-76"""
-        self.assertEqual(len(skill_files()), 28)
+        self.assertEqual(len(skill_files()), 29)
         for path in skill_files():
             text = path.read_text(encoding="utf-8")
             self.assertEqual(text.count(ONE_LINE), 1, path)
@@ -1593,7 +1667,9 @@ HOST_TOOL = re.compile(
 )
 
 
-PODMAN_VARIABLES = "GO_RUN|GO|NODE_RUN|NODE|GRADLE_RUN|GRADLE|PYTHON|GH|APM"
+PODMAN_VARIABLES = (
+    "GO_RUN|GO|SWIFT_RUN|SWIFT|NODE_RUN|NODE|GRADLE_RUN|GRADLE|PYTHON|GH|APM"
+)
 
 
 def recipe_lines(path):
@@ -2645,9 +2721,10 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
             self.PIPELINE / "references" / "workflow.md",
             self.PIPELINE / "references" / "contract.md",
             self.PIPELINE / "templates" / "pipeline-rules.md",
-            ROOT / "skills" / "r-release" / "SKILL.md",
         ):
             self.assertIn("AUTO_PUBLISH", path.read_text(encoding="utf-8"), path.name)
+        release = (ROOT / "skills" / "r-release" / "SKILL.md").read_text("utf-8")
+        self.assertIn("`r-github-pipeline` says who starts the publish", release)
         setup = ROOT / "skills" / "r-project-setup" / "templates" / "CLAUDE.md"
         self.assertNotIn(
             "with the merge into the default branch", setup.read_text(encoding="utf-8")
@@ -2748,7 +2825,9 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
         self.assertIn('repo="$(GH_REPO)"', define)
         self.assertRegex(gh_mk, r"(?m)^GH_REPO \?= \$\(OWNER\)/\$\(NAME\)$")
         status = sdlc.split("\nci-status: ## ")[1].split("\n\n")[0]
-        self.assertIn('$(GH) run list -R "$$repo" --commit "$$sha"', status)
+        self.assertIn(
+            '$(GH) run list -R "$$repo" --workflow ci.yml --commit "$$sha"', status
+        )
         self.assertIn('"$${WAIT:-}" != 1', status)
         self.assertIn('if [ "$$result" != success ]; then echo ', status)
         self.assertTrue(status.endswith(" >&2; exit 1; fi"))
@@ -3129,7 +3208,7 @@ class CiScopeRecipeTest(unittest.TestCase):
 FAKE_CI_LOG_GH = """\
 #!/bin/sh
 case "$2" in
-    *"actions/runs?head_sha=s1"*) echo 77 ;;
+    *"actions/workflows/ci.yml/runs?head_sha=s1"*) echo 77 ;;
     *"actions/runs/77/jobs"*) echo "5 test" ;;
     *"actions/jobs/5/logs") cat "$(dirname "$0")/job.log" ;;
     *) echo "unexpected: $*" >&2; exit 1 ;;
@@ -3459,6 +3538,9 @@ HELP_GROUP_OF = {
     "go": "Tools",
     "go-tooling": "Tools",
     "shell-tooling": "Tools",
+    "swift": "Tools",
+    "swift-tooling": "Tools",
+    "app-build": "Tools",
     "wrapper": "Tools",
     "jvm-tooling": "Tools",
     "podman-socket": "Tools",
@@ -3814,6 +3896,10 @@ LANGUAGE_FILES = {
         "targets": ["go", "go-tooling"],
         "variables": ["GO_IMAGE", "GO_CACHE", "GO_OPTS", "GO_RUN", "GO", "MODULE"],
     },
+    "r-swift/swift.mk": {
+        "targets": ["swift", "swift-tooling"],
+        "variables": ["SWIFT_IMAGE", "SWIFT_CACHE", "SWIFT_OPTS", "SWIFT_RUN", "SWIFT"],
+    },
     "r-shell/shell.mk": {
         "targets": ["shell-tooling"],
         "variables": [
@@ -3848,6 +3934,11 @@ LANGUAGE_TEMPLATES = (
     ),
     ("r-go/templates/Makefile.golang", "r-go/go.mk", "r-project-setup/project.mk"),
     ("r-jvm/templates/Makefile.gradle", "r-jvm/jvm.mk", "r-project-setup/project.mk"),
+    (
+        "r-swift/templates/Makefile.swift",
+        "r-swift/swift.mk",
+        "r-project-setup/project.mk",
+    ),
     (
         "r-shell/templates/Makefile.shell",
         "r-shell/shell.mk",
@@ -3930,6 +4021,7 @@ class LanguageIncludeFileTest(unittest.TestCase):
             ("r-node/templates/Makefile.node", "r-node/node.mk", "NODE"),
             ("r-python/templates/Makefile.python", "r-python/python.mk", "PYTHON"),
             ("r-shell/templates/Makefile.shell", "r-shell/shell.mk", "SHELL"),
+            ("r-swift/templates/Makefile.swift", "r-swift/swift.mk", "SWIFT"),
         ):
             line = f"\nCOVERAGE_CMD = $({recipe}_COVERAGE)\n"
             self.assertIn(line, self.read(template))
