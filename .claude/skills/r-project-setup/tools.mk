@@ -182,7 +182,8 @@ PODMAN_SOCKET ?= $$(podman info --format '{{.Host.RemoteSocket.Path}}' | sed 's|
 # two variables that Podman and Docker clients read. Any runner adds it
 # through its run arguments, for example
 #   NODE_RUN_ARGS = $(PODMAN_SOCKET_ARGS)
-# also PYTHON_RUN_ARGS, GO_RUN_ARGS, GRADLE_RUN_ARGS, and TOOL_RUN_ARGS.
+# also PYTHON_RUN_ARGS, GO_RUN_ARGS, GRADLE_RUN_ARGS, SWIFT_RUN_ARGS, and
+# TOOL_RUN_ARGS.
 # make podman-socket starts the socket first. In host mode it is empty,
 # because a tool on the host uses the engine of the host.
 PODMAN_SOCKET_ARGS = -v "$(PODMAN_SOCKET)":/run/podman/podman.sock -e CONTAINER_HOST=unix:///run/podman/podman.sock -e DOCKER_HOST=unix:///run/podman/podman.sock

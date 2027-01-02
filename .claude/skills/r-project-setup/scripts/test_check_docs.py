@@ -183,7 +183,7 @@ class CheckDocsTest(unittest.TestCase):
 
     def test_a_project_without_one_language_skill_has_no_drift(self):
         """id: R-111"""
-        for left_out in ("r-go", "r-jvm", "r-node", "r-python", "r-shell"):
+        for left_out in ("r-go", "r-jvm", "r-node", "r-python", "r-shell", "r-swift"):
             with self.subTest(left_out), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 shutil.copytree(
@@ -291,6 +291,7 @@ class CheckDocsTest(unittest.TestCase):
             "r-python": ("python-tooling",),
             "r-shell": ("shell-tooling",),
             "r-go": ("go", "go-tooling"),
+            "r-swift": ("swift", "swift-tooling", "app-build"),
             "r-jvm": ("wrapper", "jvm-tooling"),
         }
         found = []

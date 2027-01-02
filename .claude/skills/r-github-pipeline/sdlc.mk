@@ -214,7 +214,7 @@ ci-status: ## Print the CI result of HEAD (SHA=<sha>). WAIT=1 waits for the end.
 	$(THIS_MAKE) --no-print-directory gh-image; \
 	tab=$$(printf '\t'); tries=0; \
 	while :; do \
-	  row=$$($(GH) run list -R "$$repo" --commit "$$sha" --limit 1 --json workflowName,status,conclusion,url --jq '.[] | [.workflowName, .status, (.conclusion // ""), .url] | @tsv'); \
+	  row=$$($(GH) run list -R "$$repo" --workflow ci.yml --commit "$$sha" --limit 1 --json workflowName,status,conclusion,url --jq '.[] | [.workflowName, .status, (.conclusion // ""), .url] | @tsv'); \
 	  name=$$(printf '%s\n' "$$row" | awk -F "$$tab" '{ print $$1 }'); \
 	  state=$$(printf '%s\n' "$$row" | awk -F "$$tab" '{ print $$2 }'); \
 	  result=$$(printf '%s\n' "$$row" | awk -F "$$tab" '{ print $$3 }'); \
@@ -250,7 +250,7 @@ ci-log: ## Write the log of each failed job of the CI run of HEAD (SHA=<sha> or 
 	if [ -z "$$run" ]; then \
 	  sha="$${SHA:-}"; \
 	  if [ -z "$$sha" ]; then sha=$$(git rev-parse HEAD); fi; \
-	  run=$$($(GH) api "repos/$$repo/actions/runs?head_sha=$$sha&per_page=1" --jq '.workflow_runs[0].id // empty'); \
+	  run=$$($(GH) api "repos/$$repo/actions/workflows/ci.yml/runs?head_sha=$$sha&per_page=1" --jq '.workflow_runs[0].id // empty'); \
 	fi; \
 	if [ -z "$$run" ]; then echo "ci-log: no CI run for this commit." >&2; exit 1; fi; \
 	mkdir -p build/logs; \
@@ -389,10 +389,9 @@ endef
 # help-group: Delivery
 workflow-sync: ## Copy the workflow templates to .github/workflows, for each file that exists there
 	@set -eu; \
-	for name in ci.yml publish-client.yml; do \
-	  file=".github/workflows/$$name"; \
-	  tpl="$(SDLC_MK_DIR)templates/$$name"; \
-	  if [ ! -f "$$file" ]; then continue; fi; \
+	for tpl in "$(SDLC_MK_DIR)templates/ci.yml" "$(SDLC_MK_DIR)templates/publish-client.yml" "$(SDLC_MK_DIR)../r-swift/templates/apple-app.yml"; do \
+	  file=".github/workflows/$${tpl##*/}"; \
+	  if [ ! -f "$$file" ] || [ ! -f "$$tpl" ]; then continue; fi; \
 	  if cmp -s "$$tpl" "$$file"; then echo "workflow-sync: $$file is equal to its template."; continue; fi; \
 	  cp "$$tpl" "$$file"; \
 	  echo "workflow-sync: $$file is now a copy of its template."; \

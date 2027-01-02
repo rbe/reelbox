@@ -98,13 +98,13 @@ def covered(
     return by_test, lines
 
 
-def cobertura(lines: dict[str, dict[int, int]]) -> str:
+def cobertura(lines: dict[str, dict[int, int]], package: str = "go") -> str:
     out = [
         '<?xml version="1.0" ?>',
         '<coverage version="1">',
         "  <sources><source>.</source></sources>",
         "  <packages>",
-        '    <package name="go">',
+        f'    <package name="{package}">',
         "      <classes>",
     ]
     for name in sorted(lines):

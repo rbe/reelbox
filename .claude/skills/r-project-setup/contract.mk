@@ -25,7 +25,9 @@ FORMAT_FIX_CMD ?=
 LINT_CMD ?=
 # HOST_TARGETS names the targets of the project that run a tool on the
 # host, because a container cannot reach what they need. The help text of
-# each one starts with "Host: ", and no CI job runs one. lint checks this.
+# each one starts with "Host: ". CI runs one only on a runner that has the
+# environment of the tool: app-build in apple-app.yml of r-swift, on macOS.
+# lint checks this.
 # Empty, it checks nothing.
 HOST_TARGETS ?=
 INTEGRATION_CMD ?=

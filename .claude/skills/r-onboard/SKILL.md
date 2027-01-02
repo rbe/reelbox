@@ -13,7 +13,7 @@ This skill is the order of the other skills. Each skill named in a step owns the
 1. If `CLAUDE.md` is missing or does not import `.claude/skills/r-project-setup/rules.md`, read that file. Its general rules apply to this run.
 2. Run `make -f .claude/skills/r-project-setup/doctor.mk doctor`. If the target fails, stop and tell the owner each `FAIL` line and its fix.
 3. Read the project before you ask a question.
-   - Name the language from the manifest and the file types: `package.json`, `build.gradle`, `go.mod`, `pyproject.toml`, `*.py`, a shell script with a `#!` line, or a shell recipe.
+   - Name the language from the manifest and the file types: `package.json`, `build.gradle`, `go.mod`, `Package.swift`, `pyproject.toml`, `*.py`, a shell script with a `#!` line, or a shell recipe.
    - Read each of `Makefile`, `CLAUDE.md`, `README.md`, and `.github/workflows/` that exists.
    - Run `git remote get-url origin`. Take the host, the owner, and the name from the result. If there is no remote `origin`, name that in the reply. Ask the owner for the owner and the name only if step 7 runs.
    - Run `git ls-remote --symref origin HEAD`. The line that starts with `ref:` names the default branch. If there is no such line or no remote `origin`, run `git branch --show-current`. Ask the owner whether that branch is the default branch.

@@ -46,7 +46,7 @@ The include is `.claude/skills/r-project-setup/project.mk`. A repository that in
 | `doctor`, `skills-install`, and `skills-update` exist | | |
 | `check-docs` exists and `test` runs it | | |
 | No recipe calls a host tool other than `git` and `podman`, except the targets of `HOST_TARGETS` | | |
-| Each `Host: ` target is in `HOST_TARGETS`, and no CI job runs one | | |
+| Each `Host: ` target is in `HOST_TARGETS`, and CI runs none but `app-build` in `apple-app.yml` of `r-swift`, on macOS | | |
 
 ## Filled in
 

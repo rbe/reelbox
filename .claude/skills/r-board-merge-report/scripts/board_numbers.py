@@ -31,12 +31,13 @@ SKIP = {
 }
 OTHER_TEST_FILE = re.compile(
     r"(?:\.(?:test|spec)\.(?:js|jsx|ts|tsx|mjs|cjs)"
-    r"|(?:Test|Tests|Spec|IT)\.(?:java|groovy|kt)"
+    r"|(?:Test|Tests|Spec|IT)\.(?:java|groovy|kt|swift)"
     r"|_test\.go)$"
 )
 DECLARATION = re.compile(
     r"\bdef\s+(\w+)\s*\("
     r"|\bfunc\s+(Test\w*)\s*\("
+    r"|@Test\b.*?\bfunc\s+(\w+)\s*\("
     r"|\b(?:void|fun)\s+(\w+)\s*\("
     r"|\b(?:it|test)\s*\(\s*[\"'`]([^\"'`]+)[\"'`]"
 )
