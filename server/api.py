@@ -5,7 +5,8 @@ command in the same container, without Podman (ADR-2026-12-23-8ka).
 The OrgMe routes, GET /health,
 the jobs, the allowed hosts, the media, and the search, follow contract
 version 4 of rbe/orgme-contract (ADR-2026-12-14-vyu). With ORGME_TOKEN_FILE
-every route needs the bearer token. Cookie files stay on the machine.
+every route needs the bearer token. With ORGME_LOGIN_CLIENT_DIR a browser that is
+signed in may call the routes too. Cookie files stay on the machine.
 """
 
 from __future__ import annotations
@@ -36,6 +37,8 @@ from server.jobs import (
     scratch_folder,
     stop_group,
 )
+from server.login_gate import LoginGate, PageAnswer, Refused, Visit
+from server.login_service import login_service_from
 from server.media_catalog import MAX_MEDIA_PAGE, MediaCatalog
 from server.media_range import ByteRange, RangeNotSatisfiable, requested_range
 from server.subsystem import (
@@ -44,7 +47,6 @@ from server.subsystem import (
     SUBSYSTEM_HOST,
     SUBSYSTEM_PORT,
     Folders,
-    TokenFileRefused,
     bearer_accepted,
     folders_from,
     health_body,
@@ -275,17 +277,31 @@ def refuse_unprintable(body: dict[str, Any]) -> None:
 
 
 class Service:
-    """What the handler needs: the folders, the token, and the jobs."""
+    """What the handler needs: the folders, the token, the sign-in, and the jobs."""
 
-    def __init__(self, folders: Folders, token: str) -> None:
+    def __init__(
+        self, folders: Folders, token: str, login: LoginGate | None = None
+    ) -> None:
         self.folders = folders
         self.token = token
+        self.login = login
         self.media = MediaCatalog(folders.downloads, folders.media_index)
         self.jobs = JobQueue(timeout=timeout_seconds, finished=self.media.look_again)
 
 
+def print_line(text: str) -> None:
+    print(f"reelbox-http: {text}", flush=True)
+
+
+def login_gate_from(env: dict[str, str], folders: Folders) -> LoginGate | None:
+    """In pod mode only OrgMe asks, with the token, so no browser signs in."""
+    service = None if folders.pod_mode else login_service_from(env)
+    return LoginGate(service, print_line) if service else None
+
+
 def service_from(env: dict[str, str]) -> Service:
-    return Service(folders_from(env), token_from(env))
+    folders = folders_from(env)
+    return Service(folders, token_from(env), login_gate_from(env, folders))
 
 
 def query_values(query: str, name: str) -> list[str]:
@@ -615,12 +631,17 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(lambda: self.send_file(*self.requested_file()))
 
     def respond(self, send: Callable[[], None]) -> None:
-        """Check the token, then send the answer, or the error body of a failure."""
+        """Check who asks, then send the answer, or the error body of a failure."""
         try:
-            self.check_token()
-            send()
+            page = self.check_caller()
+            if page is None:
+                send()
+            else:
+                self.send_page(page)
         except ApiError as exc:
             self.fail(exc.status, exc.code, exc.message, exc.headers)
+        except Refused as exc:
+            self.fail(exc.status, exc.code, exc.message)
         except library.PathRefused as exc:
             self.fail(400, "bad_request", str(exc))
         except (ConnectionError, ssl.SSLError):
@@ -698,10 +719,30 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 left -= len(chunk)
 
-    def check_token(self) -> None:
+    def check_caller(self) -> PageAnswer | None:
+        """None when the request may pass. A browser can get a page of the sign-in."""
         token = self.service.token
-        if token and not bearer_accepted(self.headers.get("Authorization"), token):
+        if token and bearer_accepted(self.headers.get("Authorization"), token):
+            return None
+        if self.service.login is not None:
+            path, query = self.split_path()
+            return self.service.login.answer(
+                Visit(self.command, path, query, self.headers)
+            )
+        if token:
             raise ApiError(401, "unauthorized", "This request needs the bearer token.")
+        return None
+
+    def send_page(self, page: PageAnswer) -> None:
+        raw = page.html.encode("utf-8")
+        self.send_response(page.status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        for name, value in page.headers:
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(raw)
 
     def split_path(self) -> tuple[str, str]:
         parsed = urllib.parse.urlsplit(self.path)
@@ -942,7 +983,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(str(exc))
     try:
         service = service_from(dict(os.environ))
-    except (TokenFileRefused, OSError) as exc:
+    except (ValueError, OSError) as exc:
         parser.error(str(exc))
     folders = service.folders
     folder = folders.tls or (Path(args.tls_dir) if args.tls_dir else default_tls_dir())

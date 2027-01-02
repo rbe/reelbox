@@ -310,13 +310,17 @@ make build ARGS="--build-arg YT_DLP_VERSION=<version>"
 
 ## HTTP API
 
-`make run` serves the same commands from the image `localhost/reelbox:local` at `https://127.0.0.1:8450`, and `make stop` ends it. Only `127.0.0.1` reaches the port. The contract is [`shared/openapi.json`](shared/openapi.json). Each command path runs one existing `./reelbox` command inside the API container. It starts no other container. Without `ORGME_TOKEN_FILE` there is no authentication, because the command line has none. Cookie files stay on the machine; JSON requests do not carry them.
+`make run` serves the same commands from the image `localhost/reelbox:local` at `https://127.0.0.1:8450`, and `make stop` ends it. Only `127.0.0.1` reaches the port. The contract is [`shared/openapi.json`](shared/openapi.json). Each command path runs one existing `./reelbox` command inside the API container. It starts no other container. Without `ORGME_TOKEN_FILE` and without the login service there is no authentication, because the command line has none. Cookie files stay on the machine; JSON requests do not carry them.
 
 The container gets the same folders as `./reelbox`: `DOWNLOADS`, the config, the cache, the Whisper cache, and the data directory with the cookie jars, which is read-only. Each folder has the same path in the container as on your machine, so a path in a request stays valid. `./reelbox api-run-args` prints the mounts. A new cookie file and a change of `~/.config/reelbox/env` apply to the next command. After a change of `DOWNLOADS`, `COOKIES`, `WHISPER_CACHE`, or an environment variable, run `make run` again. The config directory is read-only too, except `allowed-hosts.json`. Run `make run` again also after you replace a file that `COOKIES` names. In a request to `/transcribe`, write a path as `DOWNLOADS` spells it, or relative to that folder. The container sees the jars of both providers, so a request that passes the yt-dlp option `--exec` can read both jars, the token file, and the key of the certificate. Let only programs that you trust call the API ([ADR-2026-12-23-8ka](docs/adr/ADR-2026-12-23-8ka.md)).
 
 The API runs one command at a time. If a second request arrives during a run, it waits until that run ends, and then it runs. A run has a time limit. `REELBOX_HTTP_TIMEOUT` is that limit in seconds. The default is `3600`, and `0` means no limit. A number that is not valid (text or below 0) stops `make run` with a message. Set it for `make run`, such as `REELBOX_HTTP_TIMEOUT=600 make run`. If a run passes the limit, the server kills the command and every process it started, and it answers with the normal status 200 body. That body has `exit_code` `124` (the code of the `timeout` command) and a last line in `stderr` that says the run passed the time limit. A client that waits for a long run needs a read timeout above this limit plus the time of the runs ahead of it. The contract `shared/openapi.json` does not change: `exit_code` is an integer of 0 or more. `podman logs reelbox` shows the start lines and an unexpected failure.
 
 The API speaks HTTPS only ([ADR-2026-12-13-43x](docs/adr/ADR-2026-12-13-43x.md)). It reads `cert.pem` and `key.pem` from `REELBOX_TLS_DIR`, else from `~/.local/share/reelbox/tls` (`$XDG_DATA_HOME/reelbox/tls` when that variable is set). When both files are missing or the certificate has expired, the API writes a new self-signed pair with `openssl`. When only one of the two files exists, the API does not start. A client trusts the API with that `cert.pem`, for example `curl --cacert ~/.local/share/reelbox/tls/cert.pem`.
+
+With the image of the login service [rbe/orgme-login](https://github.com/rbe/orgme-login) on your machine, `make run` starts that service too and prints its sign-in link. Only a signed-in browser or a program with a token may then call the API. `make sign-in` prints a new link. `https://127.0.0.1:8450` shows that you are signed in, and its "Sign out" opens the page of the login service. The API follows within one minute. `make stop` leaves the login service running, because other apps use it too.
+
+A program cannot sign in, so give the API a token file. Write a long random text into a file with mode `600`, run `ORGME_TOKEN_FILE=<file> make run`, and send `Authorization: Bearer <token>` with each request.
 
 ### reelbox in OrgMe
 
@@ -366,6 +370,7 @@ make setup                           install the test dependencies into build/de
 make build                           build localhost/reelbox:local and run it once with --help
 make run                             serve the HTTP API from the image on https://127.0.0.1:8450
 make stop                            stop that API
+make sign-in                         print a new sign-in link of the login service
 make integration                     call each command path of the API in a test pod
 make install                         copy reelbox to ~/.local/bin (PREFIX overrides). The copy does not need this checkout
 make test                            client tests, unit tests, and coverage in Podman, then the shell tests, no model download
